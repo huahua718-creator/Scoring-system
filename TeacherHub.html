@@ -1982,7 +1982,7 @@
           <span>⌨️</span> <span class="subtab-text-full">手機打字快速輸入</span><span class="subtab-text-short">手機打字輸入</span>
         </button>
         <button class="sub-tab-btn" id="importModeBtn-merge" onclick="switchImportMode('merge')">
-          <span>🧮</span> <span class="subtab-text-full">段考選擇＋非選合併 (專屬)</span><span class="subtab-text-short">選擇+非選合併</span>
+          <span>🧮</span> <span class="subtab-text-full">選擇＋非選成績合併 (專屬)</span><span class="subtab-text-short">選擇+非選合併</span>
         </button>
       </div>
 
@@ -2127,12 +2127,12 @@
         </div>
       </div>
 
-      <!-- 模式 C: TeacherHub 專屬 — 段考選擇成績＋非選成績抓取合併總分 -->
+      <!-- 模式 C: TeacherHub 專屬 — 選擇成績＋非選成績抓取合併總分 -->
       <div id="importPanel-merge" style="display:none;">
         <!-- 步驟 1: 目標寫入設定 -->
         <div class="card" style="margin-bottom:12px;">
           <div class="card-title" style="margin-bottom:12px;">
-            <span>🧮 段考「選擇＋非選」自動加總寫入 (TeacherHub 專屬)</span>
+            <span>🧮 「選擇＋非選」自動加總寫入 (TeacherHub 專屬)</span>
             <button type="button" class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="loadExamMergeMeta(true)">🔄 重新整理分頁欄位</button>
           </div>
 
@@ -2151,25 +2151,27 @@
 
             <div class="manual-field">
               <label for="mergeEvalTypeSelect">📌 評量類型：</label>
-              <select id="mergeEvalTypeSelect">
-                <option value="段考" selected>段考</option>
-                <option value="期中考">期中考</option>
-                <option value="期末考">期末考</option>
+              <select id="mergeEvalTypeSelect" onchange="onMergeEvalTypeChange()">
+                <option value="小考" selected>小考</option>
+                <option value="平時考">平時考</option>
+                <option value="作業">作業</option>
+                <option value="筆記">筆記</option>
+                <option value="段考">段考</option>
               </select>
             </div>
 
             <div class="manual-field">
-              <label for="mergeDateInput">📅 段考日期：</label>
+              <label for="mergeDateInput">📅 測驗日期：</label>
               <input type="date" id="mergeDateInput">
             </div>
 
             <div class="manual-field manual-field-full">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <label for="mergeRangeInput" style="margin:0;">📖 段考範圍 (預設自動帶入「段考」前綴)：</label>
+                <label for="mergeRangeInput" style="margin:0;">📖 測驗範圍 (純文字儲存)：</label>
                 <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
                   <label class="exam-prefix-chip" style="padding:4px 9px; font-size:12px;">
-                    <input type="checkbox" id="mergeExamPrefixChk" checked>
-                    <span>🏷️ 自動確保「段考」前綴</span>
+                    <input type="checkbox" id="mergeExamPrefixChk" onchange="toggleMergeExamPrefix()">
+                    <span>🏷️ 範圍加上「段考」前綴</span>
                   </label>
                   <label style="font-size:12px; color:#334155; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
                     <input type="checkbox" id="mergeSyncPairedChk" checked style="width:15px; height:15px;">
@@ -2177,7 +2179,7 @@
                   </label>
                 </div>
               </div>
-              <input type="text" id="mergeRangeInput" value="段考 - 第一次" placeholder="例：段考 - 第一次、第一次段考">
+              <input type="text" id="mergeRangeInput" placeholder="例：3-1、第一次段考、L1~L2">
             </div>
           </div>
         </div>
@@ -3200,24 +3202,69 @@
       }
     }
 
-    function onManualEvalTypeChange() {
-      const evalType = document.getElementById('manualEvalTypeSelect').value || "";
-      const chk = document.getElementById('manualExamPrefixChk');
-      const rangeInput = document.getElementById('manualRangeInput');
-      if (chk && isExamLabelClient(evalType)) {
-        chk.checked = true;
-        if (rangeInput) {
-          rangeInput.value = applyExamPrefixToString(rangeInput.value, true);
+    function populateEvalTypeSelect(selectEl, sheetEvalTypes, preferredDefault) {
+      if (!selectEl) return;
+      const currentVal = selectEl.value;
+      const merged = [];
+      const seen = new Set();
+
+      // 優先放入目前選取分頁實際使用的評量類別，再補充系統整體清單
+      [...(sheetEvalTypes || []), ...(systemMeta.evalTypes || [])].forEach(t => {
+        const val = String(t || "").trim();
+        if (val && !seen.has(val)) {
+          seen.add(val);
+          merged.push(val);
         }
+      });
+
+      if (merged.length === 0) {
+        ["小考", "平時考", "作業", "筆記", "段考"].forEach(t => merged.push(t));
+      }
+
+      selectEl.innerHTML = merged.map(t => `<option value="${t}">${t}</option>`).join("");
+      if (currentVal && merged.includes(currentVal)) {
+        selectEl.value = currentVal;
+      } else if (preferredDefault && merged.includes(preferredDefault)) {
+        selectEl.value = preferredDefault;
+      } else {
+        selectEl.value = merged[0];
       }
     }
 
-    function toggleManualExamPrefix() {
-      const chk = document.getElementById('manualExamPrefixChk');
-      const rangeInput = document.getElementById('manualRangeInput');
+    function syncEvalTypeExamPrefix(evalSelectId, prefixChkId, rangeInputId) {
+      const evalSel = document.getElementById(evalSelectId);
+      const chk = document.getElementById(prefixChkId);
+      const rangeInput = document.getElementById(rangeInputId);
+      if (!evalSel || !chk) return;
+      const isExam = isExamLabelClient(evalSel.value || "");
+      chk.checked = isExam;
+      if (rangeInput) {
+        rangeInput.value = applyExamPrefixToString(rangeInput.value, isExam);
+      }
+    }
+
+    function toggleExamPrefixFor(prefixChkId, rangeInputId) {
+      const chk = document.getElementById(prefixChkId);
+      const rangeInput = document.getElementById(rangeInputId);
       if (chk && rangeInput) {
         rangeInput.value = applyExamPrefixToString(rangeInput.value, chk.checked);
       }
+    }
+
+    function onManualEvalTypeChange() {
+      syncEvalTypeExamPrefix('manualEvalTypeSelect', 'manualExamPrefixChk', 'manualRangeInput');
+    }
+
+    function toggleManualExamPrefix() {
+      toggleExamPrefixFor('manualExamPrefixChk', 'manualRangeInput');
+    }
+
+    function onMergeEvalTypeChange() {
+      syncEvalTypeExamPrefix('mergeEvalTypeSelect', 'mergeExamPrefixChk', 'mergeRangeInput');
+    }
+
+    function toggleMergeExamPrefix() {
+      toggleExamPrefixFor('mergeExamPrefixChk', 'mergeRangeInput');
     }
 
     function switchImportMode(mode) {
@@ -3249,15 +3296,9 @@
     }
 
     function initManualEntryMeta(meta) {
-      // 1. 成績類型選單 (預設小考)
-      const evalSel = document.getElementById('manualEvalTypeSelect');
-      if (evalSel && Array.isArray(meta.evalTypes) && meta.evalTypes.length > 0) {
-        const currentVal = evalSel.value || "小考";
-        const types = [...meta.evalTypes];
-        if (!types.includes("小考")) types.unshift("小考");
-        evalSel.innerHTML = types.map(t => `<option value="${t}">${t}</option>`).join("");
-        evalSel.value = types.includes(currentVal) ? currentVal : "小考";
-      }
+      // 1. 成績類型選單 (依據試算表實際評量類型動態載入，預設小考)
+      populateEvalTypeSelect(document.getElementById('manualEvalTypeSelect'), [], "小考");
+      populateEvalTypeSelect(document.getElementById('mergeEvalTypeSelect'), [], "小考");
 
       // 2. 科目建議清單 (供導師成績總表用)
       const subjList = document.getElementById('manualSubjectDatalist');
@@ -3332,6 +3373,7 @@
         subjInput.value = sheetObj.subject || "";
       }
 
+      populateEvalTypeSelect(document.getElementById('manualEvalTypeSelect'), sheetObj.evalTypes || [], "小考");
       manualCurrentStudents = sheetObj.students || [];
       renderManualStudentList(manualCurrentStudents);
     }
@@ -4164,7 +4206,7 @@
     }
 
     /* ==============================================================
-       TAB 1 模式 C：段考「選擇 + 非選」抓取合併計算總分 (TeacherHub 專屬)
+       TAB 1 模式 C：「選擇 + 非選」抓取合併計算總分 (TeacherHub 專屬)
     ============================================================== */
     function loadExamMergeMeta(forceRefresh) {
       if (!forceRefresh && examMergeMeta.length > 0) {
@@ -4180,7 +4222,7 @@
         })
         .withFailureHandler(err => {
           hideLoading();
-          alert("❌ 載入段考合併分頁資訊失敗：" + err.message);
+          alert("❌ 載入合併分頁資訊失敗：" + err.message);
         })
         .getExamMergeSourceOptions();
     }
@@ -4237,6 +4279,7 @@
         subjInput.value = sheetObj.subject || "";
       }
 
+      populateEvalTypeSelect(document.getElementById('mergeEvalTypeSelect'), sheetObj.evalTypes || [], "小考");
       mergeCurrentStudents = sheetObj.students || [];
       ['mc', 'nonMc'].forEach(side => {
         const srcSel = document.getElementById(`mergeSheetSrc-${side}`);
@@ -4580,10 +4623,11 @@
       const sheetObj = examMergeMeta.find(s => s.sheetName === sheetName);
       const isMainSheet = sheetObj ? sheetObj.isMainSheet : false;
       const subject = document.getElementById('mergeSubjectInput').value.trim();
-      const evalType = document.getElementById('mergeEvalTypeSelect').value || "段考";
-      const addExamPrefix = document.getElementById('mergeExamPrefixChk').checked;
+      const evalType = document.getElementById('mergeEvalTypeSelect').value || "小考";
+      const prefixChk = document.getElementById('mergeExamPrefixChk');
+      const addExamPrefix = (prefixChk && prefixChk.checked) || isExamLabelClient(evalType);
       const syncPairedSheet = document.getElementById('mergeSyncPairedChk').checked;
-      const rawRange = document.getElementById('mergeRangeInput').value.trim() || "段考";
+      const rawRange = document.getElementById('mergeRangeInput').value.trim() || "無範圍";
       const examRange = addExamPrefix ? applyExamPrefixToString(rawRange, true) : rawRange;
       const examDate = document.getElementById('mergeDateInput').value.trim() || getLocalTodayStr();
 
@@ -4613,22 +4657,23 @@
 
       const avgText = document.getElementById('mergeStatAvg').innerText;
       if (!confirm(
-        `確定將【${rows.length} 位學生】的「選擇＋非選」段考總分寫入試算表嗎？\n\n` +
+        `確定將【${rows.length} 位學生】的「選擇＋非選」合併總分寫入試算表嗎？\n\n` +
         `• 目標分頁：${sheetName}\n` +
+        `• 類型 / 科目：${isMainSheet ? subject : evalType}\n` +
         `• 範圍標籤：${examRange}\n` +
         `• 總分班平均：${avgText}`
       )) {
         return;
       }
 
-      showLoading("🚀 正在寫入段考合併總分並更新試算表統計...");
+      showLoading("🚀 正在寫入「選擇＋非選」合併總分並更新試算表統計...");
       google.script.run
         .withSuccessHandler(res => {
           hideLoading();
           if (res && res.success) {
             const st = res.stats || {};
             alert(
-              `🎉 段考合併總分寫入成功！\n\n` +
+              `🎉 「選擇＋非選」合併總分寫入成功！\n\n` +
               `寫入目標：${(res.writtenTargets || [res.sheetName]).join("、")}\n` +
               `寫入範圍：${res.examRange}\n` +
               `寫入人數：${res.writtenCount} 筆\n` +
@@ -4642,7 +4687,7 @@
         })
         .withFailureHandler(err => {
           hideLoading();
-          alert("❌ 寫入段考總分失敗：" + err.message);
+          alert("❌ 寫入合併總分失敗：" + err.message);
         })
         .saveMergedExamTotalScores({
           sheetName: sheetName,

@@ -4487,11 +4487,79 @@ function getAvailableClassesAndSubjects() {
     mainClassName: mainClassName,
     classes: Array.from(classesSet).filter(Boolean),
     subjects: Array.from(subjectsSet).filter(Boolean),
-    evalTypes: ["小考", "平時小考", "隨堂測驗", "週考", "段考", "期中考", "期末考", "作業", "筆記", "課堂表現"],
+    evalTypes: collectSpreadsheetEvalTypes_(ss, sheets),
     tutorStudents: tutorStudents,
     manualSheets: getManualEntrySheetsList(),
     earliestDate: getEarliestDateInMainSheet()
   };
+}
+
+/**
+ * 從試算表權重設定與各非導師分頁第 1 列蒐集實際使用的評量類型清單
+ */
+function collectSpreadsheetEvalTypes_(ss, sheets) {
+  const excludedNames = new Set([
+    "成績統計",
+    "System_Settings",
+    "科任跨班分析總表",
+    "系統操作說明與格式範本",
+    "導師班成績統計表",
+    "批次個人成績報表區間設定",
+    "科目個人成績報表區間設定"
+  ]);
+  const typeSet = new Set();
+
+  // 1. 優先讀取使用者於「設定科目/類別加權值」設定之評量類別順序與權重鍵值
+  try {
+    const order = getSubjectTypeOrder();
+    if (Array.isArray(order)) {
+      order.forEach(t => {
+        const v = String(t || "").trim();
+        if (v) typeSet.add(v);
+      });
+    }
+    const weights = getSubjectTeacherWeights();
+    if (weights && typeof weights === "object") {
+      Object.keys(weights).forEach(t => {
+        const v = String(t || "").trim();
+        if (v) typeSet.add(v);
+      });
+    }
+  } catch (e) {}
+
+  // 2. 掃描各非導師分頁第 1 列實際填寫之評量類型 (如 小考、平時考、作業、筆記、段考 等)
+  (sheets || ss.getSheets()).forEach(sh => {
+    const sName = sh.getName().trim();
+    if (
+      excludedNames.has(sName) ||
+      isHomeroomSheetName(sName) ||
+      sName.endsWith("_總成績") ||
+      sName.endsWith("_總成績報表") ||
+      sName.endsWith("_區間成績單")
+    ) {
+      return;
+    }
+    const lastCol = sh.getLastColumn();
+    if (lastCol >= 3) {
+      const row1 = sh.getRange(1, 3, 1, lastCol - 2).getDisplayValues()[0];
+      row1.forEach(cell => {
+        const val = String(cell || "").trim();
+        if (val) typeSet.add(val);
+      });
+    }
+  });
+
+  if (typeSet.size === 0) {
+    ["小考", "平時考", "作業", "筆記", "段考"].forEach(t => typeSet.add(t));
+  }
+
+  const list = Array.from(typeSet);
+  const quizIdx = list.indexOf("小考");
+  if (quizIdx > 0) {
+    list.splice(quizIdx, 1);
+    list.unshift("小考");
+  }
+  return list;
 }
 
 /**
@@ -4553,12 +4621,24 @@ function getManualEntrySheetsList() {
       className = sName;
     }
 
+    let sheetEvalTypes = [];
+    if (!isMainSheet && sh.getLastColumn() >= 3) {
+      const seenTypes = new Set();
+      const row1Vals = sh.getRange(1, 3, 1, sh.getLastColumn() - 2).getDisplayValues()[0];
+      row1Vals.forEach(cell => {
+        const v = String(cell || "").trim();
+        if (v) seenTypes.add(v);
+      });
+      sheetEvalTypes = Array.from(seenTypes);
+    }
+
     result.push({
       sheetName: sName,
       displayName: isMainSheet ? `導師成績總表 (${className})` : sName,
       isMainSheet: isMainSheet,
       className: className,
       subject: subject,
+      evalTypes: sheetEvalTypes,
       students: students
     });
   });
@@ -5233,12 +5313,17 @@ function getExamMergeSourceOptions() {
       }
     }
 
+    const sheetEvalTypes = !isMainSheet
+      ? Array.from(new Set(columns.map(col => col.row1).filter(Boolean)))
+      : [];
+
     result.push({
       sheetName: sName,
       displayName: isMainSheet ? `導師成績總表 (${className})` : sName,
       isMainSheet: isMainSheet,
       className: className,
       subject: subject,
+      evalTypes: sheetEvalTypes,
       students: students,
       columns: columns
     });
@@ -5443,9 +5528,9 @@ function saveMergedExamTotalScores(payload) {
 
   const sheetName = targetSheet.getName();
   const isMainSheet = isHomeroomSheetName(sheetName);
-  const evalType = String(payload.evalType || "段考").trim() || "段考";
+  const evalType = String(payload.evalType || "小考").trim() || "小考";
   let subject = String(payload.subject || "").trim();
-  const examRange = ensureExamRangePrefix_(payload.examRange || "段考", payload.addExamPrefix !== false, evalType);
+  const examRange = ensureExamRangePrefix_(payload.examRange || "無範圍", Boolean(payload.addExamPrefix), evalType);
   const examDate = String(payload.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
   const rows = Array.isArray(payload.rows) ? payload.rows : [];
 
