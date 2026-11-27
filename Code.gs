@@ -4650,6 +4650,106 @@ function getManualEntrySheetsList() {
 }
 
 /**
+ * 共用輔助：呼叫 Gemini Vision 辨識單張圖片並解析純 JSON 結果（含候選模型自動降級備援）
+ */
+function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
+  const fileName = (imgItem && imgItem.name) ? imgItem.name : "photo.jpg";
+  const fileNameLower = fileName.toLowerCase();
+
+  let mimeType = (imgItem && imgItem.mimeType) ? imgItem.mimeType : "image/jpeg";
+  if (fileNameLower.endsWith(".heic") || !mimeType || mimeType === "application/octet-stream" || mimeType.includes("heic")) {
+    mimeType = "image/jpeg";
+  }
+
+  let rawBase64 = (imgItem && imgItem.base64) ? String(imgItem.base64) : "";
+  if (rawBase64.indexOf("base64,") !== -1) {
+    rawBase64 = rawBase64.split("base64,")[1];
+  }
+
+  if (!rawBase64) {
+    return { parsedData: null, rawBase64: "", error: "照片內容為空" };
+  }
+
+  let recognizedText = "";
+  let lastError = null;
+  const apiKey = getActiveGeminiApiKey();
+
+  for (const activeModel of candidateModels) {
+    Logger.log(`🤖 [${logLabel || "OCR"}] 嘗試呼叫模型 [${activeModel}] 處理 ${fileName}...`);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
+    const payload = {
+      "contents": [{
+        "parts": [
+          { "text": prompt },
+          { "inline_data": { "mime_type": mimeType, "data": rawBase64 } }
+        ]
+      }]
+    };
+
+    try {
+      const response = UrlFetchApp.fetch(url, {
+        "method": "post",
+        "contentType": "application/json",
+        "payload": JSON.stringify(payload),
+        "muteHttpExceptions": true
+      });
+      const result = JSON.parse(response.getContentText());
+
+      if (result.error) {
+        const errMsg = result.error.message || "";
+        if (errMsg.toLowerCase().includes("quota") || errMsg.toLowerCase().includes("not found") || result.error.code === 429) {
+          lastError = new Error(`[${activeModel}] 額度不足或失效: ${errMsg}`);
+          continue;
+        }
+        throw new Error(`Gemini API 錯誤: ${errMsg}`);
+      }
+
+      if (result.candidates && result.candidates.length > 0 && result.candidates[0].content) {
+        recognizedText = result.candidates[0].content.parts[0].text;
+        lastError = null;
+        break;
+      }
+    } catch (err) {
+      lastError = err;
+      Logger.log(`⚠️ 模型 [${activeModel}] 呼叫失敗: ${err.message}`);
+    }
+  }
+
+  if (!recognizedText) {
+    return { parsedData: null, rawBase64: rawBase64, error: lastError ? lastError.message : "無法取得辨識內容" };
+  }
+
+  try {
+    let cleanText = recognizedText.replace(/```json/gi, "").replace(/```/g, "").trim();
+    const jsonMatch = cleanText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      cleanText = jsonMatch[0];
+    }
+    return { parsedData: JSON.parse(cleanText), rawBase64: rawBase64, error: null };
+  } catch (parseErr) {
+    return {
+      parsedData: null,
+      rawBase64: rawBase64,
+      error: `解析辨識結果失敗: ${parseErr.message} (原始回應: ${recognizedText.substring(0, 100)})`
+    };
+  }
+}
+
+/**
+ * 取得 Gemini Vision OCR 候選模型優先清單
+ */
+function getOcrCandidateModels_() {
+  const dynamicModel = getLatestFlashModelName();
+  return Array.from(new Set([
+    "gemini-flash-lite-latest",
+    dynamicModel,
+    "gemini-flash-latest",
+    "gemini-3.6-flash",
+    "gemini-2.5-flash"
+  ].filter(Boolean)));
+}
+
+/**
  * 網頁端呼叫：批量手寫成績單照片 AI 辨識 (支援多圖)
  * @param {Array<Object>} imagesData [{ name: string, mimeType: string, base64: string }, ...]
  * @returns {Array<Object>} 各張照片的結構化辨識成果，供前端校對表格呈現
@@ -4666,7 +4766,6 @@ function recognizeUploadedImages(imagesData) {
     tutorStudentMap[st.seat] = st.name;
   });
 
-  // 💡 完全採用原本已驗證正常的 OCR Prompt 結構
   const prompt = `你是一個精準的手寫成績單 OCR 辨識助手。請仔細分析這張成績單照片，判斷其「班級」、「科目」、「評量類型」與成績數據，並嚴格回傳純 JSON 格式：
 
   {
@@ -4694,40 +4793,19 @@ function recognizeUploadedImages(imagesData) {
   【輸出格式限制】：
   - 嚴格僅輸出純文字 JSON，絕對不要包裝任何 Markdown 標籤。`;
 
-  // 💡 模型候選清單（優先 Lite -> 動態偵測 -> 穩定備援）
-  const dynamicModel = getLatestFlashModelName();
-  const candidateModels = Array.from(new Set([
-    "gemini-flash-lite-latest",  // 1. 強制優先選用 Lite（速度快、省額度）
-    dynamicModel,                // 2. 動態偵測到的最新版 Flash 模型
-    "gemini-flash-latest",       // 3. Standard Flash 最新版 (高辨識率)
-    "gemini-3.6-flash",          // 4. 新世代強大模型備援
-    "gemini-2.5-flash"           // 5. 保底備援
-  ].filter(Boolean)));
-
+  const candidateModels = getOcrCandidateModels_();
   const todayStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
   const results = [];
 
   for (let i = 0; i < imagesData.length; i++) {
     const imgItem = imagesData[i];
     const fileName = imgItem.name || `photo_${i + 1}.jpg`;
-    const fileNameLower = fileName.toLowerCase();
-
-    // 💡 容錯比照原本寫法：HEIC 與不明二進位強制正規化為 image/jpeg
-    let mimeType = imgItem.mimeType || "image/jpeg";
-    if (fileNameLower.endsWith(".heic") || !mimeType || mimeType === "application/octet-stream" || mimeType.includes("heic")) {
-      mimeType = "image/jpeg";
-    }
-
-    let rawBase64 = imgItem.base64 || "";
-    // 若前端傳入含有 data:image/png;base64, 前綴，則去除
-    if (rawBase64.indexOf("base64,") !== -1) {
-      rawBase64 = rawBase64.split("base64,")[1];
-    }
+    const callRes = callGeminiVisionJson_(prompt, imgItem, candidateModels, "TeacherHub OCR");
 
     const singleResult = {
       fileIndex: i,
       fileName: fileName,
-      imageBase64: rawBase64,
+      imageBase64: callRes.rawBase64,
       recognizedSuccess: false,
       className: "",
       subject: "理化",
@@ -4735,138 +4813,234 @@ function recognizeUploadedImages(imagesData) {
       examRange: "無範圍",
       examDate: todayStr,
       scores: [],
-      error: null
+      error: callRes.error
     };
 
-    if (!rawBase64) {
-      singleResult.error = "照片內容為空";
+    if (!callRes.parsedData) {
       results.push(singleResult);
       continue;
     }
 
-    let recognizedText = "";
-    let lastError = null;
+    const parsedData = callRes.parsedData;
+    let rawClass = parsedData.className ? parsedData.className.trim() : "";
+    let recognizedClass = normalizeClassName(rawClass) || mainClassName;
 
-    // 💡 比照原本寫法：逐一嘗試候選模型
-    for (const activeModel of candidateModels) {
-      Logger.log(`🤖 [TeacherHub OCR] 嘗試呼叫 API 模型: [${activeModel}] 處理第 ${i + 1}/${imagesData.length} 張照片...`);
-      const apiKey = getActiveGeminiApiKey();
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
-      
-      const payload = {
-        "contents": [{
-          "parts": [
-            { "text": prompt },
-            { "inline_data": { "mime_type": mimeType, "data": rawBase64 } }
-          ]
-        }]
+    const subject = parsedData.subject ? parsedData.subject.substring(0, 2).trim() : "理化";
+    const evalType = parsedData.type ? parsedData.type.trim() : "小考";
+    const columns = parsedData.columns || [];
+
+    let examRange = "無範圍";
+    const scoreMap = new Map();
+
+    if (columns.length > 0 && Array.isArray(columns[0].scores)) {
+      examRange = columns[0].range || "無範圍";
+      columns[0].scores.forEach(item => {
+        if (item.seat !== undefined && item.seat !== null && item.score !== null && item.score !== undefined) {
+          const seatNum = parseInt(item.seat, 10);
+          const scoreVal = Number(item.score);
+          if (!isNaN(seatNum) && !isNaN(scoreVal)) {
+            scoreMap.set(seatNum, scoreVal);
+          }
+        }
+      });
+    } else if (Array.isArray(parsedData.scores)) {
+      examRange = parsedData.examRange || parsedData.range || "無範圍";
+      parsedData.scores.forEach(item => {
+        if (item.seat !== undefined && item.seat !== null && item.score !== null && item.score !== undefined) {
+          const seatNum = parseInt(item.seat, 10);
+          const scoreVal = Number(item.score);
+          if (!isNaN(seatNum) && !isNaN(scoreVal)) {
+            scoreMap.set(seatNum, scoreVal);
+          }
+        }
+      });
+    }
+
+    const scoreItems = [];
+    if (scoreMap.size > 0) {
+      Array.from(scoreMap.keys()).sort((a, b) => a - b).forEach(stNum => {
+        scoreItems.push({
+          seat: stNum,
+          name: tutorStudentMap[stNum] || `座號${stNum}`,
+          score: scoreMap.get(stNum)
+        });
+      });
+    }
+
+    singleResult.recognizedSuccess = (scoreItems.length > 0);
+    singleResult.className = recognizedClass;
+    singleResult.subject = subject;
+    singleResult.type = evalType;
+    singleResult.examRange = isExamRangeLabel_(evalType) ? ensureExamRangePrefix_(examRange, true, evalType) : examRange;
+    singleResult.scores = scoreItems;
+    if (scoreItems.length === 0) {
+      singleResult.error = "未辨識出任何有效座號成績，請確認照片內容是否清晰。";
+    }
+
+    results.push(singleResult);
+  }
+
+  return results;
+}
+
+/**
+ * 依據辨識到的班級與科目，比對最符合的寫入目標分頁名稱
+ */
+function findMatchedSheetObjForSplitOcr_(manualSheets, className, subject, mainClassName) {
+  const sheets = Array.isArray(manualSheets) ? manualSheets : [];
+  const normClass = normalizeClassName(className);
+  const subjTrim = String(subject || "").trim();
+
+  let matched = sheets.find(s => !s.isMainSheet && s.sheetName === `${normClass}${subjTrim}`);
+  if (!matched && normClass && subjTrim) {
+    matched = sheets.find(s =>
+      !s.isMainSheet &&
+      normalizeClassName(s.className) === normClass &&
+      String(s.subject || "").trim() === subjTrim
+    );
+  }
+  if (!matched && normClass) {
+    matched = sheets.find(s => s.isMainSheet && normalizeClassName(s.className) === normClass);
+  }
+  if (!matched && mainClassName && normClass === normalizeClassName(mainClassName)) {
+    matched = sheets.find(s => s.isMainSheet);
+  }
+  return matched || sheets[0] || null;
+}
+
+/**
+ * 網頁端呼叫 (TeacherHub 專屬)：一次辨識含「座號＋選擇成績＋非選成績」三欄之成績單照片，並產生選擇／非選／加總校對列
+ * @param {Array<Object>} imagesData [{ name: string, mimeType: string, base64: string }, ...]
+ * @returns {Array<Object>}
+ */
+function recognizeSplitScoreImages(imagesData) {
+  if (!imagesData || !Array.isArray(imagesData) || imagesData.length === 0) {
+    throw new Error("未接收到任何成績單照片數據！");
+  }
+
+  const meta = getAvailableClassesAndSubjects();
+  const mainClassName = meta.mainClassName;
+  const manualSheets = Array.isArray(meta.manualSheets) ? meta.manualSheets : [];
+  const evalListHint = Array.isArray(meta.evalTypes) && meta.evalTypes.length > 0
+    ? meta.evalTypes.join("、")
+    : "小考、平時考、作業、段考";
+
+  const prompt = `你是一個精準的手寫／列印成績單 OCR 辨識助手。這張成績單上包含「座號」、「選擇成績（畫卡/單選/選擇題）」與「非選成績（手寫/計算/問答/非選擇題）」欄位。請仔細辨識這張成績單並嚴格回傳純 JSON 格式：
+
+  {
+    "className": "班級名稱(例如: 101、國二愛、二仁，若無寫則填空字串)",
+    "subject": "科目名稱(例如: 理化、數學、國文)",
+    "type": "評量類型(請從 ${evalListHint} 中判斷，未標示預設填 小考)",
+    "range": "考試範圍或測驗名稱(若無寫填 無範圍)",
+    "scores": [
+      {"seat": 1, "mc": 56, "nonMc": 28},
+      {"seat": 2, "mc": 48, "nonMc": null}
+    ]
+  }
+
+  【辨識規則說明】：
+  1. 精準分別讀取「座號」欄、「選擇成績 (mc)」欄與「非選成績 (nonMc)」欄的數字，切勿把兩欄加總後填入同一欄。
+  2. seat 請轉為純整數數字 (1, 2, 3...)；mc 與 nonMc 請輸出數字，若空白、劃刪除線、缺考或沒有該欄分數請填 null。
+  3. 若照片旁有出現總分欄，僅供核對用，mc 與 nonMc 仍須分別回傳原始兩欄成績。
+  4. 若評量為段考／定期考，請在 range 加上「段考 - 」前綴。
+
+  【輸出格式限制】：
+  - 嚴格僅輸出純文字 JSON，絕對不要包裝任何 Markdown 標籤。`;
+
+  const candidateModels = getOcrCandidateModels_();
+  const todayStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
+  const results = [];
+
+  for (let i = 0; i < imagesData.length; i++) {
+    const imgItem = imagesData[i];
+    const fileName = imgItem.name || `split_photo_${i + 1}.jpg`;
+    const callRes = callGeminiVisionJson_(prompt, imgItem, candidateModels, "TeacherHub Split OCR");
+
+    const singleResult = {
+      fileIndex: i,
+      fileName: fileName,
+      imageBase64: callRes.rawBase64,
+      recognizedSuccess: false,
+      className: "",
+      subject: "理化",
+      matchedSheetName: "",
+      type: "小考",
+      examRange: "無範圍",
+      examDate: todayStr,
+      scores: [],
+      recognizedCount: 0,
+      error: callRes.error
+    };
+
+    if (!callRes.parsedData) {
+      results.push(singleResult);
+      continue;
+    }
+
+    const parsedData = callRes.parsedData;
+    const rawClass = parsedData.className ? String(parsedData.className).trim() : "";
+    const recognizedClass = normalizeClassName(rawClass) || mainClassName;
+    const subject = parsedData.subject ? String(parsedData.subject).substring(0, 2).trim() : "理化";
+    const evalType = parsedData.type ? String(parsedData.type).trim() : "小考";
+    const rawRange = parsedData.range || parsedData.examRange || "無範圍";
+
+    const matchedSheetObj = findMatchedSheetObjForSplitOcr_(manualSheets, recognizedClass, subject, mainClassName);
+    const nameMap = {};
+    const rosterSeats = [];
+    if (matchedSheetObj && Array.isArray(matchedSheetObj.students)) {
+      matchedSheetObj.students.forEach(st => {
+        nameMap[st.seat] = st.name;
+        rosterSeats.push(st.seat);
+      });
+    } else {
+      meta.tutorStudents.forEach(st => {
+        nameMap[st.seat] = st.name;
+        rosterSeats.push(st.seat);
+      });
+    }
+
+    const ocrRowMap = new Map();
+    const rawScores = Array.isArray(parsedData.scores) ? parsedData.scores : [];
+    rawScores.forEach(item => {
+      const seatNum = parseInt(item.seat, 10);
+      if (isNaN(seatNum) || seatNum <= 0) return;
+
+      const mcRaw = (item.mc !== undefined && item.mc !== null && item.mc !== "") ? Number(item.mc) : null;
+      const nonMcRaw = (item.nonMc !== undefined && item.nonMc !== null && item.nonMc !== "") ? Number(item.nonMc) : null;
+      const mc = (mcRaw !== null && !isNaN(mcRaw)) ? Math.round(mcRaw * 10) / 10 : null;
+      const nonMc = (nonMcRaw !== null && !isNaN(nonMcRaw)) ? Math.round(nonMcRaw * 10) / 10 : null;
+
+      if (mc !== null || nonMc !== null) {
+        ocrRowMap.set(seatNum, { mc: mc, nonMc: nonMc });
+      }
+    });
+
+    const allSeatsSet = new Set([...rosterSeats, ...Array.from(ocrRowMap.keys())]);
+    const mergedRows = Array.from(allSeatsSet).sort((a, b) => a - b).map(seatNum => {
+      const hit = ocrRowMap.get(seatNum);
+      const mc = hit ? hit.mc : null;
+      const nonMc = hit ? hit.nonMc : null;
+      const hasAny = mc !== null || nonMc !== null;
+      const total = hasAny ? Math.round(((mc || 0) + (nonMc || 0)) * 10) / 10 : null;
+      return {
+        seat: seatNum,
+        name: nameMap[seatNum] || `座號${seatNum}`,
+        mc: mc,
+        nonMc: nonMc,
+        total: total
       };
+    });
 
-      try {
-        const response = UrlFetchApp.fetch(url, {
-          "method": "post",
-          "contentType": "application/json",
-          "payload": JSON.stringify(payload),
-          "muteHttpExceptions": true
-        });
-
-        const result = JSON.parse(response.getContentText());
-
-        if (result.error) {
-          const errMsg = result.error.message || "";
-          if (errMsg.toLowerCase().includes("quota") || errMsg.toLowerCase().includes("not found") || result.error.code === 429) {
-            lastError = new Error(`[${activeModel}] 額度不足或失效: ${errMsg}`);
-            continue;
-          }
-          throw new Error(`Gemini API 錯誤: ${errMsg}`);
-        }
-
-        if (result.candidates && result.candidates.length > 0 && result.candidates[0].content) {
-          recognizedText = result.candidates[0].content.parts[0].text;
-          lastError = null;
-          break; // 成功取得內容
-        }
-      } catch (err) {
-        lastError = err;
-        Logger.log(`⚠️ 模型 [${activeModel}] 呼叫失敗: ${err.message}`);
-      }
-    }
-
-    if (!recognizedText) {
-      singleResult.error = lastError ? lastError.message : "無法取得辨識內容";
-      results.push(singleResult);
-      continue;
-    }
-
-    // 💡 健壯的 JSON 解析 (排除 Markdown 與前後無關字串)
-    try {
-      let cleanText = recognizedText.replace(/```json/gi, "").replace(/```/g, "").trim();
-      const jsonMatch = cleanText.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        cleanText = jsonMatch[0];
-      }
-      const parsedData = JSON.parse(cleanText);
-
-      let rawClass = parsedData.className ? parsedData.className.trim() : "";
-      let recognizedClass = normalizeClassName(rawClass);
-      if (!recognizedClass) recognizedClass = mainClassName;
-
-      // 💡 科目名稱比照原本：取前兩個字，避免「理化科」等失配
-      const subject = parsedData.subject ? parsedData.subject.substring(0, 2).trim() : "理化";
-      const evalType = parsedData.type ? parsedData.type.trim() : "小考";
-      const columns = parsedData.columns || [];
-
-      let examRange = "無範圍";
-      const scoreMap = new Map();
-
-      // 支援多欄或單欄格式
-      if (columns.length > 0 && Array.isArray(columns[0].scores)) {
-        examRange = columns[0].range || "無範圍";
-        columns[0].scores.forEach(item => {
-          if (item.seat !== undefined && item.seat !== null && item.score !== null && item.score !== undefined) {
-            const seatNum = parseInt(item.seat, 10);
-            const scoreVal = Number(item.score);
-            if (!isNaN(seatNum) && !isNaN(scoreVal)) {
-              scoreMap.set(seatNum, scoreVal);
-            }
-          }
-        });
-      } else if (Array.isArray(parsedData.scores)) {
-        examRange = parsedData.examRange || parsedData.range || "無範圍";
-        parsedData.scores.forEach(item => {
-          if (item.seat !== undefined && item.seat !== null && item.score !== null && item.score !== undefined) {
-            const seatNum = parseInt(item.seat, 10);
-            const scoreVal = Number(item.score);
-            if (!isNaN(seatNum) && !isNaN(scoreVal)) {
-              scoreMap.set(seatNum, scoreVal);
-            }
-          }
-        });
-      }
-
-      const scoreItems = [];
-      if (scoreMap.size > 0) {
-        const sortedSeats = Array.from(scoreMap.keys()).sort((a, b) => a - b);
-        sortedSeats.forEach(stNum => {
-          scoreItems.push({
-            seat: stNum,
-            name: tutorStudentMap[stNum] || `座號${stNum}`,
-            score: scoreMap.get(stNum)
-          });
-        });
-      }
-
-      singleResult.recognizedSuccess = (scoreItems.length > 0);
-      singleResult.className = recognizedClass;
-      singleResult.subject = subject;
-      singleResult.type = evalType;
-      singleResult.examRange = isExamRangeLabel_(evalType) ? ensureExamRangePrefix_(examRange, true, evalType) : examRange;
-      singleResult.scores = scoreItems;
-      if (scoreItems.length === 0) {
-        singleResult.error = "未辨識出任何有效座號成績，請確認照片內容是否清晰。";
-      }
-    } catch (parseErr) {
-      singleResult.error = `解析辨識結果失敗: ${parseErr.message} (原始回應: ${recognizedText.substring(0, 100)})`;
+    singleResult.recognizedSuccess = (ocrRowMap.size > 0);
+    singleResult.recognizedCount = ocrRowMap.size;
+    singleResult.className = recognizedClass;
+    singleResult.subject = subject;
+    singleResult.matchedSheetName = matchedSheetObj ? matchedSheetObj.sheetName : "";
+    singleResult.type = evalType;
+    singleResult.examRange = isExamRangeLabel_(evalType) ? ensureExamRangePrefix_(rawRange, true, evalType) : rawRange;
+    singleResult.scores = mergedRows;
+    if (ocrRowMap.size === 0) {
+      singleResult.error = "未辨識出任何座號之選擇/非選分數，請檢視原圖並於下方表格直接補登。";
     }
 
     results.push(singleResult);
@@ -4880,14 +5054,15 @@ function recognizeUploadedImages(imagesData) {
  * @param {Array<Object>} confirmedList 教師校對後的項目陣列
  * @returns {Object} 匯入結果日誌
  */
-function saveConfirmedOcrScores(confirmedList) {
+function saveConfirmedOcrScores(confirmedList, options) {
   if (!confirmedList || !Array.isArray(confirmedList) || confirmedList.length === 0) {
     throw new Error("沒有要存檔的成績項目！");
   }
 
+  const shouldCreateShare = !(options && options.createShareLink === false);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const mainSheet = findMatchingHomeroomSheet(ss);
-  const mainClassName = normalizeClassName(String(mainSheet.getRange("A1").getValue()).trim());
+  const mainClassName = mainSheet ? normalizeClassName(String(mainSheet.getRange("A1").getValue()).trim()) : "";
 
   let backupFolder = null;
   try {
@@ -4897,6 +5072,7 @@ function saveConfirmedOcrScores(confirmedList) {
   }
 
   const logs = [];
+  const shareLinks = [];
   let successCount = 0;
 
   for (let idx = 0; idx < confirmedList.length; idx++) {
@@ -5017,6 +5193,32 @@ function saveConfirmedOcrScores(confirmedList) {
     if (writtenTargets.length > 0) {
       successCount++;
       logs.push(`✅ 成功匯入 [${className}] ${subject} (${examRange})，寫入目標：${writtenTargets.join("、")}，共 ${scoreMap.size} 筆成績。`);
+
+      if (shouldCreateShare && item.createShareLink !== false) {
+        try {
+          const shareSheetRef = specialSheet || matchedHomeroomSheet || mainSheet;
+          const shareRows = Array.from(scoreMap.keys()).sort((a, b) => a - b).map(seatNum => ({
+            seat: seatNum,
+            score: scoreMap.get(seatNum)
+          }));
+          const shareInfo = createShareableScoreSpreadsheet_(ss, {
+            className: className,
+            subject: subject,
+            evalType: evalType,
+            examRange: examRange,
+            examDate: examDate,
+            stats: computeBriefScoreStats(Array.from(scoreMap.values())),
+            hasSplitDetails: false,
+            rows: shareRows,
+            targetSheet: shareSheetRef
+          });
+          if (shareInfo && shareInfo.url) {
+            shareLinks.push(shareInfo);
+          }
+        } catch (shareErr) {
+          Logger.log("建立導師分享試算表失敗: " + shareErr.message);
+        }
+      }
     } else {
       logs.push(`⚠️ [${className}] ${subject} 未找到匹配之導師總表或科任分頁 [${specialSheetName}]，請確認分頁名稱。`);
     }
@@ -5033,7 +5235,9 @@ function saveConfirmedOcrScores(confirmedList) {
     success: successCount > 0,
     totalProcessed: confirmedList.length,
     successCount: successCount,
-    logs: logs
+    logs: logs,
+    shareLinks: shareLinks,
+    shareUrl: shareLinks.length > 0 ? shareLinks[0].url : ""
   };
 }
 
@@ -5156,9 +5360,221 @@ function writeScoresColumnToSheet_(targetSheet, isMainSheet, row1Val, examRange,
 }
 
 /**
+ * 讀取指定分頁的座號與姓名名冊 (Map<seat, name> 與排序陣列)
+ */
+function getSheetStudentRosterMap_(sheet) {
+  const nameMap = {};
+  const list = [];
+  if (!sheet) return { nameMap: nameMap, list: list };
+
+  const isMainSheet = isHomeroomSheetName(sheet.getName());
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const nameColIdx = isMainSheet ? 3 : 2;
+  const studentEndRow = getStudentEndRow(sheet, seatColIdx, nameColIdx);
+  const count = studentEndRow - 3;
+
+  if (count > 0) {
+    const vals = sheet.getRange(4, seatColIdx, count, 2).getDisplayValues();
+    vals.forEach(r => {
+      const seat = parseInt(String(r[0] || "").trim(), 10);
+      const name = String(r[1] || "").trim();
+      if (!isNaN(seat) && seat > 0) {
+        const cleanName = name || `座號${seat}`;
+        nameMap[seat] = cleanName;
+        list.push({ seat: seat, name: cleanName });
+      }
+    });
+    list.sort((a, b) => a.seat - b.seat);
+  }
+  return { nameMap: nameMap, list: list };
+}
+
+/**
+ * 取得或建立「導師分享成績單」專用雲端硬碟子資料夾（優先置於目前試算表同層資料夾下）
+ */
+function getOrCreateShareSubfolder_(activeSS) {
+  const FOLDER_NAME = "導師分享成績單";
+  try {
+    let baseFolder = null;
+    try {
+      const curFile = DriveApp.getFileById(activeSS.getId());
+      const parents = curFile.getParents();
+      if (parents.hasNext()) baseFolder = parents.next();
+    } catch (e) {}
+
+    if (!baseFolder) {
+      try {
+        baseFolder = DriveApp.getFolderById(getActiveBackupFolderId());
+      } catch (e2) {}
+    }
+
+    if (baseFolder) {
+      const iter = baseFolder.getFoldersByName(FOLDER_NAME);
+      if (iter.hasNext()) return iter.next();
+      return baseFolder.createFolder(FOLDER_NAME);
+    }
+
+    const rootIter = DriveApp.getFoldersByName(FOLDER_NAME);
+    if (rootIter.hasNext()) return rootIter.next();
+    return DriveApp.createFolder(FOLDER_NAME);
+  } catch (err) {
+    Logger.log("建立分享子資料夾略過: " + err.message);
+    return null;
+  }
+}
+
+/**
+ * 建立「可分享給導師」的單次成績獨立 Google 試算表，設定唯讀分享權限並回傳連結
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} activeSS
+ * @param {Object} shareSpec { className, subject, evalType, examRange, examDate, stats, hasSplitDetails, rows, targetSheet }
+ */
+function createShareableScoreSpreadsheet_(activeSS, shareSpec) {
+  const className = String(shareSpec.className || "").trim();
+  const subject = String(shareSpec.subject || "").trim();
+  const evalType = String(shareSpec.evalType || "小考").trim();
+  const examRange = String(shareSpec.examRange || "無範圍").trim();
+  const examDate = String(shareSpec.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
+  const hasSplitDetails = Boolean(shareSpec.hasSplitDetails);
+  const stats = shareSpec.stats || computeBriefScoreStats([]);
+
+  const roster = getSheetStudentRosterMap_(shareSpec.targetSheet);
+  const rowBySeat = new Map();
+  (shareSpec.rows || []).forEach(r => {
+    const seat = parseInt(r.seat, 10);
+    if (!isNaN(seat) && seat > 0) {
+      rowBySeat.set(seat, r);
+    }
+  });
+
+  const allSeats = Array.from(new Set([
+    ...roster.list.map(st => st.seat),
+    ...Array.from(rowBySeat.keys())
+  ])).sort((a, b) => a - b);
+
+  const labelTitle = [className, subject || evalType].filter(Boolean).join(" ");
+  const fileTitle = `[導師分享] ${labelTitle || "成績單"} - ${examRange} (${examDate})`;
+
+  const shareSS = SpreadsheetApp.create(fileTitle);
+  const sh = shareSS.getSheets()[0];
+  sh.setName("成績明細");
+
+  const colCount = hasSplitDetails ? 6 : 4;
+
+  // 1. 摘要資訊區 (Row 1~3)
+  sh.getRange(1, 1, 1, 4).setValues([[
+    "班級 / 科目", `${className || "-"} ${subject || "-"}`.trim(),
+    "評量類型", evalType
+  ]]);
+  sh.getRange(2, 1, 1, 4).setNumberFormat("@").setValues([[
+    "測驗範圍", examRange,
+    "測驗日期", examDate
+  ]]);
+  sh.getRange(3, 1, 1, 2).setValues([[
+    "班級統計摘要",
+    `實考 ${stats.count || 0} 人 ｜ 班平均 ${stats.avg ?? "-"} ｜ 最高 ${stats.max ?? "-"} ｜ 最低 ${stats.min ?? "-"} ｜ 及格率 ${stats.passRate ?? 0}%`
+  ]]);
+
+  sh.getRange(1, 1, 3, 1).setBackground("#eff6ff").setFontWeight("bold").setFontColor("#1e3a8a");
+  sh.getRange(1, 3, 2, 1).setBackground("#eff6ff").setFontWeight("bold").setFontColor("#1e3a8a");
+  sh.getRange(3, 2, 1, colCount - 1).merge().setBackground("#f8fafc").setFontWeight("bold").setFontColor("#0f172a");
+
+  // 2. 表頭列 (Row 5)
+  const headers = hasSplitDetails
+    ? ["座號", "姓名", "選擇成績", "非選成績", "總分", "備註"]
+    : ["座號", "姓名", "成績", "備註"];
+  sh.getRange(5, 1, 1, colCount).setValues([headers])
+    .setBackground("#1e293b")
+    .setFontColor("#ffffff")
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center");
+
+  // 3. 學生成績明細列 (Row 6 起)
+  if (allSeats.length > 0) {
+    const dataRows = [];
+    const bgRows = [];
+    const textColors = [];
+
+    allSeats.forEach((seatNum, idx) => {
+      const hit = rowBySeat.get(seatNum) || {};
+      const stName = String(hit.name || roster.nameMap[seatNum] || `座號${seatNum}`).trim();
+      const baseBg = (idx % 2 === 1) ? "#f8fafc" : "#ffffff";
+
+      if (hasSplitDetails) {
+        const mc = (hit.mc !== undefined && hit.mc !== null && hit.mc !== "") ? Number(hit.mc) : "";
+        const nonMc = (hit.nonMc !== undefined && hit.nonMc !== null && hit.nonMc !== "") ? Number(hit.nonMc) : "";
+        const tot = (hit.total !== undefined && hit.total !== null && hit.total !== "") ? Number(hit.total) : "";
+        const note = (tot === "") ? "未登錄" : (tot >= 60 ? "及格" : "待加強 (<60)");
+        dataRows.push([seatNum, stName, mc, nonMc, tot, note]);
+        const isFail = (tot !== "" && tot < 60);
+        bgRows.push([baseBg, baseBg, baseBg, baseBg, isFail ? "#fee2e2" : "#eff6ff", isFail ? "#fee2e2" : baseBg]);
+        textColors.push(["#0f172a", "#0f172a", "#0f172a", "#0f172a", isFail ? "#b91c1c" : "#1d4ed8", isFail ? "#b91c1c" : "#475569"]);
+      } else {
+        const sc = (hit.score !== undefined && hit.score !== null && hit.score !== "") ? Number(hit.score) : "";
+        const note = (sc === "") ? "未登錄" : (sc >= 60 ? "及格" : "待加強 (<60)");
+        dataRows.push([seatNum, stName, sc, note]);
+        const isFail = (sc !== "" && sc < 60);
+        bgRows.push([baseBg, baseBg, isFail ? "#fee2e2" : "#eff6ff", isFail ? "#fee2e2" : baseBg]);
+        textColors.push(["#0f172a", "#0f172a", isFail ? "#b91c1c" : "#1d4ed8", isFail ? "#b91c1c" : "#475569"]);
+      }
+    });
+
+    const dataRange = sh.getRange(6, 1, dataRows.length, colCount);
+    dataRange.setValues(dataRows)
+      .setBackgrounds(bgRows)
+      .setFontColors(textColors)
+      .setHorizontalAlignment("center");
+    sh.getRange(5, 1, dataRows.length + 1, colCount)
+      .setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+  }
+
+  sh.setFrozenRows(5);
+  sh.autoResizeColumns(1, colCount);
+  sh.setColumnWidth(2, 110);
+  SpreadsheetApp.flush();
+
+  // 4. 移至整理子資料夾並設定「知道連結者可檢視」分享權限
+  let permissionNote = "";
+  try {
+    const shareFile = DriveApp.getFileById(shareSS.getId());
+    const subfolder = getOrCreateShareSubfolder_(activeSS);
+    if (subfolder) {
+      try { shareFile.moveTo(subfolder); } catch (mvErr) {}
+    }
+
+    try {
+      shareFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      permissionNote = "已開啟「知道連結的任何人皆可檢視（唯讀）」";
+    } catch (permErr) {
+      try {
+        shareFile.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW);
+        permissionNote = "已開啟「同網域內知道連結的人皆可檢視」（受學校網域政策限制）";
+      } catch (e2) {
+        permissionNote = "已建立獨立試算表（若外部無法開啟，請於右上角「共用」開啟權限）";
+      }
+    }
+  } catch (driveErr) {
+    permissionNote = "已建立獨立試算表（請確認共用權限設定）";
+  }
+
+  return {
+    url: shareSS.getUrl(),
+    fileId: shareSS.getId(),
+    title: fileTitle,
+    className: className,
+    subject: subject || evalType,
+    evalType: evalType,
+    examRange: examRange,
+    examDate: examDate,
+    permissionNote: permissionNote,
+    hasSplitDetails: hasSplitDetails,
+    stats: stats
+  };
+}
+
+/**
  * 網頁端呼叫：儲存教師手機/手動打字輸入的成績，寫入指定班級分頁最新欄位，
  * 並執行 generateCurrentSubjectStats 更新該分頁底部統計。
- * @param {Object} payload { sheetName, subject, evalType, examRange, examDate, addExamPrefix, scores: [{seat, score}] }
+ * @param {Object} payload { sheetName, subject, evalType, examRange, examDate, addExamPrefix, createShareLink, scores: [{seat, score}] }
  * @returns {Object}
  */
 function saveManualTypedScores(payload) {
@@ -5175,13 +5591,22 @@ function saveManualTypedScores(payload) {
   const sheetName = targetSheet.getName();
   const isMainSheet = isHomeroomSheetName(sheetName);
   const evalType = String(payload.evalType || "小考").trim() || "小考";
-  const subject = String(payload.subject || "").trim();
+  let subject = String(payload.subject || "").trim();
   const examRange = ensureExamRangePrefix_(payload.examRange || "無範圍", Boolean(payload.addExamPrefix), evalType);
   const examDate = String(payload.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
   const scoresArr = Array.isArray(payload.scores) ? payload.scores : [];
 
   if (isMainSheet && !subject) {
     throw new Error("寫入導師成績總表時，請填寫或選擇科目名稱！");
+  }
+
+  let resolvedClassName = "";
+  if (isMainSheet) {
+    resolvedClassName = normalizeClassName(String(targetSheet.getRange("A1").getValue() || "").trim());
+  } else {
+    const info = parseSubjectSheetInfo(sheetName);
+    resolvedClassName = info ? ((info.className === info.grade) ? info.grade : `${info.grade}${info.className}`) : sheetName.substring(0, 3);
+    if (!subject && info) subject = info.subject;
   }
 
   const scoreMap = new Map();
@@ -5210,6 +5635,31 @@ function saveManualTypedScores(payload) {
     Logger.log("generateCurrentSubjectStats 執行異常: " + statErr.message);
   }
 
+  const statsObj = computeBriefScoreStats(validNumbers);
+  const shareLinks = [];
+  if (payload.createShareLink !== false) {
+    try {
+      const shareRows = Array.from(scoreMap.keys()).sort((a, b) => a - b).map(seatNum => ({
+        seat: seatNum,
+        score: scoreMap.get(seatNum)
+      }));
+      const shareInfo = createShareableScoreSpreadsheet_(ss, {
+        className: resolvedClassName || sheetName,
+        subject: subject || evalType,
+        evalType: evalType,
+        examRange: examRange,
+        examDate: examDate,
+        stats: statsObj,
+        hasSplitDetails: false,
+        rows: shareRows,
+        targetSheet: targetSheet
+      });
+      if (shareInfo && shareInfo.url) shareLinks.push(shareInfo);
+    } catch (shareErr) {
+      Logger.log("建立導師分享試算表失敗: " + shareErr.message);
+    }
+  }
+
   return {
     success: true,
     sheetName: sheetName,
@@ -5217,7 +5667,9 @@ function saveManualTypedScores(payload) {
     colLetter: writeRes.colLetter,
     writtenCount: writeRes.writtenCount,
     examRange: examRange,
-    stats: computeBriefScoreStats(validNumbers)
+    stats: statsObj,
+    shareLinks: shareLinks,
+    shareUrl: shareLinks.length > 0 ? shareLinks[0].url : ""
   };
 }
 
@@ -5576,13 +6028,16 @@ function saveMergedExamTotalScores(payload) {
         writtenTargets.push(`${matchedHomeroom.getName()} (第 ${pairedRes.colLetter} 欄)`);
       } else {
         try {
-          const homeroomCfg = getHomeroomConfig();
-          if (homeroomCfg && homeroomCfg.url && normalizeClassName(homeroomCfg.className) === targetClassName) {
-            const targetSS = SpreadsheetApp.openByUrl(homeroomCfg.url);
-            const remoteTutorSheet = findMatchingHomeroomSheet(targetSS, targetClassName);
+          const homeroomCfg = getHomeroomConfig(targetClassName);
+          if (homeroomCfg && homeroomCfg.homeroomSSID) {
+            const targetSS = SpreadsheetApp.openById(homeroomCfg.homeroomSSID);
+            const remoteTutorSheet = targetSS.getSheetByName(homeroomCfg.targetSheetName || "導師成績總表");
             if (remoteTutorSheet) {
-              addNewSubjectColumnToTutorSheet(subject, examRange, examDate, scoreMap, remoteTutorSheet);
-              writtenTargets.push(`跨檔導師總表 (${targetSS.getName()} - ${remoteTutorSheet.getName()})`);
+              const tA1 = normalizeClassName(String(remoteTutorSheet.getRange("A1").getValue()).trim());
+              if (tA1.indexOf(targetClassName) !== -1 || targetClassName.indexOf(tA1) !== -1) {
+                addNewSubjectColumnToTutorSheet(subject, examRange, examDate, scoreMap, remoteTutorSheet);
+                writtenTargets.push(`跨檔導師總表 (${targetSS.getName()} - ${remoteTutorSheet.getName()})`);
+              }
             }
           }
         } catch (e) {}
@@ -5596,10 +6051,44 @@ function saveMergedExamTotalScores(payload) {
     }
   }
 
+  // 若有傳入成績單照片 Base64，備份至 Google Drive
+  if (payload.imageBase64) {
+    try {
+      const backupFolder = DriveApp.getFolderById(getActiveBackupFolderId());
+      let rawB64 = String(payload.imageBase64);
+      if (rawB64.indexOf("base64,") !== -1) rawB64 = rawB64.split("base64,")[1];
+      const bFileName = `[${targetClassName || sheetName}_${subject || evalType}_${examRange}]_${payload.fileName || "split_scores.jpg"}`;
+      backupFolder.createFile(Utilities.newBlob(Utilities.base64Decode(rawB64), "image/jpeg", bFileName));
+    } catch (e) {
+      Logger.log("選擇+非選照片備份略過: " + e.message);
+    }
+  }
+
   try {
     generateCurrentSubjectStats(true);
   } catch (statErr) {
     Logger.log("generateCurrentSubjectStats 執行異常: " + statErr.message);
+  }
+
+  const statsObj = computeBriefScoreStats(validNumbers);
+  const shareLinks = [];
+  if (payload.createShareLink !== false) {
+    try {
+      const shareInfo = createShareableScoreSpreadsheet_(ss, {
+        className: targetClassName || sheetName,
+        subject: subject || evalType,
+        evalType: evalType,
+        examRange: examRange,
+        examDate: examDate,
+        stats: statsObj,
+        hasSplitDetails: true,
+        rows: rows,
+        targetSheet: targetSheet
+      });
+      if (shareInfo && shareInfo.url) shareLinks.push(shareInfo);
+    } catch (shareErr) {
+      Logger.log("建立導師分享試算表失敗: " + shareErr.message);
+    }
   }
 
   return {
@@ -5610,7 +6099,9 @@ function saveMergedExamTotalScores(payload) {
     writtenTargets: writtenTargets,
     writtenCount: primaryRes.writtenCount,
     examRange: examRange,
-    stats: computeBriefScoreStats(validNumbers)
+    stats: statsObj,
+    shareLinks: shareLinks,
+    shareUrl: shareLinks.length > 0 ? shareLinks[0].url : ""
   };
 }
 
