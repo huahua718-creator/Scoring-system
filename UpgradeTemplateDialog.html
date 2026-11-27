@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <title>系統升級與資料搬家</title>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #059669;
+      --success-hover: #047857;
+      --warning-bg: #fffbeb;
+      --warning-border: #fcd34d;
+      --warning-text: #92400e;
+      --danger-bg: #fef2f2;
+      --danger-border: #fca5a5;
+      --danger-text: #991b1b;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px;
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--border);
+    }
+    .header h2 {
+      margin: 0;
+      font-size: 18px;
+      color: var(--primary);
+    }
+    .header p {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .card-title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #0f172a;
+      margin: 0 0 8px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .safe-banner {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-left: 4px solid var(--primary);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #1e3a8a;
+      margin-bottom: 12px;
+    }
+    .form-group {
+      margin-bottom: 12px;
+    }
+    .form-group label {
+      display: block;
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 4px;
+      color: #334155;
+    }
+    .form-control {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .form-control:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+    }
+    .hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 4px;
+      display: block;
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .check-row input[type="checkbox"] {
+      margin-top: 3px;
+      width: 15px;
+      height: 15px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .stat-pill {
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .stat-pill .num {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .stat-pill .lbl {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.18s;
+      font-family: inherit;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      width: 100%;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-success {
+      background: var(--success);
+      color: #ffffff;
+      width: 100%;
+      font-size: 14.5px;
+      padding: 11px 18px;
+    }
+    .btn-success:hover { background: var(--success-hover); }
+    .btn-outline {
+      background: #ffffff;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+    }
+    .btn-outline:hover { background: #f1f5f9; }
+    .btn-link-mini {
+      background: #eff6ff;
+      color: var(--primary);
+      border: 1px solid #bfdbfe;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .checklist-card {
+      background: var(--warning-bg);
+      border: 1.5px solid var(--warning-border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .checklist-title {
+      color: var(--warning-text);
+      font-weight: 800;
+      font-size: 14.5px;
+      margin: 0 0 10px 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .step-item {
+      background: #ffffff;
+      border: 1px solid #fde68a;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+      color: #334155;
+    }
+    .step-item:last-child { margin-bottom: 0; }
+    .step-item strong { color: #b45309; }
+    .danger-note {
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .log-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      max-height: 115px;
+      overflow-y: auto;
+      color: #334155;
+    }
+    .loading-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(255, 255, 255, 0.9);
+      z-index: 1000;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      gap: 12px;
+      text-align: center;
+      padding: 20px;
+    }
+    .spinner {
+      width: 38px;
+      height: 38px;
+      border: 4px solid #e2e8f0;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <span style="font-size: 26px;">🚀</span>
+    <div>
+      <h2>升級至新版範本（反向資料搬家模式）</h2>
+      <p>複製一份最新新版範本並安全搬入現有成績與設定，舊試算表完全不動、自動留作備份</p>
+    </div>
+  </div>
+
+  <!-- 步驟一：設定與執行搬家 -->
+  <div id="setupSection">
+    <div class="safe-banner">
+      🛡️ <strong>為什麼最安全？</strong><br>
+      此功能會直接在您的雲端硬碟建立一份<strong>全新新版範本副本</strong>（內建最新 GAS 程式碼與公式），並從目前的舊試算表<strong>只讀取純數值（名單、成績、參數）</strong>填入新版；原本的舊成績表完全不會被修改。
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>📊 目前舊試算表偵測摘要</span>
+        <span id="oldFileNameBadge" style="font-size:12px; color:#64748b; font-weight:normal;">讀取中...</span>
+      </div>
+      <div class="summary-grid">
+        <div class="stat-pill">
+          <div class="num" id="sumHomeroom">-</div>
+          <div class="lbl">導師總表分頁</div>
+        </div>
+        <div class="stat-pill">
+          <div class="num" id="sumSubject">-</div>
+          <div class="lbl">科任班級分頁</div>
+        </div>
+        <div class="stat-pill">
+          <div class="num" id="sumSettings">-</div>
+          <div class="lbl">System_Settings</div>
+        </div>
+        <div class="stat-pill">
+          <div class="num" id="sumTeacherList">-</div>
+          <div class="lbl">教師名冊(LINE)</div>
+        </div>
+      </div>
+      <div id="sumSheetListText" class="hint" style="margin-top:8px;">正在掃描試算表內容...</div>
+    </div>
+
+    <div class="card">
+      <div class="form-group">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <label for="templateUrlInput" style="margin:0;">1. 新版範本網址或檔案 ID：</label>
+          <button type="button" class="btn-link-mini" onclick="resetDefaultTemplateUrl()">📌 帶入官方最新範本</button>
+        </div>
+        <input type="text" id="templateUrlInput" class="form-control" placeholder="貼上新版 Google 試算表網址（支援 /copy 或 /edit 結尾）或檔案 ID">
+        <span class="hint">※ 請貼上擁有「檢視或複製權限」的新版範本連結，系統會在您自己的雲端硬碟建立新版副本。</span>
+      </div>
+
+      <div class="form-group">
+        <label for="newFileNameInput">2. 升級後新版試算表名稱：</label>
+        <input type="text" id="newFileNameInput" class="form-control" placeholder="例：國二愛成績系統 (新版升級)">
+      </div>
+
+      <div class="form-group" style="margin-bottom:4px;">
+        <label>3. 要搬移至新版試算表的資料項目：</label>
+        <label class="check-row">
+          <input type="checkbox" id="chkMigrateGrades" checked>
+          <span>搬移 <strong>導師成績總表</strong> 與所有 <strong>科任班級分頁</strong>（純數值名單與成績、範圍強制純文字）</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="chkMigrateSettings" checked>
+          <span>搬移 <strong>[System_Settings]</strong> 系統參數（API Key、資料夾 ID、PIN 碼、LINE Token）與跨檔對照表</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="chkMigrateTeacherList" checked>
+          <span>搬移 <strong>[Teacher_List]</strong> 教師名冊與已綁定 LINE UID（若舊表有建立）</span>
+        </label>
+        <label class="check-row" style="margin-bottom:0;">
+          <input type="checkbox" id="chkGenerateStats" checked>
+          <span>搬家完成後自動於新版分頁底部補齊統計公式（平均、最高最低、分數區間人數）</span>
+        </label>
+      </div>
+    </div>
+
+    <div id="setupErrorBanner" class="danger-note" style="display:none;"></div>
+
+    <div style="display:flex; gap:10px;">
+      <button type="button" class="btn btn-outline" style="width:110px;" onclick="google.script.host.close()">取消</button>
+      <button type="button" id="btnStartUpgrade" class="btn btn-primary" onclick="startUpgradeMigration()">
+        🚀 開始複製新版範本並搬移資料
+      </button>
+    </div>
+  </div>
+
+  <!-- 步驟二：升級完成與後續提醒畫面 -->
+  <div id="resultSection" style="display:none;">
+    <div class="card" style="border-color:#6ee7b7; background:#ecfdf5;">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+        <span style="font-size:22px;">🎉</span>
+        <strong style="font-size:16px; color:#065f46;">新版試算表建立與資料搬家完成！</strong>
+      </div>
+      <div id="resultSummaryText" style="font-size:13px; color:#064e3b; margin-bottom:12px;"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a id="openNewSheetLink" href="#" target="_blank" class="btn btn-success" style="flex:1; min-width:200px;">
+          🚀 點此開啟新版試算表
+        </a>
+        <button type="button" class="btn btn-outline" onclick="copyNewSheetUrl()" style="min-width:120px; background:#fff;">
+          📋 複製新表網址
+        </button>
+      </div>
+      <div style="margin-top:8px; font-size:11.5px; color:#047857;">
+        🛡️ 您目前的舊試算表資料完全未受影響，可保留作為歷史備份；確認新版運作無誤前請勿刪除舊表。
+      </div>
+    </div>
+
+    <!-- 重要必做提醒清單 -->
+    <div class="checklist-card">
+      <div class="checklist-title">
+        <span>⚠️ 升級後必做設定提醒（因檔案 ID 已變更，請務必完成）</span>
+      </div>
+
+      <div class="step-item">
+        <strong>1. 前往新版 Apps Script「重新部署」以取得新網址（重要）：</strong><br>
+        新版試算表是一個全新檔案，<strong>檔案 ID 與網頁應用程式網址（<code>/exec</code>）皆會變更</strong>。若您有使用 TeacherHub 教師主控台、家長查詢端連結／QR Code 或 LINE Bot：<br>
+        👉 請開啟新版試算表 → 點上方 <strong>「擴充功能」→「Apps Script」</strong> → 右上角 <strong>「部署」→「新增部署作業」</strong>（網頁應用程式／執行身分：我／權限：任何人）以取得<strong>新網址</strong>，並更新給家長與團隊教師使用。
+      </div>
+
+      <div class="step-item">
+        <strong>2. 重新設定「觸發條件（定時觸發）」並停用舊表排程（重要）：</strong><br>
+        Google 雲端硬碟複製試算表時，<strong>時間驅動觸發器不會一併複製</strong>。<br>
+        👉 若您有設定每日自動匯入成績（<code>importDailyScores</code>）等排程，請至新版 <strong>Apps Script 編輯器左側「⏰ 觸發條件」</strong> → <strong>「新增觸發條件」</strong>重新建立排程，並請記得<strong>移除或停用舊試算表的觸發器</strong>，避免舊表與新表重複處理同一個雲端資料夾！
+      </div>
+
+      <div class="step-item" id="customWeightsReminderItem" style="display:none;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:6px;">
+        <span>📝 詳細搬移紀錄</span>
+      </div>
+      <div id="migrationLogsBox" class="log-box"></div>
+    </div>
+
+    <button type="button" class="btn btn-outline" style="width:100%;" onclick="google.script.host.close()">✅ 我已閱讀並關閉視窗</button>
+  </div>
+
+  <!-- 載入遮罩 -->
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <div id="loadingTitle" style="font-weight:800; font-size:15px; color:#1e293b;">正在建立新版範本副本並搬移成績資料...</div>
+    <div style="font-size:12px; color:#64748b;">依分頁數量約需 5 ~ 20 秒，請勿關閉此視窗</div>
+  </div>
+
+  <script>
+    let defaultTemplateUrl = "https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy";
+    let createdNewUrl = "";
+
+    window.onload = function() {
+      google.script.run
+        .withSuccessHandler(info => {
+          if (!info) return;
+          if (info.defaultTemplateUrl) defaultTemplateUrl = info.defaultTemplateUrl;
+          document.getElementById('templateUrlInput').value = defaultTemplateUrl;
+          document.getElementById('newFileNameInput').value = info.suggestedNewName || "";
+          document.getElementById('oldFileNameBadge').innerText = `目前檔案：${info.oldFileName || ""}`;
+
+          const s = info.summary || {};
+          document.getElementById('sumHomeroom').innerText = s.homeroomCount ?? 0;
+          document.getElementById('sumSubject').innerText = s.subjectCount ?? 0;
+          document.getElementById('sumSettings').innerText = s.hasSystemSettings ? "✓" : "無";
+          document.getElementById('sumTeacherList').innerText = s.hasTeacherList ? "✓" : "無";
+
+          const parts = [];
+          if (s.homeroomNames && s.homeroomNames.length > 0) parts.push(`導師表：${s.homeroomNames.join("、")}`);
+          if (s.subjectNames && s.subjectNames.length > 0) parts.push(`科任分頁：${s.subjectNames.join("、")}`);
+          document.getElementById('sumSheetListText').innerText =
+            parts.length > 0 ? `偵測分頁：${parts.join(" ｜ ")}` : "尚未偵測到成績分頁（仍可搬移系統設定）。";
+        })
+        .withFailureHandler(err => {
+          document.getElementById('sumSheetListText').innerText = "偵測舊表摘要失敗：" + err.message;
+        })
+        .getUpgradeDialogInitialInfo();
+    };
+
+    function resetDefaultTemplateUrl() {
+      document.getElementById('templateUrlInput').value = defaultTemplateUrl;
+    }
+
+    function startUpgradeMigration() {
+      const templateUrlOrId = document.getElementById('templateUrlInput').value.trim();
+      const newFileName = document.getElementById('newFileNameInput').value.trim();
+      const errBanner = document.getElementById('setupErrorBanner');
+      errBanner.style.display = "none";
+
+      if (!templateUrlOrId) {
+        errBanner.innerText = "⚠️ 請先貼上新版範本的 Google 試算表網址或檔案 ID！";
+        errBanner.style.display = "block";
+        return;
+      }
+
+      document.getElementById('btnStartUpgrade').disabled = true;
+      document.getElementById('loadingOverlay').style.display = "flex";
+
+      google.script.run
+        .withSuccessHandler(res => {
+          document.getElementById('loadingOverlay').style.display = "none";
+          document.getElementById('btnStartUpgrade').disabled = false;
+
+          if (!res || !res.success) {
+            errBanner.innerText = "❌ 升級失敗：" + (res && res.message ? res.message : "未知錯誤");
+            errBanner.style.display = "block";
+            return;
+          }
+
+          renderUpgradeResult(res);
+        })
+        .withFailureHandler(err => {
+          document.getElementById('loadingOverlay').style.display = "none";
+          document.getElementById('btnStartUpgrade').disabled = false;
+          errBanner.innerText = "❌ 執行升級時發生錯誤：" + err.message;
+          errBanner.style.display = "block";
+        })
+        .executeUpgradeToNewTemplate({
+          templateUrlOrId: templateUrlOrId,
+          newFileName: newFileName,
+          migrateGrades: document.getElementById('chkMigrateGrades').checked,
+          migrateSettings: document.getElementById('chkMigrateSettings').checked,
+          migrateTeacherList: document.getElementById('chkMigrateTeacherList').checked,
+          autoGenerateStats: document.getElementById('chkGenerateStats').checked
+        });
+    }
+
+    function renderUpgradeResult(res) {
+      createdNewUrl = res.newUrl || "";
+      document.getElementById('setupSection').style.display = "none";
+      document.getElementById('resultSection').style.display = "block";
+
+      document.getElementById('openNewSheetLink').href = createdNewUrl || "#";
+
+      const st = res.stats || {};
+      document.getElementById('resultSummaryText').innerHTML = `
+        <div><strong>新版檔案名稱：</strong>${res.newFileName}</div>
+        <div><strong>新版檔案 ID：</strong><code>${res.newFileId}</code>（存放於：${res.folderName || "雲端硬碟"}）</div>
+        <div style="margin-top:4px;"><strong>搬移成果：</strong>導師表 ${st.homeroomMigrated || 0} 份、科任表 ${st.subjectMigrated || 0} 份、成績欄位 ${st.totalScoreCols || 0} 欄、設定參數 ${st.settingsKeysCopied || 0} 項、班級對照 ${st.classMappingsCopied || 0} 筆</div>
+      `;
+
+      const cwEl = document.getElementById('customWeightsReminderItem');
+      if (res.customWeightsNotice) {
+        cwEl.style.display = "block";
+        cwEl.innerHTML = `<strong>3. 自訂科目／評量類別加權值備註：</strong><br>${res.customWeightsNotice}`;
+      } else {
+        cwEl.style.display = "none";
+      }
+
+      const logs = Array.isArray(res.logs) ? res.logs : [];
+      document.getElementById('migrationLogsBox').innerHTML =
+        logs.map(l => `<div>• ${String(l).replace(/</g, "&lt;")}</div>`).join("");
+    }
+
+    function copyNewSheetUrl() {
+      if (!createdNewUrl) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(createdNewUrl).then(() => {
+          alert("✅ 已複製新版試算表網址：\n" + createdNewUrl);
+        }).catch(() => {
+          prompt("請手動複製新版試算表網址：", createdNewUrl);
+        });
+      } else {
+        prompt("請手動複製新版試算表網址：", createdNewUrl);
+      }
+    }
+  </script>
+</body>
+</html>

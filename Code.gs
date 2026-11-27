@@ -588,6 +588,7 @@ function onOpen() {
     .addItem("💡 開啟教師使用指南與 QA 諮詢 (側邊欄)", "showQASidebar")
     .addSeparator()
     .addItem("📥 快速匯入舊成績單 (建立新格式分頁)", "showImportOldScoresDialog")
+    .addItem("🚀 升級至新版範本 (資料搬家保留舊檔)", "showUpgradeTemplateDialog")
     .addItem("🧹 清理範本示範資料 (準備正式使用)", "showClearDemoDataDialog")
     .addSeparator()
     .addItem("📖 產生/更新系統操作說明與範本分頁", "generateSystemManualSheet")
@@ -2748,9 +2749,10 @@ function getSubjectTeacherWeights() {
  * 遍歷所有分頁：計算各分頁底部的「平均分數」與「分數區間人數」
  * 【智慧增量優化】：僅針對「尚未計算 / 沒有資料」的成績欄位進行補算，已存在的欄位不重複運算
  * @param {boolean} [silent=false] 若為 true 則不跳出 ui.alert 視窗 (供背景/網頁端呼叫)
+ * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} [targetSS=null] 選填，指定要重算的試算表實例
  */
-function generateCurrentSubjectStats(silent = false) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+function generateCurrentSubjectStats(silent = false, targetSS = null) {
+  const ss = targetSS || SpreadsheetApp.getActiveSpreadsheet();
   const sheets = ss.getSheets();
   let processedTabCount = 0;
   let totalNewCalculatedCols = 0;
@@ -6758,6 +6760,571 @@ function executeClearDemoData(mode) {
   }
 }
 
+
+// ==========================================
+// 11.5 方案一：反向「資料搬家式」升級模組 (複製新版範本 + 純數值搬移)
+// ==========================================
+
+const DEFAULT_OFFICIAL_TEMPLATE_URL = "https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy";
+
+/**
+ * 試算表選單：開啟「升級至新版範本」對話框
+ */
+function showUpgradeTemplateDialog() {
+  const html = HtmlService.createHtmlOutputFromFile("UpgradeTemplateDialog")
+    .setWidth(640)
+    .setHeight(710);
+  SpreadsheetApp.getUi().showModalDialog(html, "🚀 升級至新版範本（反向資料搬家模式）");
+}
+
+/**
+ * 從 Google 試算表網址或純檔案 ID 解析出 Spreadsheet ID
+ */
+function extractSpreadsheetIdFromUrl_(urlOrId) {
+  const raw = String(urlOrId || "").trim();
+  if (!raw) {
+    throw new Error("請輸入新版範本的 Google 試算表網址或檔案 ID！");
+  }
+  const dMatch = raw.match(/\/d\/([a-zA-Z0-9-_]{15,})/);
+  if (dMatch) return dMatch[1];
+
+  const qMatch = raw.match(/[?&]id=([a-zA-Z0-9-_]{15,})/);
+  if (qMatch) return qMatch[1];
+
+  if (/^[a-zA-Z0-9-_]{15,}$/.test(raw)) {
+    return raw;
+  }
+  throw new Error("無法識別試算表網址或檔案 ID，請確認複製的網址是否完整！");
+}
+
+/**
+ * 將試算表工作表依功能分類（導師總表、科任班級分頁、設定、教師名冊、報表與系統靜態分頁）
+ */
+function classifySpreadsheetSheetsForUpgrade_(ss) {
+  const staticExcluded = new Set([
+    "System_Settings",
+    "Teacher_List",
+    "教師名冊",
+    "教師名單",
+    "系統操作說明與範本",
+    "系統操作說明與格式範本",
+    "系統操作說明",
+    "說明",
+    "Template",
+    "成績統計",
+    "設定",
+    "權重設定",
+    "歷史紀錄",
+    "區間個人成績報表",
+    "批次個人成績報表區間設定",
+    "科目個人成績報表區間設定"
+  ]);
+
+  const homeroomSheets = [];
+  const subjectSheets = [];
+  const reportSheets = [];
+  let settingsSheet = null;
+  let teacherListSheet = null;
+
+  ss.getSheets().forEach(sh => {
+    const name = String(sh.getName() || "").trim();
+    if (!name) return;
+
+    if (name === "System_Settings") {
+      settingsSheet = sh;
+      return;
+    }
+    if (name === "Teacher_List" || name === "教師名冊" || name === "教師名單") {
+      teacherListSheet = sh;
+      return;
+    }
+    if (isHomeroomSheetName(name)) {
+      homeroomSheets.push(sh);
+      return;
+    }
+    if (
+      name === "科任跨班分析總表" ||
+      name === "導師班成績統計表" ||
+      name.endsWith("_總成績") ||
+      name.endsWith("_總成績報表") ||
+      name.endsWith("_區間成績單")
+    ) {
+      reportSheets.push(sh);
+      return;
+    }
+    if (staticExcluded.has(name)) {
+      return;
+    }
+
+    // 判定為科任/班級成績分頁 (支援五碼/三碼格式，或第 4 列起有座號名冊的分頁)
+    const isStandardSubject = Boolean(parseSubjectSheetInfo(name));
+    const hasStudents = sh.getLastRow() >= 4 && getStudentEndRow(sh, 1, 2) > 3;
+    if (isStandardSubject || hasStudents) {
+      subjectSheets.push(sh);
+    }
+  });
+
+  return {
+    homeroomSheets: homeroomSheets,
+    subjectSheets: subjectSheets,
+    reportSheets: reportSheets,
+    settingsSheet: settingsSheet,
+    teacherListSheet: teacherListSheet
+  };
+}
+
+/**
+ * 前端 API：取得舊試算表摘要資訊供升級視窗預覽
+ */
+function getUpgradeDialogInitialInfo() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const classified = classifySpreadsheetSheetsForUpgrade_(ss);
+  const todayTag = Utilities.formatDate(new Date(), "GMT+8", "yyyyMMdd");
+
+  return {
+    oldFileName: ss.getName(),
+    oldFileId: ss.getId(),
+    oldFileUrl: ss.getUrl(),
+    defaultTemplateUrl: DEFAULT_OFFICIAL_TEMPLATE_URL,
+    suggestedNewName: `${ss.getName()} (新版系統_${todayTag})`,
+    summary: {
+      homeroomCount: classified.homeroomSheets.length,
+      subjectCount: classified.subjectSheets.length,
+      homeroomNames: classified.homeroomSheets.map(s => s.getName()),
+      subjectNames: classified.subjectSheets.map(s => s.getName()),
+      hasSystemSettings: Boolean(classified.settingsSheet),
+      hasTeacherList: Boolean(classified.teacherListSheet)
+    }
+  };
+}
+
+/**
+ * 格式化搬遷後第 3 列日期儲存格（保留 yyyy-MM-dd 純文字格式）
+ */
+function formatMigratedHeaderDate_(rawVal, displayVal) {
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    return Utilities.formatDate(rawVal, "GMT+8", "yyyy-MM-dd");
+  }
+  const disp = String(displayVal !== undefined && displayVal !== null ? displayVal : "").trim();
+  if (disp) return disp;
+  return String(rawVal !== undefined && rawVal !== null ? rawVal : "").trim();
+}
+
+/**
+ * 共用搬遷函式：讀取舊成績分頁的「純數值表頭、名單與成績」，寫入新版分頁並套用標準樣式
+ */
+function migrateGradeSheetPureValues_(oldSheet, newSS, reusedSheet, isMainSheet) {
+  const sheetName = oldSheet.getName();
+  let targetSheet = reusedSheet;
+  if (targetSheet) {
+    targetSheet.clear();
+    if (targetSheet.getName() !== sheetName) {
+      targetSheet.setName(sheetName);
+    }
+  } else {
+    const existing = newSS.getSheetByName(sheetName);
+    if (existing) {
+      existing.clear();
+      targetSheet = existing;
+    } else {
+      targetSheet = newSS.insertSheet(sheetName);
+    }
+  }
+
+  const COLOR_BADGE = "#BEE3F8";
+  const COLOR_HEADER = "#4A5568";
+  const COLOR_CAT = "#C6F6D5";
+  const COLOR_SCOPE = "#E2E8F0";
+  const COLOR_DATE = "#FEEBC8";
+  const COLOR_ROW_ALT = "#F7FAFC";
+
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const nameColIdx = isMainSheet ? 3 : 2;
+  const startScoreCol = isMainSheet ? 4 : 3;
+  const fixedColCount = isMainSheet ? 3 : 2;
+
+  const oldLastCol = Math.max(oldSheet.getLastColumn(), fixedColCount);
+  const oldLastRow = Math.max(oldSheet.getLastRow(), 3);
+  const studentEndRow = getStudentEndRow(oldSheet, seatColIdx, nameColIdx);
+  const studentCount = Math.max(0, studentEndRow - 3);
+  const scoreColsCount = Math.max(0, oldLastCol - fixedColCount);
+  const totalCols = fixedColCount + scoreColsCount;
+
+  // 1. 讀取純數值表頭 (Row 1~3)
+  const classBadge = String(oldSheet.getRange(1, 1).getDisplayValue() || "").trim();
+  const dispHeaderRows = oldSheet.getRange(1, 1, Math.min(3, oldLastRow), oldLastCol).getDisplayValues();
+  const rawDateRow = scoreColsCount > 0 ? oldSheet.getRange(3, startScoreCol, 1, scoreColsCount).getValues()[0] : [];
+
+  if (isMainSheet) {
+    targetSheet.getRange(1, 1).setNumberFormat("@").setValue(classBadge).setBackground(COLOR_BADGE).setFontWeight("bold").setHorizontalAlignment("center");
+    targetSheet.getRange(1, 2, 1, 2).setValues([["", ""]]).setHorizontalAlignment("center");
+    targetSheet.getRange(2, 1, 1, 3).setNumberFormat("@").setValues([[
+      String(dispHeaderRows[1] && dispHeaderRows[1][0] || "密碼").trim() || "密碼",
+      String(dispHeaderRows[1] && dispHeaderRows[1][1] || "-").trim() || "-",
+      String(dispHeaderRows[1] && dispHeaderRows[1][2] || "-").trim() || "-"
+    ]]).setFontColor("#718096").setHorizontalAlignment("center");
+    targetSheet.getRange(3, 1, 1, 3).setNumberFormat("@").setValues([[
+      String(dispHeaderRows[2] && dispHeaderRows[2][0] || "查詢密碼").trim() || "查詢密碼",
+      String(dispHeaderRows[2] && dispHeaderRows[2][1] || "座號").trim() || "座號",
+      String(dispHeaderRows[2] && dispHeaderRows[2][2] || "姓名").trim() || "姓名"
+    ]]).setBackground(COLOR_HEADER).setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  } else {
+    targetSheet.getRange(1, 1).setNumberFormat("@").setValue(classBadge).setBackground(COLOR_BADGE).setFontWeight("bold").setHorizontalAlignment("center");
+    targetSheet.getRange(1, 2).setValue("").setHorizontalAlignment("center");
+    targetSheet.getRange(2, 1, 1, 2).setNumberFormat("@").setValues([[
+      String(dispHeaderRows[1] && dispHeaderRows[1][0] || "-").trim() || "-",
+      String(dispHeaderRows[1] && dispHeaderRows[1][1] || "-").trim() || "-"
+    ]]).setFontColor("#718096").setHorizontalAlignment("center");
+    targetSheet.getRange(3, 1, 1, 2).setNumberFormat("@").setValues([[
+      String(dispHeaderRows[2] && dispHeaderRows[2][0] || "座號").trim() || "座號",
+      String(dispHeaderRows[2] && dispHeaderRows[2][1] || "姓名").trim() || "姓名"
+    ]]).setBackground(COLOR_HEADER).setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  }
+
+  // 2. 批次寫入成績欄表頭（Row 1: 科目/類型, Row 2: 範圍純文字, Row 3: 日期純文字）
+  if (scoreColsCount > 0) {
+    const r1Arr = [];
+    const r2Arr = [];
+    const r3Arr = [];
+    for (let c = 0; c < scoreColsCount; c++) {
+      const absIdx = (startScoreCol - 1) + c;
+      r1Arr.push(String(dispHeaderRows[0] && dispHeaderRows[0][absIdx] || "").trim());
+      r2Arr.push(String(dispHeaderRows[1] && dispHeaderRows[1][absIdx] || "").trim());
+      r3Arr.push(formatMigratedHeaderDate_(rawDateRow[c], dispHeaderRows[2] ? dispHeaderRows[2][absIdx] : ""));
+    }
+    targetSheet.getRange(1, startScoreCol, 1, scoreColsCount).setNumberFormat("@").setValues([r1Arr]).setBackground(COLOR_CAT).setFontWeight("bold").setHorizontalAlignment("center");
+    targetSheet.getRange(2, startScoreCol, 1, scoreColsCount).setNumberFormat("@").setValues([r2Arr]).setBackground(COLOR_SCOPE).setHorizontalAlignment("center");
+    targetSheet.getRange(3, startScoreCol, 1, scoreColsCount).setNumberFormat("@").setValues([r3Arr]).setBackground(COLOR_DATE).setFontWeight("bold").setHorizontalAlignment("center");
+  }
+
+  // 3. 批次搬遷學生名單與純數值成績（僅讀取第 4 列至 studentEndRow，不含舊統計公式列）
+  if (studentCount > 0) {
+    const oldDataValues = oldSheet.getRange(4, 1, studentCount, oldLastCol).getValues();
+    const oldFixedDisp = oldSheet.getRange(4, 1, studentCount, fixedColCount).getDisplayValues();
+    const outRows = [];
+    const bgRows = [];
+
+    for (let r = 0; r < studentCount; r++) {
+      const rowOut = [];
+      if (isMainSheet) {
+        rowOut.push(String(oldFixedDisp[r][0] || "").trim()); // 保留純文字密碼 (避免前導 0 遺失)
+        const seatRaw = oldDataValues[r][1];
+        rowOut.push(seatRaw !== "" && !isNaN(Number(seatRaw)) ? Number(seatRaw) : String(oldFixedDisp[r][1] || "").trim());
+        rowOut.push(String(oldFixedDisp[r][2] || "").trim());
+      } else {
+        const seatRaw = oldDataValues[r][0];
+        rowOut.push(seatRaw !== "" && !isNaN(Number(seatRaw)) ? Number(seatRaw) : String(oldFixedDisp[r][0] || "").trim());
+        rowOut.push(String(oldFixedDisp[r][1] || "").trim());
+      }
+
+      for (let c = startScoreCol - 1; c < totalCols; c++) {
+        const v = oldDataValues[r][c];
+        if (v === "" || v === null || v === undefined) {
+          rowOut.push("");
+        } else if (v instanceof Date) {
+          rowOut.push(Utilities.formatDate(v, "GMT+8", "yyyy-MM-dd"));
+        } else {
+          rowOut.push(v);
+        }
+      }
+
+      outRows.push(rowOut);
+      const rowColor = ((4 + r) % 2 === 0) ? COLOR_ROW_ALT : "#ffffff";
+      bgRows.push(new Array(totalCols).fill(rowColor));
+    }
+
+    if (isMainSheet) {
+      targetSheet.getRange(4, 1, studentCount, 1).setNumberFormat("@");
+    }
+    targetSheet.getRange(4, 1, studentCount, totalCols)
+      .setValues(outRows)
+      .setBackgrounds(bgRows)
+      .setHorizontalAlignment("center");
+  }
+
+  const borderRows = Math.max(3, 3 + studentCount);
+  targetSheet.getRange(1, 1, borderRows, totalCols)
+    .setBorder(true, true, true, true, true, true, "#CBD5E0", SpreadsheetApp.BorderStyle.SOLID);
+  targetSheet.setFrozenRows(3);
+  targetSheet.setFrozenColumns(fixedColCount);
+
+  return {
+    sheetName: sheetName,
+    studentCount: studentCount,
+    scoreColsCount: scoreColsCount,
+    sheet: targetSheet
+  };
+}
+
+/**
+ * 將舊表 [System_Settings] 的系統參數 (A:B) 與班級對照表 (D:H) 純數值搬入新版
+ */
+function migrateSystemSettingsValues_(oldSS, newSS) {
+  const oldSet = oldSS.getSheetByName("System_Settings");
+  if (!oldSet) return { keysCopied: 0, mappingsCopied: 0 };
+
+  let newSet = newSS.getSheetByName("System_Settings");
+  if (!newSet) {
+    newSet = newSS.insertSheet("System_Settings");
+    newSet.getRange("A1:B1").setValues([["項目 (Key)", "設定值 (Value)"]]).setBackground("#34495e").setFontColor("#ffffff").setFontWeight("bold");
+    newSet.getRange("D1:H1").setValues([["Class_Code", "Homeroom_SS_ID", "Target_Sheet_Name", "Key_Column_Name", "Subject_Column"]]).setBackground("#2c3e50").setFontColor("#ffffff").setFontWeight("bold");
+  }
+
+  // 1. A:B 系統參數：依 Key 名稱對齊更新，保留新版新增之鍵位
+  const oldKeyLastRow = Math.max(oldSet.getLastRow(), 2);
+  const oldAB = oldSet.getRange(2, 1, Math.min(35, oldKeyLastRow - 1), 2).getDisplayValues();
+  const newKeyLastRow = Math.max(newSet.getLastRow(), 2);
+  const newAB = newSet.getRange(2, 1, Math.min(35, Math.max(1, newKeyLastRow - 1)), 2).getDisplayValues();
+
+  const newKeyRowMap = new Map();
+  let lastNewKeyRow = 1;
+  newAB.forEach((r, idx) => {
+    const k = String(r[0] || "").trim();
+    if (k) {
+      newKeyRowMap.set(k, idx + 2);
+      lastNewKeyRow = idx + 2;
+    }
+  });
+
+  let keysCopied = 0;
+  oldAB.forEach(r => {
+    const k = String(r[0] || "").trim();
+    const v = String(r[1] || "").trim();
+    if (!k) return;
+    if (newKeyRowMap.has(k)) {
+      const targetRow = newKeyRowMap.get(k);
+      newSet.getRange(targetRow, 2).setNumberFormat("@").setValue(v);
+    } else {
+      lastNewKeyRow++;
+      newSet.getRange(lastNewKeyRow, 1, 1, 2).setNumberFormat("@").setValues([[k, v]]);
+      newKeyRowMap.set(k, lastNewKeyRow);
+    }
+    keysCopied++;
+  });
+
+  // 2. D:H 跨檔對照表：讀取舊表非空白資料列覆寫至新版 D2:H
+  let mappingsCopied = 0;
+  if (oldSet.getLastColumn() >= 8 && oldKeyLastRow >= 2) {
+    const oldMappings = oldSet.getRange(2, 4, oldKeyLastRow - 1, 5).getDisplayValues()
+      .filter(r => r.some(cell => String(cell || "").trim() !== ""));
+
+    const existingMapLastRow = Math.max(newSet.getLastRow(), 2);
+    if (existingMapLastRow >= 2) {
+      newSet.getRange(2, 4, existingMapLastRow - 1, 5).clearContent();
+    }
+    if (oldMappings.length > 0) {
+      newSet.getRange(2, 4, oldMappings.length, 5).setNumberFormat("@").setValues(oldMappings);
+      mappingsCopied = oldMappings.length;
+    }
+  }
+
+  newSet.autoResizeColumns(1, 8);
+  return { keysCopied: keysCopied, mappingsCopied: mappingsCopied };
+}
+
+/**
+ * 將舊表 [Teacher_List] LINE 教師綁定名冊純數值搬入新版
+ */
+function migrateTeacherListValues_(oldTeacherSheet, newSS) {
+  if (!oldTeacherSheet) return 0;
+  const lastRow = oldTeacherSheet.getLastRow();
+  const lastCol = oldTeacherSheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return 0;
+
+  const targetName = oldTeacherSheet.getName();
+  let newSheet = newSS.getSheetByName(targetName) || newSS.getSheetByName("Teacher_List");
+  if (!newSheet) {
+    newSheet = newSS.insertSheet(targetName);
+  } else {
+    newSheet.clearContents();
+  }
+
+  const values = oldTeacherSheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  newSheet.getRange(1, 1, lastRow, lastCol).setNumberFormat("@").setValues(values);
+  newSheet.getRange(1, 1, 1, lastCol)
+    .setBackground("#1b5e20")
+    .setFontColor("#ffffff")
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center");
+  newSheet.setFrozenRows(1);
+
+  return Math.max(0, lastRow - 1);
+}
+
+/**
+ * 檢查目前專案是否有自訂 ScriptProperties 加權設定，供升級完成畫面提示對照
+ */
+function buildCustomWeightsNoticeForUpgrade_() {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const parts = [];
+    const tw = props.getProperty("TUTOR_SUBJECT_WEIGHTS");
+    const sw = props.getProperty("SUBJECT_TYPE_WEIGHTS");
+    if (tw) parts.push(`導師科目加權：${tw}`);
+    if (sw) parts.push(`專任評量類別加權：${sw}`);
+    if (parts.length === 0) return "";
+    return `因 Apps Script 專案屬性無法跨檔案自動複製，系統偵測到您舊版曾設定自訂加權值（<code>${parts.join(" ｜ ")}</code>），請至新版選單「⚙️ 設定科目/類別加權值」重新確認一次。`;
+  } catch (e) {
+    return "";
+  }
+}
+
+/**
+ * 前端 API：執行「方案一：反向資料搬家式」升級
+ * @param {Object} params { templateUrlOrId, newFileName, migrateGrades, migrateSettings, migrateTeacherList, autoGenerateStats }
+ */
+function executeUpgradeToNewTemplate(params) {
+  try {
+    const oldSS = SpreadsheetApp.getActiveSpreadsheet();
+    const templateId = extractSpreadsheetIdFromUrl_(params && params.templateUrlOrId);
+
+    // 驗證範本可存取
+    let templateFile = null;
+    try {
+      templateFile = DriveApp.getFileById(templateId);
+      SpreadsheetApp.openById(templateId);
+    } catch (accessErr) {
+      return {
+        success: false,
+        message: "無法讀取新版範本試算表！請確認網址正確且您具有檢視／複製權限。詳細錯誤：" + accessErr.message
+      };
+    }
+
+    // 取得舊試算表所在資料夾，將新版建立於同一位置
+    const oldFile = DriveApp.getFileById(oldSS.getId());
+    let targetFolder = null;
+    let folderName = "我的雲端硬碟";
+    try {
+      const parents = oldFile.getParents();
+      if (parents.hasNext()) {
+        targetFolder = parents.next();
+        folderName = targetFolder.getName();
+      }
+    } catch (e) {}
+
+    const todayTag = Utilities.formatDate(new Date(), "GMT+8", "yyyyMMdd");
+    const newFileName = String((params && params.newFileName) || "").trim() || `${oldSS.getName()} (新版系統_${todayTag})`;
+
+    const newCopyFile = targetFolder
+      ? templateFile.makeCopy(newFileName, targetFolder)
+      : templateFile.makeCopy(newFileName);
+
+    const newSS = SpreadsheetApp.openById(newCopyFile.getId());
+    const logs = [`已於「${folderName}」建立新版範本副本：${newFileName}`];
+
+    const oldClassified = classifySpreadsheetSheetsForUpgrade_(oldSS);
+    const templateClassified = classifySpreadsheetSheetsForUpgrade_(newSS);
+
+    let homeroomMigrated = 0;
+    let subjectMigrated = 0;
+    let totalScoreCols = 0;
+    let totalStudents = 0;
+    let settingsKeysCopied = 0;
+    let classMappingsCopied = 0;
+    let firstActiveTargetSheet = null;
+
+    if (!params || params.migrateGrades !== false) {
+      // A. 先刪除範本中的示範報表與示範科任分頁，避免殘留示範假資料
+      templateClassified.reportSheets.forEach(sh => {
+        try { if (newSS.getSheets().length > 1) newSS.deleteSheet(sh); } catch (e) {}
+      });
+      templateClassified.subjectSheets.forEach(sh => {
+        try { if (newSS.getSheets().length > 1) newSS.deleteSheet(sh); } catch (e) {}
+      });
+
+      // B. 搬移導師成績總表 (若有範本的導師總表先複用其第一個分頁位置)
+      const templateHomerooms = templateClassified.homeroomSheets;
+      oldClassified.homeroomSheets.forEach((oldHr, idx) => {
+        const reused = idx === 0 && templateHomerooms.length > 0 ? templateHomerooms[0] : null;
+        const res = migrateGradeSheetPureValues_(oldHr, newSS, reused, true);
+        homeroomMigrated++;
+        totalScoreCols += res.scoreColsCount;
+        totalStudents += res.studentCount;
+        if (!firstActiveTargetSheet) firstActiveTargetSheet = res.sheet;
+        logs.push(`已搬移導師總表 [${res.sheetName}]：${res.studentCount} 位學生、${res.scoreColsCount} 欄成績`);
+      });
+
+      // 若舊表無任何導師表，清空範本預設導師表的示範資料以免混入假資料；若有多餘示範導師表則刪除
+      const startUnusedIdx = oldClassified.homeroomSheets.length > 0 ? 1 : 0;
+      for (let i = startUnusedIdx; i < templateHomerooms.length; i++) {
+        const demoHr = templateHomerooms[i];
+        if (i === 0 && oldClassified.homeroomSheets.length === 0) {
+          const lc = demoHr.getLastColumn();
+          const lr = demoHr.getLastRow();
+          if (lc >= 4) demoHr.deleteColumns(4, lc - 3);
+          if (lr >= 4) demoHr.getRange(4, 1, lr - 3, Math.min(3, demoHr.getMaxColumns())).clearContent();
+          logs.push(`已清除範本預設 [${demoHr.getName()}] 之示範資料`);
+        } else {
+          try { if (newSS.getSheets().length > 1) newSS.deleteSheet(demoHr); } catch (e) {}
+        }
+      }
+
+      // C. 搬移各科任班級分頁
+      oldClassified.subjectSheets.forEach(oldSubj => {
+        const res = migrateGradeSheetPureValues_(oldSubj, newSS, null, false);
+        subjectMigrated++;
+        totalScoreCols += res.scoreColsCount;
+        totalStudents += res.studentCount;
+        if (!firstActiveTargetSheet) firstActiveTargetSheet = res.sheet;
+        logs.push(`已搬移班級分頁 [${res.sheetName}]：${res.studentCount} 位學生、${res.scoreColsCount} 欄成績`);
+      });
+    }
+
+    // D. 搬移 [System_Settings]
+    if (!params || params.migrateSettings !== false) {
+      const setRes = migrateSystemSettingsValues_(oldSS, newSS);
+      settingsKeysCopied = setRes.keysCopied;
+      classMappingsCopied = setRes.mappingsCopied;
+      logs.push(`已搬移 [System_Settings]：參數 ${settingsKeysCopied} 項、班級對照 ${classMappingsCopied} 筆`);
+    }
+
+    // E. 搬移 [Teacher_List]
+    let teacherListCopied = 0;
+    if ((!params || params.migrateTeacherList !== false) && oldClassified.teacherListSheet) {
+      teacherListCopied = migrateTeacherListValues_(oldClassified.teacherListSheet, newSS);
+      logs.push(`已搬移教師名冊 [${oldClassified.teacherListSheet.getName()}]：${teacherListCopied} 位教師`);
+    }
+
+    // F. 補齊新版統計公式
+    if (!params || params.autoGenerateStats !== false) {
+      try {
+        generateCurrentSubjectStats(true, newSS);
+        logs.push("已為新版所有成績分頁重新建立底部統計公式（平均、最高/最低、區間人數）");
+      } catch (statErr) {
+        logs.push("⚠️ 自動補算底部統計略過：" + statErr.message);
+      }
+    }
+
+    if (firstActiveTargetSheet) {
+      try { newSS.setActiveSheet(firstActiveTargetSheet); } catch (e) {}
+    }
+
+    return {
+      success: true,
+      newFileId: newCopyFile.getId(),
+      newFileName: newCopyFile.getName(),
+      newUrl: newCopyFile.getUrl(),
+      folderName: folderName,
+      stats: {
+        homeroomMigrated: homeroomMigrated,
+        subjectMigrated: subjectMigrated,
+        totalScoreCols: totalScoreCols,
+        totalStudents: totalStudents,
+        settingsKeysCopied: settingsKeysCopied,
+        classMappingsCopied: classMappingsCopied,
+        teacherListCopied: teacherListCopied
+      },
+      customWeightsNotice: buildCustomWeightsNoticeForUpgrade_(),
+      logs: logs
+    };
+  } catch (err) {
+    Logger.log("executeUpgradeToNewTemplate error: " + err.message);
+    return {
+      success: false,
+      message: err.message || "未知錯誤"
+    };
+  }
+}
 
 // ==========================================
 // 12. LINE Bot 官方帳號整合與教師名冊身分綁定模組
