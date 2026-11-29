@@ -4761,15 +4761,17 @@ function recognizeUploadedImages(imagesData) {
 
   const meta = getAvailableClassesAndSubjects();
   const mainClassName = meta.mainClassName;
+  const manualSheets = Array.isArray(meta.manualSheets) ? meta.manualSheets : [];
+  const availableClassesHint = (meta.classes && meta.classes.length > 0) ? meta.classes.join("、") : "國二愛、101、102";
   const tutorStudentMap = {};
   meta.tutorStudents.forEach(st => {
     tutorStudentMap[st.seat] = st.name;
   });
 
-  const prompt = `你是一個精準的手寫成績單 OCR 辨識助手。請仔細分析這張成績單照片，判斷其「班級」、「科目」、「評量類型」與成績數據，並嚴格回傳純 JSON 格式：
+  const prompt = `你是一個精準的手寫成績單 OCR 辨識助手。請仔細分析這張成績單照片，獨立判斷這張照片本身的「班級」、「科目」、「評量類型」與成績數據（注意：教師常會同時上傳不同班級或同班不同次的成績單，請務必從這張照片獨立辨識班級），並嚴格回傳純 JSON 格式：
 
   {
-    "className": "班級名稱(例如: 國二愛、國二仁、二仁，若無寫則填寫空字串)",
+    "className": "班級名稱(例如: ${availableClassesHint}，若照片上找不到班級字樣請填空字串)",
     "subject": "科目名稱(例如: 理化、歷史、國文)",
     "type": "評量類型(例如: 小考、段考、作業、筆記，若無標示預設填 小考)",
     "columns": [
@@ -4784,7 +4786,7 @@ function recognizeUploadedImages(imagesData) {
   }
 
   【辨識規則說明】：
-  1. 班級與科目：尋找照片頂端手寫字（如「二愛」、「國二仁」、「理化小考」）。
+  1. 班級與科目：尋找照片頂端或側邊手寫／列印字（系統現有班級參考：${availableClassesHint}；若無標示請回傳空字串 ""，不要猜測）。
   2. 評量類型 (type)：辨識是否有「段考」、「期中」、「期末」、「小考」、「作業」、「筆記」等字樣，未標示則填「小考」。若為段考或定期考，請在 columns[].range 加上「段考 - 」前綴。
   3. 欄位解析 (columns) 與座號成績：
      - seat 請轉為純整數數字 (如 1, 2, 3...)。
@@ -4809,6 +4811,8 @@ function recognizeUploadedImages(imagesData) {
       recognizedSuccess: false,
       className: "",
       subject: "理化",
+      matchedSheetName: "",
+      needsClassConfirm: true,
       type: "小考",
       examRange: "無範圍",
       examDate: todayStr,
@@ -4822,12 +4826,24 @@ function recognizeUploadedImages(imagesData) {
     }
 
     const parsedData = callRes.parsedData;
-    let rawClass = parsedData.className ? parsedData.className.trim() : "";
-    let recognizedClass = normalizeClassName(rawClass) || mainClassName;
-
-    const subject = parsedData.subject ? parsedData.subject.substring(0, 2).trim() : "理化";
-    const evalType = parsedData.type ? parsedData.type.trim() : "小考";
+    const rawClass = parsedData.className ? String(parsedData.className).trim() : "";
+    const subject = parsedData.subject ? String(parsedData.subject).substring(0, 2).trim() : "理化";
+    const evalType = parsedData.type ? String(parsedData.type).trim() : "小考";
     const columns = parsedData.columns || [];
+
+    const matchedSheetObj = findMatchedSheetObjForSplitOcr_(manualSheets, rawClass, subject, mainClassName, false);
+    const recognizedClass = normalizeClassName(rawClass) || (matchedSheetObj ? matchedSheetObj.className : mainClassName);
+    const nameMap = {};
+    const rosterSeats = [];
+    if (matchedSheetObj && Array.isArray(matchedSheetObj.students) && matchedSheetObj.students.length > 0) {
+      matchedSheetObj.students.forEach(st => {
+        nameMap[st.seat] = st.name;
+        rosterSeats.push(st.seat);
+      });
+    } else {
+      Object.assign(nameMap, tutorStudentMap);
+      meta.tutorStudents.forEach(st => rosterSeats.push(st.seat));
+    }
 
     let examRange = "無範圍";
     const scoreMap = new Map();
@@ -4856,24 +4872,23 @@ function recognizeUploadedImages(imagesData) {
       });
     }
 
-    const scoreItems = [];
-    if (scoreMap.size > 0) {
-      Array.from(scoreMap.keys()).sort((a, b) => a - b).forEach(stNum => {
-        scoreItems.push({
-          seat: stNum,
-          name: tutorStudentMap[stNum] || `座號${stNum}`,
-          score: scoreMap.get(stNum)
-        });
-      });
-    }
+    const allSeatsSet = new Set([...rosterSeats, ...Array.from(scoreMap.keys())]);
+    const scoreItems = Array.from(allSeatsSet).sort((a, b) => a - b).map(stNum => ({
+      seat: stNum,
+      name: nameMap[stNum] || `座號${stNum}`,
+      score: scoreMap.has(stNum) ? scoreMap.get(stNum) : null
+    }));
 
-    singleResult.recognizedSuccess = (scoreItems.length > 0);
+    singleResult.recognizedSuccess = (scoreMap.size > 0);
+    singleResult.recognizedCount = scoreMap.size;
     singleResult.className = recognizedClass;
     singleResult.subject = subject;
+    singleResult.matchedSheetName = matchedSheetObj ? matchedSheetObj.sheetName : "";
+    singleResult.needsClassConfirm = (!rawClass || !matchedSheetObj);
     singleResult.type = evalType;
     singleResult.examRange = isExamRangeLabel_(evalType) ? ensureExamRangePrefix_(examRange, true, evalType) : examRange;
     singleResult.scores = scoreItems;
-    if (scoreItems.length === 0) {
+    if (scoreMap.size === 0) {
       singleResult.error = "未辨識出任何有效座號成績，請確認照片內容是否清晰。";
     }
 
@@ -4884,28 +4899,46 @@ function recognizeUploadedImages(imagesData) {
 }
 
 /**
- * 依據辨識到的班級與科目，比對最符合的寫入目標分頁名稱
+ * 依據辨識到的班級與科目，比對最符合的寫入目標分頁物件
+ * @param {boolean} [allowFirstFallback=true] 找不到匹配時是否預設回傳第一個分頁
  */
-function findMatchedSheetObjForSplitOcr_(manualSheets, className, subject, mainClassName) {
+function findMatchedSheetObjForSplitOcr_(manualSheets, className, subject, mainClassName, allowFirstFallback = true) {
   const sheets = Array.isArray(manualSheets) ? manualSheets : [];
-  const normClass = normalizeClassName(className);
+  const rawClass = String(className || "").trim();
+  const normClass = normalizeClassName(rawClass);
   const subjTrim = String(subject || "").trim();
 
-  let matched = sheets.find(s => !s.isMainSheet && s.sheetName === `${normClass}${subjTrim}`);
-  if (!matched && normClass && subjTrim) {
-    matched = sheets.find(s =>
+  if (rawClass || normClass) {
+    let matched = sheets.find(s =>
       !s.isMainSheet &&
-      normalizeClassName(s.className) === normClass &&
-      String(s.subject || "").trim() === subjTrim
+      (s.sheetName === `${normClass}${subjTrim}` || (rawClass && s.sheetName === `${rawClass}${subjTrim}`))
     );
+    if (!matched && subjTrim) {
+      matched = sheets.find(s =>
+        !s.isMainSheet &&
+        (normalizeClassName(s.className) === normClass || (rawClass && s.className === rawClass)) &&
+        String(s.subject || "").trim() === subjTrim
+      );
+    }
+    if (!matched) {
+      matched = sheets.find(s =>
+        s.isMainSheet &&
+        (normalizeClassName(s.className) === normClass || (rawClass && s.className === rawClass))
+      );
+    }
+    if (!matched) {
+      matched = sheets.find(s =>
+        !s.isMainSheet &&
+        (normalizeClassName(s.className) === normClass || (rawClass && s.className === rawClass))
+      );
+    }
+    if (matched) return matched;
   }
-  if (!matched && normClass) {
-    matched = sheets.find(s => s.isMainSheet && normalizeClassName(s.className) === normClass);
+
+  if (allowFirstFallback) {
+    return sheets[0] || null;
   }
-  if (!matched && mainClassName && normClass === normalizeClassName(mainClassName)) {
-    matched = sheets.find(s => s.isMainSheet);
-  }
-  return matched || sheets[0] || null;
+  return null;
 }
 
 /**
@@ -4921,14 +4954,15 @@ function recognizeSplitScoreImages(imagesData) {
   const meta = getAvailableClassesAndSubjects();
   const mainClassName = meta.mainClassName;
   const manualSheets = Array.isArray(meta.manualSheets) ? meta.manualSheets : [];
+  const availableClassesHint = (meta.classes && meta.classes.length > 0) ? meta.classes.join("、") : "國二愛、101、102";
   const evalListHint = Array.isArray(meta.evalTypes) && meta.evalTypes.length > 0
     ? meta.evalTypes.join("、")
     : "小考、平時考、作業、段考";
 
-  const prompt = `你是一個精準的手寫／列印成績單 OCR 辨識助手。這張成績單上包含「座號」、「選擇成績（畫卡/單選/選擇題）」與「非選成績（手寫/計算/問答/非選擇題）」欄位。請仔細辨識這張成績單並嚴格回傳純 JSON 格式：
+  const prompt = `你是一個精準的手寫／列印成績單 OCR 辨識助手。這張成績單上包含「座號」、「選擇成績（畫卡/單選/選擇題）」與「非選成績（手寫/計算/問答/非選擇題）」欄位。請獨立辨識這張成績單本身的「班級」、「科目」、「評量類型」與各欄成績（教師可能一次上傳多個班級或同班不同次成績，請勿混淆），並嚴格回傳純 JSON 格式：
 
   {
-    "className": "班級名稱(例如: 101、國二愛、二仁，若無寫則填空字串)",
+    "className": "班級名稱(系統現有班級參考: ${availableClassesHint}，若照片上無寫請填空字串)",
     "subject": "科目名稱(例如: 理化、數學、國文)",
     "type": "評量類型(請從 ${evalListHint} 中判斷，未標示預設填 小考)",
     "range": "考試範圍或測驗名稱(若無寫填 無範圍)",
@@ -4939,10 +4973,11 @@ function recognizeSplitScoreImages(imagesData) {
   }
 
   【辨識規則說明】：
-  1. 精準分別讀取「座號」欄、「選擇成績 (mc)」欄與「非選成績 (nonMc)」欄的數字，切勿把兩欄加總後填入同一欄。
-  2. seat 請轉為純整數數字 (1, 2, 3...)；mc 與 nonMc 請輸出數字，若空白、劃刪除線、缺考或沒有該欄分數請填 null。
-  3. 若照片旁有出現總分欄，僅供核對用，mc 與 nonMc 仍須分別回傳原始兩欄成績。
-  4. 若評量為段考／定期考，請在 range 加上「段考 - 」前綴。
+  1. 精準辨識此照片自己的班級名稱 (className) 與科目；若照片上無標示班級請填空字串 ""，不要猜測。
+  2. 精準分別讀取「座號」欄、「選擇成績 (mc)」欄與「非選成績 (nonMc)」欄的數字，切勿把兩欄加總後填入同一欄。
+  3. seat 請轉為純整數數字 (1, 2, 3...)；mc 與 nonMc 請輸出數字，若空白、劃刪除線、缺考或沒有該欄分數請填 null。
+  4. 若照片旁有出現總分欄，僅供核對用，mc 與 nonMc 仍須分別回傳原始兩欄成績。
+  5. 若評量為段考／定期考，請在 range 加上「段考 - 」前綴。
 
   【輸出格式限制】：
   - 嚴格僅輸出純文字 JSON，絕對不要包裝任何 Markdown 標籤。`;
@@ -4964,6 +4999,7 @@ function recognizeSplitScoreImages(imagesData) {
       className: "",
       subject: "理化",
       matchedSheetName: "",
+      needsClassConfirm: true,
       type: "小考",
       examRange: "無範圍",
       examDate: todayStr,
@@ -4979,12 +5015,12 @@ function recognizeSplitScoreImages(imagesData) {
 
     const parsedData = callRes.parsedData;
     const rawClass = parsedData.className ? String(parsedData.className).trim() : "";
-    const recognizedClass = normalizeClassName(rawClass) || mainClassName;
     const subject = parsedData.subject ? String(parsedData.subject).substring(0, 2).trim() : "理化";
     const evalType = parsedData.type ? String(parsedData.type).trim() : "小考";
     const rawRange = parsedData.range || parsedData.examRange || "無範圍";
 
-    const matchedSheetObj = findMatchedSheetObjForSplitOcr_(manualSheets, recognizedClass, subject, mainClassName);
+    const matchedSheetObj = findMatchedSheetObjForSplitOcr_(manualSheets, rawClass, subject, mainClassName, false);
+    const recognizedClass = normalizeClassName(rawClass) || (matchedSheetObj ? matchedSheetObj.className : mainClassName);
     const nameMap = {};
     const rosterSeats = [];
     if (matchedSheetObj && Array.isArray(matchedSheetObj.students)) {
@@ -5036,6 +5072,7 @@ function recognizeSplitScoreImages(imagesData) {
     singleResult.className = recognizedClass;
     singleResult.subject = subject;
     singleResult.matchedSheetName = matchedSheetObj ? matchedSheetObj.sheetName : "";
+    singleResult.needsClassConfirm = (!rawClass || !matchedSheetObj);
     singleResult.type = evalType;
     singleResult.examRange = isExamRangeLabel_(evalType) ? ensureExamRangePrefix_(rawRange, true, evalType) : rawRange;
     singleResult.scores = mergedRows;
@@ -5108,56 +5145,28 @@ function saveConfirmedOcrScores(confirmedList, options) {
     }
 
     let writtenTargets = [];
+    const explicitTargetSheet = item.targetSheetName ? ss.getSheetByName(String(item.targetSheetName).trim()) : null;
+    const explicitIsMain = explicitTargetSheet ? isHomeroomSheetName(explicitTargetSheet.getName()) : false;
 
     // 1. 若為導師班，寫入對應的「導師成績總表」 (相容「導師成績總表」與「班級+導師(成績)總表」)
-    const matchedHomeroomSheet = findMatchingHomeroomSheet(ss, className, false) ||
-      ((className === mainClassName && mainSheet) ? mainSheet : null);
+    const matchedHomeroomSheet = (explicitTargetSheet && explicitIsMain)
+      ? explicitTargetSheet
+      : (findMatchingHomeroomSheet(ss, className, false) ||
+        ((className === mainClassName && mainSheet) ? mainSheet : null));
     if (matchedHomeroomSheet) {
-      const lastCol = matchedHomeroomSheet.getLastColumn();
-      const startCol = (lastCol < 3) ? 4 : lastCol + 1;
-
-      matchedHomeroomSheet.getRange(1, startCol).setNumberFormat("@").setValue(subject);
-      matchedHomeroomSheet.getRange(2, startCol).setNumberFormat("@").setValue(examRange);
-      matchedHomeroomSheet.getRange(3, startCol).setNumberFormat("@").setValue(examDate);
-
-      const studentEndRow = getStudentEndRow(matchedHomeroomSheet, 2, 3);
-      const totalStudents = studentEndRow - 3;
-
-      if (totalStudents > 0) {
-        const seatList = matchedHomeroomSheet.getRange(4, 2, totalStudents, 1).getValues();
-        const outputScores = seatList.map(r => {
-          const seatNum = parseInt(r[0], 10);
-          return [scoreMap.has(seatNum) ? scoreMap.get(seatNum) : ""];
-        });
-        matchedHomeroomSheet.getRange(4, startCol, outputScores.length, 1).setValues(outputScores);
-      }
-      writtenTargets.push(`${matchedHomeroomSheet.getName()} (第 ${startCol} 欄)`);
+      const hrRes = writeScoresColumnToSheet_(matchedHomeroomSheet, true, subject, examRange, examDate, scoreMap);
+      writtenTargets.push(`${matchedHomeroomSheet.getName()} (第 ${hrRes.colLetter} 欄)`);
     }
 
-    // 2. 搜尋或寫入專任班級分頁 (如 101理化 或 國二愛理化)
+    // 2. 搜尋或寫入專任班級分頁 (優先使用前端明確選擇的 targetSheetName，否則比對 班級+科目)
     const specialSheetName = `${className}${subject}`;
-    let specialSheet = ss.getSheetByName(specialSheetName);
+    const specialSheet = (explicitTargetSheet && !explicitIsMain)
+      ? explicitTargetSheet
+      : ss.getSheetByName(specialSheetName);
 
     if (specialSheet) {
-      const lastCol = specialSheet.getLastColumn();
-      const startCol = (lastCol < 2) ? 3 : lastCol + 1;
-
-      specialSheet.getRange(1, startCol).setValue(evalType);
-      specialSheet.getRange(2, startCol).setNumberFormat("@").setValue(examRange);
-      specialSheet.getRange(3, startCol).setValue(examDate);
-
-      const studentEndRow = getStudentEndRow(specialSheet, 1, 2);
-      const totalStudents = studentEndRow - 3;
-
-      if (totalStudents > 0) {
-        const seatList = specialSheet.getRange(4, 1, totalStudents, 1).getValues();
-        const outputScores = seatList.map(r => {
-          const seatNum = parseInt(r[0], 10);
-          return [scoreMap.has(seatNum) ? scoreMap.get(seatNum) : ""];
-        });
-        specialSheet.getRange(4, startCol, outputScores.length, 1).setValues(outputScores);
-      }
-      writtenTargets.push(`科任分頁 [${specialSheetName}] (第 ${startCol} 欄)`);
+      const spRes = writeScoresColumnToSheet_(specialSheet, false, evalType, examRange, examDate, scoreMap);
+      writtenTargets.push(`科任分頁 [${specialSheet.getName()}] (第 ${spRes.colLetter} 欄)`);
     }
 
     // 3. 檢查 System_Settings 是否有跨檔導師試算表需要同步

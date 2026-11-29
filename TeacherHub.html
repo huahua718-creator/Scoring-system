@@ -3821,12 +3821,130 @@
         .recognizeUploadedImages(payload);
     }
 
+    function buildSingleReviewRowHtml_(rIdx, seat, name, scoreVal) {
+      return `
+        <tr data-seat="${seat}">
+          <td>${seat}</td>
+          <td><input type="text" class="review-name-input" value="${name}" style="width:90px; text-align:center;"></td>
+          <td><input type="number" class="score-input" value="${scoreVal}" placeholder="-" onkeydown="handleScoreInputKey(event, ${rIdx}, ${seat})"></td>
+          <td><button class="btn btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="removeScoreRow(this)">✕</button></td>
+        </tr>
+      `;
+    }
+
+    function rebuildCardStudentRoster_(rIdx, sheetObj, mode) {
+      if (!sheetObj) return;
+      const isSplit = (mode === 'split');
+      const tableId = isSplit ? `splitReviewTable-${rIdx}` : `reviewTable-${rIdx}`;
+      const tbody = document.querySelector(`#${tableId} tbody`);
+      if (!tbody) return;
+
+      // 1. 保留目前已辨識或人工輸入的分數（以座號為鍵）
+      const scoreBySeat = new Map();
+      tbody.querySelectorAll('tr').forEach(tr => {
+        const seat = parseInt(tr.getAttribute('data-seat'), 10);
+        if (isNaN(seat) || seat <= 0) return;
+        if (isSplit) {
+          const mcV = tr.querySelector('.split-mc-input')?.value.trim() || "";
+          const nonMcV = tr.querySelector('.split-nonmc-input')?.value.trim() || "";
+          const totV = tr.querySelector('.split-total-input')?.value.trim() || "";
+          if (mcV !== "" || nonMcV !== "" || totV !== "") {
+            scoreBySeat.set(seat, { mc: mcV, nonMc: nonMcV, total: totV });
+          }
+        } else {
+          const scV = tr.querySelector('.score-input')?.value.trim() || "";
+          if (scV !== "") {
+            scoreBySeat.set(seat, { score: scV });
+          }
+        }
+      });
+
+      // 2. 以新班級分頁的學生名冊為主，合併有分數的座號
+      const rosterMap = {};
+      const rosterSeats = [];
+      (sheetObj.students || []).forEach(st => {
+        rosterMap[st.seat] = st.name || `座號${st.seat}`;
+        rosterSeats.push(st.seat);
+      });
+
+      const allSeats = Array.from(new Set([...rosterSeats, ...Array.from(scoreBySeat.keys())])).sort((a, b) => a - b);
+      let rowsHtml = "";
+      allSeats.forEach(seatNum => {
+        const name = rosterMap[seatNum] || `座號${seatNum}`;
+        const saved = scoreBySeat.get(seatNum);
+        if (isSplit) {
+          rowsHtml += buildSplitRowHtml_(
+            rIdx, seatNum, name,
+            saved ? saved.mc : "",
+            saved ? saved.nonMc : "",
+            saved ? saved.total : ""
+          );
+        } else {
+          rowsHtml += buildSingleReviewRowHtml_(rIdx, seatNum, name, saved ? saved.score : "");
+        }
+      });
+
+      tbody.innerHTML = rowsHtml;
+      if (isSplit) {
+        recalcSplitCardStats(rIdx);
+      }
+    }
+
+    function onReviewSheetChange(rIdx) {
+      const sheetSel = document.getElementById(`reviewSheet-${rIdx}`);
+      const badgeEl = document.getElementById(`reviewClassBadge-${rIdx}`);
+      if (!sheetSel) return;
+      const sheetName = sheetSel.value;
+      const sheetObj = (systemMeta.manualSheets || []).find(s => s.sheetName === sheetName);
+      if (!sheetObj) {
+        if (badgeEl) {
+          badgeEl.innerHTML = '⚠️ 請選擇寫入班級分頁';
+          badgeEl.style.background = '#fef3c7';
+          badgeEl.style.color = '#b45309';
+        }
+        return;
+      }
+
+      const classInput = document.getElementById(`reviewClass-${rIdx}`);
+      const subjInput = document.getElementById(`reviewSubj-${rIdx}`);
+      if (classInput && sheetObj.className) classInput.value = sheetObj.className;
+      if (subjInput && !sheetObj.isMainSheet && sheetObj.subject) subjInput.value = sheetObj.subject;
+
+      if (badgeEl) {
+        badgeEl.innerHTML = `🏫 已確認：${sheetObj.displayName}`;
+        badgeEl.style.background = '#dbeafe';
+        badgeEl.style.color = '#1e40af';
+      }
+
+      rebuildCardStudentRoster_(rIdx, sheetObj, 'single');
+    }
+
+    function onReviewClassOrSubjInput(rIdx) {
+      const classVal = (document.getElementById(`reviewClass-${rIdx}`)?.value || "").trim().replace(/班/g, "");
+      const subjVal = (document.getElementById(`reviewSubj-${rIdx}`)?.value || "").trim();
+      const sheets = systemMeta.manualSheets || [];
+      if (!classVal || sheets.length === 0) return;
+
+      const normClass = (classVal.length === 2 && !classVal.startsWith("國")) ? `國${classVal}` : classVal;
+      const matched =
+        sheets.find(s => !s.isMainSheet && (s.sheetName === `${normClass}${subjVal}` || s.sheetName === `${classVal}${subjVal}`)) ||
+        sheets.find(s => !s.isMainSheet && (s.className === normClass || s.className === classVal) && s.subject === subjVal) ||
+        sheets.find(s => s.isMainSheet && (s.className === normClass || s.className === classVal));
+
+      const sheetSel = document.getElementById(`reviewSheet-${rIdx}`);
+      if (matched && sheetSel && sheetSel.value !== matched.sheetName) {
+        sheetSel.value = matched.sheetName;
+        onReviewSheetChange(rIdx);
+      }
+    }
+
     /* 渲染可編輯校對卡片 */
     function renderReviewCards(results) {
       const container = document.getElementById('reviewCardsContainer');
       container.innerHTML = "";
       document.getElementById('reviewSection').style.display = "block";
 
+      const sheets = Array.isArray(systemMeta.manualSheets) ? systemMeta.manualSheets : [];
       const classesOptions = systemMeta.classes.map(c => `<option value="${c}">${c}</option>`).join("");
       const subjectsOptions = systemMeta.subjects.map(s => `<option value="${s}">${s}</option>`).join("");
       const evalOptions = systemMeta.evalTypes.map(t => `<option value="${t}">${t}</option>`).join("");
@@ -3837,45 +3955,45 @@
         card.id = `reviewCard-${rIdx}`;
 
         const isSuccess = res.recognizedSuccess;
-        const currentClass = res.className || systemMeta.mainClassName || "";
+        const currentClass = res.className || "";
         const currentSubj = res.subject || "理化";
         const currentType = res.type || "小考";
         const currentRange = res.examRange || "無範圍";
         const currentDate = res.examDate || new Date().toISOString().split('T')[0];
 
+        const matchedSheetName = res.matchedSheetName || "";
+        const sheetOptionsHtml = [
+          `<option value="" ${!matchedSheetName ? 'selected' : ''}>-- 請選擇/確認寫入班級分頁 --</option>`,
+          ...sheets.map(sh => `<option value="${sh.sheetName}" ${sh.sheetName === matchedSheetName ? 'selected' : ''}>${sh.displayName}</option>`)
+        ].join("");
+
+        const classBadgeStyle = res.needsClassConfirm
+          ? 'background:#fef3c7; color:#b45309;'
+          : 'background:#dbeafe; color:#1e40af;';
+        const classBadgeText = res.needsClassConfirm
+          ? '⚠️ 請確認寫入班級分頁'
+          : `🏫 辨識班級：${matchedSheetName || currentClass}`;
+
         // 建立成績表格列 HTML
         let tableRows = "";
         const scores = res.scores || [];
         if (scores.length === 0) {
-          // 預設建立座號 1~30 空白列
           for (let st = 1; st <= 30; st++) {
-            tableRows += `
-              <tr data-seat="${st}">
-                <td>${st}</td>
-                <td><input type="text" class="review-name-input" value="座號${st}" style="width:90px; text-align:center;"></td>
-                <td><input type="number" class="score-input" value="" placeholder="-" onkeydown="handleScoreInputKey(event, ${rIdx}, ${st})"></td>
-                <td><button class="btn btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="removeScoreRow(this)">✕</button></td>
-              </tr>
-            `;
+            tableRows += buildSingleReviewRowHtml_(rIdx, st, `座號${st}`, "");
           }
         } else {
           scores.forEach(s => {
-            tableRows += `
-              <tr data-seat="${s.seat}">
-                <td>${s.seat}</td>
-                <td><input type="text" class="review-name-input" value="${s.name || '座號' + s.seat}" style="width:90px; text-align:center;"></td>
-                <td><input type="number" class="score-input" value="${s.score !== null ? s.score : ''}" placeholder="-" onkeydown="handleScoreInputKey(event, ${rIdx}, ${s.seat})"></td>
-                <td><button class="btn btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="removeScoreRow(this)">✕</button></td>
-              </tr>
-            `;
+            const scVal = (s.score !== null && s.score !== undefined) ? s.score : '';
+            tableRows += buildSingleReviewRowHtml_(rIdx, s.seat, s.name || `座號${s.seat}`, scVal);
           });
         }
 
         card.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <div style="font-weight:bold; font-size:16px; color:var(--gray-800); display:flex; align-items:center; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <div style="font-weight:bold; font-size:16px; color:var(--gray-800); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span>📄 照片 #${rIdx + 1}：${res.fileName}</span>
               ${isSuccess ? '<span class="file-status-badge status-done">辨識成功</span>' : '<span class="file-status-badge status-fail">辨識異常</span>'}
+              <span id="reviewClassBadge-${rIdx}" style="padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; ${classBadgeStyle}">${classBadgeText}</span>
             </div>
             <div>
               <button class="btn btn-secondary" onclick="openLightbox(${rIdx})">🔍 查看/對照原圖</button>
@@ -3885,13 +4003,19 @@
           <!-- 表頭資訊設定 -->
           <div class="review-header">
             <div class="review-field">
+              <label>🏫 寫入班級分頁 (切換即更新名單)：</label>
+              <select id="reviewSheet-${rIdx}" onchange="onReviewSheetChange(${rIdx})" style="padding:6px 8px; border:1px solid ${res.needsClassConfirm ? '#f59e0b' : '#cbd5e1'}; border-radius:6px; font-size:13px; max-width:210px;">
+                ${sheetOptionsHtml}
+              </select>
+            </div>
+            <div class="review-field">
               <label>班級名稱：</label>
-              <input type="text" id="reviewClass-${rIdx}" value="${currentClass}" list="classList-${rIdx}" style="width:110px;">
+              <input type="text" id="reviewClass-${rIdx}" value="${currentClass}" list="classList-${rIdx}" oninput="onReviewClassOrSubjInput(${rIdx})" style="width:110px;">
               <datalist id="classList-${rIdx}">${classesOptions}</datalist>
             </div>
             <div class="review-field">
               <label>考試科目：</label>
-              <input type="text" id="reviewSubj-${rIdx}" value="${currentSubj}" list="subjList-${rIdx}" style="width:110px;">
+              <input type="text" id="reviewSubj-${rIdx}" value="${currentSubj}" list="subjList-${rIdx}" oninput="onReviewClassOrSubjInput(${rIdx})" style="width:110px;">
               <datalist id="subjList-${rIdx}">${subjectsOptions}</datalist>
             </div>
             <div class="review-field">
@@ -4032,14 +4156,16 @@
 
     /* 存檔所有確認成績 */
     function saveAllConfirmedScores() {
-      const cards = document.querySelectorAll('.review-card');
+      const cards = document.querySelectorAll('#reviewCardsContainer .review-card');
       if (cards.length === 0) {
         alert("尚無校對卡片可供匯入！");
         return;
       }
 
       const confirmedList = [];
-      cards.forEach((card, idx) => {
+      const summaryLines = [];
+      for (let idx = 0; idx < cards.length; idx++) {
+        const targetSheetName = (document.getElementById(`reviewSheet-${idx}`)?.value || "").trim();
         const cCode = document.getElementById(`reviewClass-${idx}`).value.trim();
         const subj = document.getElementById(`reviewSubj-${idx}`).value.trim();
         const type = document.getElementById(`reviewType-${idx}`).value.trim();
@@ -4048,6 +4174,17 @@
         const rawRange = document.getElementById(`reviewRange-${idx}`).value.trim();
         const range = isExam ? applyExamPrefixToString(rawRange, true) : rawRange;
         const date = document.getElementById(`reviewDate-${idx}`).value.trim();
+
+        if (!targetSheetName && !cCode) {
+          alert(`⚠️ 照片 #${idx + 1} 尚未確認「寫入班級分頁」或班級名稱，請先選取寫入班級分頁後再送出！`);
+          document.getElementById(`reviewSheet-${idx}`)?.focus();
+          return;
+        }
+        if (!subj) {
+          alert(`⚠️ 照片 #${idx + 1} 尚未填寫考試科目！`);
+          document.getElementById(`reviewSubj-${idx}`)?.focus();
+          return;
+        }
 
         const table = document.getElementById(`reviewTable-${idx}`);
         const rows = table.querySelectorAll('tbody tr');
@@ -4065,8 +4202,10 @@
           }
         });
 
+        summaryLines.push(`• 照片 #${idx + 1}：${targetSheetName || (cCode + subj)}｜${subj}｜${range || "無範圍"}（${scores.length} 筆）`);
         confirmedList.push({
           index: idx,
+          targetSheetName: targetSheetName,
           className: cCode,
           subject: subj,
           type: type,
@@ -4077,9 +4216,9 @@
           fileName: uploadedImages[idx] ? uploadedImages[idx].name : `scores_${idx}.jpg`,
           imageBase64: uploadedImages[idx] ? uploadedImages[idx].base64 : ""
         });
-      });
+      }
 
-      if (!confirm(`確定將 ${confirmedList.length} 份成績單寫入試算表分頁（導師總表與專任分頁）嗎？`)) {
+      if (!confirm(`確定將以下 ${confirmedList.length} 份成績單寫入試算表分頁嗎？\n\n${summaryLines.join("\n")}`)) {
         return;
       }
 
@@ -4357,12 +4496,17 @@
         card.className = "review-card";
         card.id = `splitReviewCard-${rIdx}`;
 
+        const matchedSheetName = res.matchedSheetName || "";
+        const selectedSheetObj = matchedSheetName ? sheets.find(s => s.sheetName === matchedSheetName) : null;
+        const needsConfirm = Boolean(res.needsClassConfirm) || !selectedSheetObj;
+
         const sheetOptionsHtml = sheets.length > 0
-          ? sheets.map(sh => `<option value="${sh.sheetName}" ${sh.sheetName === res.matchedSheetName ? 'selected' : ''}>${sh.displayName}</option>`).join("")
+          ? [
+              `<option value="" ${needsConfirm && !matchedSheetName ? 'selected' : ''}>-- 請選擇/確認寫入班級分頁 --</option>`,
+              ...sheets.map(sh => `<option value="${sh.sheetName}" ${sh.sheetName === matchedSheetName ? 'selected' : ''}>${sh.displayName}</option>`)
+            ].join("")
           : `<option value="導師成績總表">導師成績總表</option>`;
 
-        const selectedSheetName = res.matchedSheetName || (sheets[0] ? sheets[0].sheetName : "");
-        const selectedSheetObj = sheets.find(s => s.sheetName === selectedSheetName);
         const showSubj = !selectedSheetObj || selectedSheetObj.isMainSheet;
         const currentSubj = res.subject || (selectedSheetObj ? selectedSheetObj.subject : "") || "理化";
         const currentType = res.type || "小考";
@@ -4390,6 +4534,13 @@
               ? `<span class="file-status-badge status-done">辨識成功（${res.recognizedCount || rows.length} 筆）</span>`
               : '<span class="file-status-badge status-fail">待人工對照</span>');
 
+        const classBadgeStyle = needsConfirm
+          ? 'background:#fef3c7; color:#b45309;'
+          : 'background:#dbeafe; color:#1e40af;';
+        const classBadgeText = needsConfirm
+          ? '⚠️ 請確認寫入班級分頁'
+          : `🏫 辨識班級：${selectedSheetObj ? selectedSheetObj.displayName : (res.className || matchedSheetName)}`;
+
         const photoBtn = res.imageBase64
           ? `<button type="button" class="btn btn-secondary" onclick="openSplitLightbox(${rIdx})">🔍 查看/對照原圖</button>`
           : "";
@@ -4399,6 +4550,7 @@
             <div style="font-weight:bold; font-size:16px; color:var(--gray-800); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span>🧮 成績單 #${rIdx + 1}：${res.fileName || "未命名"}</span>
               ${statusBadge}
+              <span id="splitClassBadge-${rIdx}" style="padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; ${classBadgeStyle}">${classBadgeText}</span>
             </div>
             <div>${photoBtn}</div>
           </div>
@@ -4408,8 +4560,8 @@
           <!-- 表頭寫入設定 -->
           <div class="review-header" style="grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));">
             <div class="review-field">
-              <label>🏫 目標寫入分頁：</label>
-              <select id="splitSheet-${rIdx}" onchange="onSplitCardSheetChange(${rIdx})" style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px;">
+              <label>🏫 目標寫入分頁 (請確認/切換即更新名單)：</label>
+              <select id="splitSheet-${rIdx}" onchange="onSplitCardSheetChange(${rIdx})" style="padding:6px 8px; border:1px solid ${needsConfirm ? '#f59e0b' : '#cbd5e1'}; border-radius:6px; font-size:13px;">
                 ${sheetOptionsHtml}
               </select>
             </div>
@@ -4516,33 +4668,43 @@
     }
 
     function onSplitCardSheetChange(rIdx) {
-      const sheetName = document.getElementById(`splitSheet-${rIdx}`).value;
+      const sheetSel = document.getElementById(`splitSheet-${rIdx}`);
+      const badgeEl = document.getElementById(`splitClassBadge-${rIdx}`);
+      if (!sheetSel) return;
+
+      const sheetName = sheetSel.value;
       const sheetObj = (systemMeta.manualSheets || []).find(s => s.sheetName === sheetName);
       const subjWrap = document.getElementById(`splitSubjWrap-${rIdx}`);
       const subjInput = document.getElementById(`splitSubj-${rIdx}`);
       const evalSel = document.getElementById(`splitEval-${rIdx}`);
 
-      if (sheetObj) {
-        if (sheetObj.isMainSheet) {
-          subjWrap.style.display = 'flex';
-        } else {
-          subjWrap.style.display = 'none';
-          if (sheetObj.subject) subjInput.value = sheetObj.subject;
+      if (!sheetObj) {
+        if (badgeEl) {
+          badgeEl.innerText = "⚠️ 請確認寫入班級分頁";
+          badgeEl.style.background = "#fef3c7";
+          badgeEl.style.color = "#b45309";
         }
-        populateEvalTypeSelect(evalSel, sheetObj.evalTypes || [], evalSel.value || "小考");
-
-        // 更新該分頁對應的學生姓名（保留已辨識出的選擇/非選分數）
-        const rosterMap = {};
-        (sheetObj.students || []).forEach(st => { rosterMap[st.seat] = st.name; });
-        const rows = document.querySelectorAll(`#splitReviewTable-${rIdx} tbody tr`);
-        rows.forEach(tr => {
-          const seat = parseInt(tr.getAttribute('data-seat'), 10);
-          const nameInput = tr.querySelector('.split-name-input');
-          if (nameInput && rosterMap[seat]) {
-            nameInput.value = rosterMap[seat];
-          }
-        });
+        sheetSel.style.borderColor = "#f59e0b";
+        return;
       }
+
+      if (badgeEl) {
+        badgeEl.innerText = `🏫 已確認：${sheetObj.displayName}`;
+        badgeEl.style.background = "#dbeafe";
+        badgeEl.style.color = "#1e40af";
+      }
+      sheetSel.style.borderColor = "#cbd5e1";
+
+      if (sheetObj.isMainSheet) {
+        subjWrap.style.display = 'flex';
+      } else {
+        subjWrap.style.display = 'none';
+        if (sheetObj.subject) subjInput.value = sheetObj.subject;
+      }
+      populateEvalTypeSelect(evalSel, sheetObj.evalTypes || [], evalSel.value || "小考");
+
+      // 依新班級分頁完整重建座號與學生姓名列（同時保留已辨識／已輸入的選擇、非選與加總分數）
+      rebuildCardStudentRoster_(rIdx, sheetObj, 'split');
     }
 
     function onSplitEvalTypeChange(rIdx) {
