@@ -5872,7 +5872,14 @@ function getExamMergeSourceOptions() {
     "成績統計",
     "System_Settings",
     "批次個人成績報表區間設定",
-    "科目個人成績報表區間設定"
+    "科目個人成績報表區間設定",
+    "科任跨班分析總表",
+    "導師班成績統計表",
+    "系統操作說明與格式範本",
+    "系統操作說明與範本",
+    "Teacher_List",
+    "教師名冊",
+    "教師名單"
   ]);
 
   const result = [];
@@ -6019,6 +6026,251 @@ function extractColumnScoresForMerge(sheetName, colIdx) {
     colIdx: colNum,
     headerTitle: headerTitle,
     scores: scores
+  };
+}
+
+/**
+ * 網頁端呼叫 (TeacherHub 專屬)：載入指定班級分頁與指定項目欄位的完整成績資料，供線上修改
+ * @param {string} sheetName 目標班級分頁名稱
+ * @param {number} colIdx 目標項目欄位索引 (1-based)
+ * @returns {Object}
+ */
+function getColumnScoresForEdit(sheetName, colIdx) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName(String(sheetName || "").trim());
+  if (!sh) throw new Error(`找不到分頁 [${sheetName}]！`);
+
+  const sName = sh.getName();
+  const isMainSheet = isHomeroomSheetName(sName);
+  const minScoreCol = isMainSheet ? 4 : 3;
+  const lastCol = sh.getLastColumn();
+  const colNum = parseInt(colIdx, 10);
+  if (isNaN(colNum) || colNum < minScoreCol || colNum > lastCol) {
+    throw new Error(`指定項目欄位無效（第 ${colIdx} 欄）！`);
+  }
+
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const nameColIdx = isMainSheet ? 3 : 2;
+  const studentEndRow = getStudentEndRow(sh, seatColIdx, nameColIdx);
+  const totalCount = Math.max(0, studentEndRow - 3);
+
+  const dispH = sh.getRange(1, colNum, 3, 1).getDisplayValues();
+  const rawDate = sh.getRange(3, colNum).getValue();
+  const row1 = String(dispH[0][0] || "").trim();
+  const row2 = String(dispH[1][0] || "").trim();
+  const examDateDisplay = formatMigratedHeaderDate_(rawDate, dispH[2][0]);
+  const parsedDt = parseDateHelper(rawDate || dispH[2][0]);
+  const examDateIso = parsedDt
+    ? Utilities.formatDate(parsedDt, "GMT+8", "yyyy-MM-dd")
+    : (/^\d{4}-\d{2}-\d{2}$/.test(examDateDisplay) ? examDateDisplay : "");
+
+  let className = "";
+  let subject = "";
+  if (isMainSheet) {
+    className = normalizeClassName(String(sh.getRange("A1").getValue() || "").trim()) || "本班";
+    subject = row1;
+  } else {
+    const info = parseSubjectSheetInfo(sName);
+    className = info ? ((info.className === info.grade) ? info.grade : `${info.grade}${info.className}`) : sName.substring(0, 3);
+    subject = info ? info.subject : sName.substring(3);
+  }
+
+  const evalTypes = [];
+  if (!isMainSheet && lastCol >= 3) {
+    const seen = new Set();
+    sh.getRange(1, 3, 1, lastCol - 2).getDisplayValues()[0].forEach(c => {
+      const t = String(c || "").trim();
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        evalTypes.push(t);
+      }
+    });
+  }
+
+  const students = [];
+  if (totalCount > 0) {
+    const metaRows = sh.getRange(4, seatColIdx, totalCount, 2).getDisplayValues();
+    const scoreRows = sh.getRange(4, colNum, totalCount, 1).getValues();
+    for (let i = 0; i < totalCount; i++) {
+      const seat = parseInt(String(metaRows[i][0] || "").trim(), 10);
+      const name = String(metaRows[i][1] || "").trim() || `座號${seat}`;
+      const rawVal = scoreRows[i][0];
+      if (!isNaN(seat) && seat > 0) {
+        const hasVal = rawVal !== "" && rawVal !== null && rawVal !== undefined && !isNaN(Number(rawVal));
+        students.push({
+          seat: seat,
+          name: name,
+          score: hasVal ? Math.round(Number(rawVal) * 10) / 10 : ""
+        });
+      }
+    }
+    students.sort((a, b) => a.seat - b.seat);
+  }
+
+  return {
+    success: true,
+    sheetName: sName,
+    isMainSheet: isMainSheet,
+    className: className,
+    subject: subject,
+    colIdx: colNum,
+    colLetter: getColLetter(colNum),
+    row1: row1,
+    row2: row2,
+    examDate: examDateIso,
+    examDateDisplay: examDateDisplay,
+    evalTypes: evalTypes,
+    students: students
+  };
+}
+
+/**
+ * 網頁端呼叫 (TeacherHub 專屬)：儲存教師於線上修改後的指定欄位成績與表頭資訊，並重算底部統計
+ * @param {Object} payload { sheetName, colIdx, row1, examRange, examDate, updates: [{seat, score}], createShareLink }
+ * @returns {Object}
+ */
+function saveEditedColumnScores(payload) {
+  if (!payload || !payload.sheetName) {
+    throw new Error("未指定要更新的班級分頁！");
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const targetSheet = ss.getSheetByName(String(payload.sheetName).trim());
+  if (!targetSheet) {
+    throw new Error(`找不到分頁 [${payload.sheetName}]！`);
+  }
+
+  const sheetName = targetSheet.getName();
+  const isMainSheet = isHomeroomSheetName(sheetName);
+  const minScoreCol = isMainSheet ? 4 : 3;
+  const lastCol = targetSheet.getLastColumn();
+  const colNum = parseInt(payload.colIdx, 10);
+  if (isNaN(colNum) || colNum < minScoreCol || colNum > lastCol) {
+    throw new Error(`指定更新欄位無效（第 ${payload.colIdx} 欄）！`);
+  }
+
+  const existingH = targetSheet.getRange(1, colNum, 3, 1).getDisplayValues();
+  const row1Val = String(payload.row1 !== undefined ? payload.row1 : existingH[0][0]).trim() || String(existingH[0][0] || "").trim() || (isMainSheet ? "未分類科目" : "小考");
+  const examRangeVal = String(payload.examRange !== undefined ? payload.examRange : existingH[1][0]).trim() || "無範圍";
+  const rawDateInput = String(payload.examDate !== undefined ? payload.examDate : "").trim();
+  const examDateVal = rawDateInput || formatMigratedHeaderDate_(targetSheet.getRange(3, colNum).getValue(), existingH[2][0]);
+
+  if (isMainSheet && !row1Val) {
+    throw new Error("導師成績總表的科目名稱不可為空！");
+  }
+
+  // 先設定純文字格式 (@) 再寫入表頭，防止範圍（如 3-1）或日期遭自動轉型
+  targetSheet.getRange(1, colNum).setNumberFormat("@").setValue(row1Val).setFontWeight("bold").setHorizontalAlignment("center");
+  targetSheet.getRange(2, colNum).setNumberFormat("@").setValue(examRangeVal).setHorizontalAlignment("center");
+  if (examDateVal) {
+    targetSheet.getRange(3, colNum).setNumberFormat("@").setValue(examDateVal).setHorizontalAlignment("center");
+  }
+
+  const updateMap = new Map();
+  const updatesArr = Array.isArray(payload.updates) ? payload.updates : [];
+  updatesArr.forEach(item => {
+    const seat = parseInt(item.seat, 10);
+    if (isNaN(seat) || seat <= 0) return;
+    const raw = (item.score !== undefined && item.score !== null) ? String(item.score).trim() : "";
+    if (raw === "") {
+      updateMap.set(seat, "");
+    } else {
+      const num = Number(raw);
+      if (isNaN(num) || num < 0 || num > 200) {
+        throw new Error(`座號 ${seat} 的分數「${raw}」格式或範圍無效！`);
+      }
+      updateMap.set(seat, Math.round(num * 10) / 10);
+    }
+  });
+
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const nameColIdx = isMainSheet ? 3 : 2;
+  const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, nameColIdx);
+  const totalStudents = Math.max(0, studentEndRow - 3);
+
+  let writtenCount = 0;
+  let modifiedCount = 0;
+  const validNumbers = [];
+  const shareRows = [];
+
+  if (totalStudents > 0) {
+    const seatList = targetSheet.getRange(4, seatColIdx, totalStudents, 1).getValues();
+    const oldScores = targetSheet.getRange(4, colNum, totalStudents, 1).getValues();
+
+    const outputScores = seatList.map((r, idx) => {
+      const seatNum = parseInt(r[0], 10);
+      const oldRaw = oldScores[idx][0];
+      const hasOld = oldRaw !== "" && oldRaw !== null && oldRaw !== undefined && !isNaN(Number(oldRaw));
+      const oldNorm = hasOld ? (Math.round(Number(oldRaw) * 10) / 10) : "";
+
+      let nextVal = oldNorm;
+      if (!isNaN(seatNum) && updateMap.has(seatNum)) {
+        nextVal = updateMap.get(seatNum);
+        if (nextVal !== oldNorm) modifiedCount++;
+      }
+
+      if (nextVal !== "" && typeof nextVal === "number" && !isNaN(nextVal)) {
+        writtenCount++;
+        validNumbers.push(nextVal);
+        if (!isNaN(seatNum) && seatNum > 0) shareRows.push({ seat: seatNum, score: nextVal });
+      }
+      return [nextVal];
+    });
+
+    targetSheet.getRange(4, colNum, outputScores.length, 1).setValues(outputScores).setHorizontalAlignment("center");
+  }
+
+  // 靜默重算底部統計公式
+  try {
+    generateCurrentSubjectStats(true);
+  } catch (statErr) {
+    Logger.log("generateCurrentSubjectStats 執行異常: " + statErr.message);
+  }
+
+  const statsObj = computeBriefScoreStats(validNumbers);
+  const shareLinks = [];
+  if (payload.createShareLink === true && shareRows.length > 0) {
+    try {
+      let resolvedClassName = "";
+      let resolvedSubject = row1Val;
+      if (isMainSheet) {
+        resolvedClassName = normalizeClassName(String(targetSheet.getRange("A1").getValue() || "").trim()) || "本班";
+      } else {
+        const info = parseSubjectSheetInfo(sheetName);
+        resolvedClassName = info ? ((info.className === info.grade) ? info.grade : `${info.grade}${info.className}`) : sheetName.substring(0, 3);
+        resolvedSubject = (info && info.subject) ? info.subject : row1Val;
+      }
+      shareRows.sort((a, b) => a.seat - b.seat);
+      const shareInfo = createShareableScoreSpreadsheet_(ss, {
+        className: resolvedClassName || sheetName,
+        subject: resolvedSubject,
+        evalType: isMainSheet ? row1Val : row1Val,
+        examRange: examRangeVal,
+        examDate: examDateVal,
+        stats: statsObj,
+        hasSplitDetails: false,
+        rows: shareRows,
+        targetSheet: targetSheet
+      });
+      if (shareInfo && shareInfo.url) shareLinks.push(shareInfo);
+    } catch (shareErr) {
+      Logger.log("建立修改後導師分享試算表失敗: " + shareErr.message);
+    }
+  }
+
+  return {
+    success: true,
+    sheetName: sheetName,
+    colIdx: colNum,
+    colLetter: getColLetter(colNum),
+    row1: row1Val,
+    examRange: examRangeVal,
+    examDate: examDateVal,
+    writtenCount: writtenCount,
+    modifiedCount: modifiedCount,
+    stats: statsObj,
+    shareLinks: shareLinks,
+    shareUrl: shareLinks.length > 0 ? shareLinks[0].url : ""
   };
 }
 

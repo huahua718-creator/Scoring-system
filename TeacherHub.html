@@ -1590,6 +1590,24 @@
     .manual-row.filled-row {
       border-left: 4px solid #10b981;
     }
+    .manual-row.edited-row {
+      background: #fffbeb;
+      border-color: #f59e0b;
+      border-left: 4px solid #d97706;
+    }
+    .edit-orig-tag {
+      font-size: 11px;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 2px 7px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .manual-row.edited-row .edit-orig-tag {
+      background: #fef3c7;
+      color: #b45309;
+      font-weight: 700;
+    }
     .manual-student-info {
       display: flex;
       align-items: center;
@@ -1947,6 +1965,9 @@
       <button class="tab-btn active" id="mainTabBtn-import" onclick="switchMainTab('import')">
         <span>📸</span> <span class="tab-text-full">匯入成績單 (AI辨識)</span><span class="tab-text-short">匯入成績</span>
       </button>
+      <button class="tab-btn" id="mainTabBtn-edit" onclick="switchMainTab('edit')">
+        <span>✏️</span> <span class="tab-text-full">修改已存成績</span><span class="tab-text-short">修改成績</span>
+      </button>
       <button class="tab-btn" id="mainTabBtn-tutor" onclick="switchMainTab('tutor')">
         <span>📊</span> <span class="tab-text-full">導師班級主控版</span><span class="tab-text-short">導師主控</span>
       </button>
@@ -2171,6 +2192,107 @@
         <!-- 步驟 2: 辨識成果校對（選擇 / 非選 / 加總）與寫入 -->
         <div id="mergeReviewSection" style="display:none;">
           <div id="mergeReviewCardsContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==============================================================
+         TAB 1.5: 修改已存成績 (選擇班級分頁 -> 選擇項目 -> 載入並修改成績送出)
+    ============================================================== -->
+    <div id="tab-edit" class="tab-content">
+      <!-- 步驟 1 & 2: 選擇班級分頁與成績項目 -->
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-title" style="margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>✏️ 修改試算表已存成績</span>
+          <span id="editClassInfoPill" style="font-size:12px; font-weight:600; color:#475569; background:#f1f5f9; padding:4px 10px; border-radius:999px;">
+            請先選擇班級分頁並載入資料
+          </span>
+        </div>
+
+        <div class="manual-meta-grid">
+          <div class="manual-field manual-field-full">
+            <label for="editSheetSelect">1️⃣ 選擇班級（分頁）：</label>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <select id="editSheetSelect" style="flex:1; min-width:200px;" onchange="onEditSheetSelectChange()">
+                <option value="">載入班級分頁清單中...</option>
+              </select>
+              <button type="button" class="btn btn-primary" onclick="loadEditClassData(true)">
+                🔄 載入該班級資料
+              </button>
+            </div>
+          </div>
+
+          <div class="manual-field manual-field-full">
+            <label for="editColumnSelect">2️⃣ 選擇要修改的成績項目：</label>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <select id="editColumnSelect" style="flex:1; min-width:220px;" onchange="onEditColumnSelectChange()">
+                <option value="">-- 請先選擇班級分頁 --</option>
+              </select>
+              <button type="button" id="btnLoadEditScores" class="btn btn-primary" onclick="loadEditColumnScores()" disabled>
+                📂 載入成績
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 步驟 3: 已載入的項目資訊、即時統計與學生成績修改列表 -->
+      <div id="editScoresWorkspace" style="display:none;">
+        <!-- 項目表頭與統計 -->
+        <div class="card" style="margin-bottom:12px;">
+          <div class="card-title" style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span id="editColBadgeTitle">📌 項目設定與即時統計</span>
+            <span id="editModifiedCountBadge" class="badge badge-info">尚無修改</span>
+          </div>
+
+          <div class="manual-meta-grid">
+            <div class="manual-field">
+              <label id="editMetaRow1Label" for="editMetaRow1Input">📌 成績類型／科目：</label>
+              <input type="text" id="editMetaRow1Input" list="editMetaRow1Datalist" oninput="onEditMetaInputChange()" placeholder="例：小考、第一次段考、國文">
+              <datalist id="editMetaRow1Datalist"></datalist>
+            </div>
+
+            <div class="manual-field">
+              <label for="editMetaDateInput">📅 測驗日期：</label>
+              <input type="date" id="editMetaDateInput" oninput="onEditMetaInputChange()">
+            </div>
+
+            <div class="manual-field manual-field-full">
+              <label for="editMetaRangeInput">📖 測驗範圍（純文字儲存）：</label>
+              <input type="text" id="editMetaRangeInput" oninput="onEditMetaInputChange()" placeholder="例：3-1、第一次段考">
+            </div>
+          </div>
+
+          <div id="editStatsSummaryBar" style="margin-top:12px; padding:10px 12px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; font-size:13px; color:#334155; display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
+          </div>
+        </div>
+
+        <!-- 學生分數編輯清單 -->
+        <div class="card" style="margin-bottom:12px;">
+          <div class="manual-list-header" style="flex-wrap:wrap; gap:8px;">
+            <div class="card-title" style="margin:0; border:none; padding:0;">
+              <span>📝 學生成績明細（姓名唯讀，留白即清除成績）</span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input type="text" id="editStudentSearchInput" oninput="filterEditStudentRows()" placeholder="🔎 搜尋座號或姓名..." style="padding:5px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:12.5px;">
+              <button type="button" class="btn btn-secondary" style="padding:5px 10px; font-size:12px;" onclick="resetEditScoresToOriginal()">↩️ 還原修改</button>
+            </div>
+          </div>
+
+          <div id="editStudentList" class="manual-student-list" style="margin-top:10px;"></div>
+
+          <div class="manual-sticky-bar" style="flex-wrap:wrap; gap:8px;">
+            <label style="font-size:12.5px; color:#334155; display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="editCreateShareLinkChk" style="width:15px; height:15px; accent-color:#2563eb;">
+              <span>🔗 送出後同時產生導師分享連結</span>
+            </label>
+            <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
+              <span class="manual-progress-pill" id="editBottomStatusBadge">0 筆修改</span>
+              <button type="button" id="btnSaveEditedScores" class="btn btn-success" style="padding:10px 18px; font-size:15px;" onclick="submitEditedScores()">
+                💾 送出修改成績
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -4899,6 +5021,471 @@
         });
     }
 
+    /* ==============================================================
+       TAB 1.5: 修改已存成績功能 JS
+    ============================================================== */
+    let editClassOptionsCache = [];
+    let editSheetsLoaded = false;
+    let editCurrentSession = null;
+
+    function normalizeEditScoreValue_(val) {
+      if (val === "" || val === null || val === undefined) return "";
+      const num = Number(String(val).trim());
+      if (isNaN(num)) return "";
+      return String(Math.round(num * 10) / 10);
+    }
+
+    function escapeHtmlEdit_(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function loadEditClassData(forceReload, preferredColIdx, autoLoadPreferred) {
+      const sheetSel = document.getElementById('editSheetSelect');
+      const prevSheet = sheetSel ? sheetSel.value : "";
+
+      showLoading("🔄 正在載入班級分頁與成績項目清單...");
+      google.script.run
+        .withSuccessHandler(options => {
+          hideLoading();
+          editClassOptionsCache = Array.isArray(options) ? options : [];
+          editSheetsLoaded = true;
+
+          if (!sheetSel) return;
+          if (editClassOptionsCache.length === 0) {
+            sheetSel.innerHTML = `<option value="">尚未找到可修改的班級成績分頁</option>`;
+            document.getElementById('editColumnSelect').innerHTML = `<option value="">-- 無可用成績項目 --</option>`;
+            document.getElementById('editClassInfoPill').innerText = "尚未偵測到班級成績分頁";
+            document.getElementById('btnLoadEditScores').disabled = true;
+            document.getElementById('editScoresWorkspace').style.display = "none";
+            return;
+          }
+
+          sheetSel.innerHTML = editClassOptionsCache.map(sh =>
+            `<option value="${escapeHtmlEdit_(sh.sheetName)}">${escapeHtmlEdit_(sh.displayName)}</option>`
+          ).join("");
+
+          if (prevSheet && editClassOptionsCache.some(s => s.sheetName === prevSheet)) {
+            sheetSel.value = prevSheet;
+          }
+          onEditSheetSelectChange(preferredColIdx, autoLoadPreferred);
+        })
+        .withFailureHandler(err => {
+          hideLoading();
+          alert("❌ 載入班級分頁資料失敗：" + err.message);
+        })
+        .getExamMergeSourceOptions();
+    }
+
+    function onEditSheetSelectChange(preferredColIdx, autoLoadPreferred) {
+      const sheetSel = document.getElementById('editSheetSelect');
+      const colSel = document.getElementById('editColumnSelect');
+      const pillEl = document.getElementById('editClassInfoPill');
+      const loadBtn = document.getElementById('btnLoadEditScores');
+      const workspace = document.getElementById('editScoresWorkspace');
+      if (!sheetSel || !colSel) return;
+
+      const sheetName = sheetSel.value;
+      const sheetObj = editClassOptionsCache.find(s => s.sheetName === sheetName);
+
+      editCurrentSession = null;
+      if (workspace) workspace.style.display = "none";
+
+      if (!sheetObj) {
+        colSel.innerHTML = `<option value="">-- 請先選擇班級分頁 --</option>`;
+        if (pillEl) pillEl.innerText = "請先選擇班級分頁並載入資料";
+        if (loadBtn) loadBtn.disabled = true;
+        return;
+      }
+
+      const cols = Array.isArray(sheetObj.columns) ? sheetObj.columns : [];
+      const stuCount = Array.isArray(sheetObj.students) ? sheetObj.students.length : 0;
+      if (pillEl) {
+        pillEl.innerText = `👨‍🎓 ${stuCount} 位學生 ｜ 📋 ${cols.length} 個成績項目`;
+      }
+
+      if (cols.length === 0) {
+        colSel.innerHTML = `<option value="">（此班級分頁目前尚無成績項目欄位）</option>`;
+        if (loadBtn) loadBtn.disabled = true;
+        return;
+      }
+
+      colSel.innerHTML = `<option value="">-- 請選擇要修改的項目（共 ${cols.length} 欄） --</option>` +
+        cols.map(c => `<option value="${c.colIdx}">${escapeHtmlEdit_(c.label)}</option>`).join("");
+
+      if (preferredColIdx && cols.some(c => String(c.colIdx) === String(preferredColIdx))) {
+        colSel.value = String(preferredColIdx);
+        if (loadBtn) loadBtn.disabled = false;
+        if (autoLoadPreferred) {
+          loadEditColumnScores();
+        }
+      } else {
+        colSel.value = "";
+        if (loadBtn) loadBtn.disabled = true;
+      }
+    }
+
+    function onEditColumnSelectChange() {
+      const colVal = document.getElementById('editColumnSelect').value;
+      const loadBtn = document.getElementById('btnLoadEditScores');
+      if (loadBtn) loadBtn.disabled = !colVal;
+      if (colVal) {
+        loadEditColumnScores();
+      } else {
+        editCurrentSession = null;
+        document.getElementById('editScoresWorkspace').style.display = "none";
+      }
+    }
+
+    function loadEditColumnScores() {
+      const sheetName = document.getElementById('editSheetSelect').value;
+      const colIdx = document.getElementById('editColumnSelect').value;
+      if (!sheetName) {
+        alert("⚠️ 請先選擇班級（分頁）！");
+        return;
+      }
+      if (!colIdx) {
+        alert("⚠️ 請先選擇要修改的成績項目！");
+        return;
+      }
+
+      showLoading("📂 正在讀取該項目的學生原始成績...");
+      google.script.run
+        .withSuccessHandler(data => {
+          hideLoading();
+          if (!data || !data.success) {
+            alert("❌ 讀取成績失敗，請重試。");
+            return;
+          }
+          renderEditScoresWorkspace_(data);
+        })
+        .withFailureHandler(err => {
+          hideLoading();
+          alert("❌ 讀取成績失敗：" + err.message);
+        })
+        .getColumnScoresForEdit(sheetName, parseInt(colIdx, 10));
+    }
+
+    function renderEditScoresWorkspace_(data) {
+      const students = (data.students || []).map(st => ({
+        seat: st.seat,
+        name: st.name || (`座號${st.seat}`),
+        origScore: normalizeEditScoreValue_(st.score)
+      }));
+
+      editCurrentSession = {
+        sheetName: data.sheetName,
+        isMainSheet: Boolean(data.isMainSheet),
+        className: data.className || "",
+        subject: data.subject || "",
+        colIdx: data.colIdx,
+        colLetter: data.colLetter || "",
+        origRow1: String(data.row1 || "").trim(),
+        origRange: String(data.row2 || "").trim(),
+        origDate: String(data.examDate || "").trim(),
+        students: students
+      };
+
+      document.getElementById('editColBadgeTitle').innerText =
+        `📌 【${data.sheetName}】第 ${data.colLetter} 欄成績編輯`;
+      document.getElementById('editMetaRow1Label').innerText =
+        data.isMainSheet ? "📚 科目名稱（第 1 列）：" : "📌 評量類型（第 1 列）：";
+
+      const row1Input = document.getElementById('editMetaRow1Input');
+      const rangeInput = document.getElementById('editMetaRangeInput');
+      const dateInput = document.getElementById('editMetaDateInput');
+      row1Input.value = editCurrentSession.origRow1;
+      rangeInput.value = editCurrentSession.origRange;
+      dateInput.value = editCurrentSession.origDate;
+
+      const dl = document.getElementById('editMetaRow1Datalist');
+      if (dl) {
+        const candidates = data.isMainSheet
+          ? (Array.isArray(systemMeta.subjects) ? systemMeta.subjects : [])
+          : Array.from(new Set([...(data.evalTypes || []), "小考", "平時小考", "隨堂測驗", "週考", "段考", "期中考", "期末考", "作業", "筆記", "課堂表現"]));
+        dl.innerHTML = candidates.map(c => `<option value="${escapeHtmlEdit_(c)}">`).join("");
+      }
+
+      const searchEl = document.getElementById('editStudentSearchInput');
+      if (searchEl) searchEl.value = "";
+
+      const listEl = document.getElementById('editStudentList');
+      if (students.length === 0) {
+        listEl.innerHTML = `<div style="text-align:center; padding:24px; color:#64748b;">此分頁尚無學生座號資料 (第 4 列起)</div>`;
+      } else {
+        listEl.innerHTML = students.map((st, idx) => `
+          <div class="manual-row" id="editRow-${idx}" data-seat="${st.seat}" data-name="${escapeHtmlEdit_(st.name)}">
+            <div class="manual-student-info">
+              <span class="manual-seat-badge">${st.seat}</span>
+              <span class="manual-student-name">${escapeHtmlEdit_(st.name)}</span>
+            </div>
+            <div class="manual-input-group">
+              <span class="edit-orig-tag" id="editOrigTag-${idx}">原：${st.origScore !== "" ? st.origScore : "留白"}</span>
+              <input type="number"
+                     step="0.1"
+                     min="0"
+                     max="200"
+                     inputmode="decimal"
+                     class="manual-score-input edit-score-input"
+                     id="editScoreInput-${idx}"
+                     data-idx="${idx}"
+                     data-seat="${st.seat}"
+                     value="${escapeHtmlEdit_(st.origScore)}"
+                     placeholder="--"
+                     onfocus="handleEditScoreFocus(${idx})"
+                     onblur="handleEditScoreBlur(${idx})"
+                     oninput="refreshEditModifiedState()"
+                     onkeydown="handleEditScoreKeydown(event, ${idx})">
+            </div>
+          </div>
+        `).join("");
+      }
+
+      document.getElementById('editScoresWorkspace').style.display = "block";
+      refreshEditModifiedState();
+    }
+
+    function handleEditScoreFocus(idx) {
+      const row = document.getElementById(`editRow-${idx}`);
+      if (row) row.classList.add('focused-row');
+      const el = document.getElementById(`editScoreInput-${idx}`);
+      if (el) {
+        setTimeout(() => { try { el.select(); } catch (e) {} }, 10);
+      }
+    }
+
+    function handleEditScoreBlur(idx) {
+      const row = document.getElementById(`editRow-${idx}`);
+      if (row) row.classList.remove('focused-row');
+      const el = document.getElementById(`editScoreInput-${idx}`);
+      if (el) {
+        const raw = el.value.trim();
+        if (raw !== "" && !isNaN(Number(raw))) {
+          let num = Math.round(Number(raw) * 10) / 10;
+          if (num < 0) num = 0;
+          if (num > 200) num = 200;
+          el.value = String(num);
+        } else if (raw === "") {
+          el.value = "";
+        }
+      }
+      refreshEditModifiedState();
+    }
+
+    function handleEditScoreKeydown(e, idx) {
+      if (e.key === "Enter" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const nextEl = document.getElementById(`editScoreInput-${idx + 1}`);
+        if (nextEl) {
+          nextEl.focus();
+          try { nextEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (err) {}
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prevEl = document.getElementById(`editScoreInput-${idx - 1}`);
+        if (prevEl) {
+          prevEl.focus();
+          try { prevEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (err) {}
+        }
+      }
+    }
+
+    function onEditMetaInputChange() {
+      refreshEditModifiedState();
+    }
+
+    function refreshEditModifiedState() {
+      if (!editCurrentSession) return;
+      const students = editCurrentSession.students || [];
+      let modifiedScoreCount = 0;
+      const validNumbers = [];
+
+      students.forEach((st, idx) => {
+        const inputEl = document.getElementById(`editScoreInput-${idx}`);
+        const rowEl = document.getElementById(`editRow-${idx}`);
+        const raw = inputEl ? inputEl.value.trim() : "";
+        const norm = (raw !== "" && !isNaN(Number(raw))) ? normalizeEditScoreValue_(raw) : "";
+        const isChanged = norm !== st.origScore;
+
+        if (isChanged) modifiedScoreCount++;
+        if (norm !== "") validNumbers.push(Number(norm));
+        if (rowEl) {
+          rowEl.classList.toggle('edited-row', isChanged);
+          rowEl.classList.toggle('filled-row', !isChanged && norm !== "");
+        }
+      });
+
+      const curRow1 = (document.getElementById('editMetaRow1Input')?.value || "").trim();
+      const curRange = (document.getElementById('editMetaRangeInput')?.value || "").trim();
+      const curDate = (document.getElementById('editMetaDateInput')?.value || "").trim();
+      const metaChanged =
+        curRow1 !== editCurrentSession.origRow1 ||
+        curRange !== editCurrentSession.origRange ||
+        curDate !== editCurrentSession.origDate;
+
+      const totalChanges = modifiedScoreCount + (metaChanged ? 1 : 0);
+      const badgeEl = document.getElementById('editModifiedCountBadge');
+      const bottomBadge = document.getElementById('editBottomStatusBadge');
+      if (badgeEl) {
+        if (totalChanges > 0) {
+          badgeEl.className = "badge badge-warning";
+          badgeEl.innerText = `已修改 ${modifiedScoreCount} 位學生` + (metaChanged ? "＋項目資訊" : "");
+        } else {
+          badgeEl.className = "badge badge-info";
+          badgeEl.innerText = "尚無修改";
+        }
+      }
+      if (bottomBadge) {
+        bottomBadge.innerText = totalChanges > 0
+          ? `已修改 ${modifiedScoreCount} 位` + (metaChanged ? "（含表頭）" : "")
+          : `共 ${students.length} 人（無變更）`;
+      }
+
+      const stats = computeBriefStatsClient(validNumbers);
+      const statsBar = document.getElementById('editStatsSummaryBar');
+      if (statsBar) {
+        statsBar.innerHTML =
+          `<span>👥 實填人數：<strong>${stats.count} / ${students.length}</strong> 人</span>` +
+          `<span>📊 即時平均：<strong>${stats.avg}</strong></span>` +
+          `<span>📈 最高：<strong>${stats.max}</strong></span>` +
+          `<span>📉 最低：<strong>${stats.min}</strong></span>` +
+          `<span>✅ 及格率：<strong>${stats.passRate}%</strong></span>`;
+      }
+    }
+
+    function filterEditStudentRows() {
+      const q = (document.getElementById('editStudentSearchInput')?.value || "").trim().toLowerCase();
+      const rows = document.querySelectorAll('#editStudentList .manual-row');
+      rows.forEach(row => {
+        const seat = String(row.dataset.seat || "").toLowerCase();
+        const name = String(row.dataset.name || "").toLowerCase();
+        const hit = !q || seat.includes(q) || name.includes(q);
+        row.style.display = hit ? "flex" : "none";
+      });
+    }
+
+    function resetEditScoresToOriginal() {
+      if (!editCurrentSession) return;
+      document.getElementById('editMetaRow1Input').value = editCurrentSession.origRow1;
+      document.getElementById('editMetaRangeInput').value = editCurrentSession.origRange;
+      document.getElementById('editMetaDateInput').value = editCurrentSession.origDate;
+      (editCurrentSession.students || []).forEach((st, idx) => {
+        const el = document.getElementById(`editScoreInput-${idx}`);
+        if (el) el.value = st.origScore;
+      });
+      refreshEditModifiedState();
+    }
+
+    function submitEditedScores() {
+      if (!editCurrentSession) {
+        alert("⚠️ 請先載入要修改的成績項目！");
+        return;
+      }
+
+      const row1Val = (document.getElementById('editMetaRow1Input').value || "").trim();
+      const examRangeVal = (document.getElementById('editMetaRangeInput').value || "").trim() || "無範圍";
+      const examDateVal = (document.getElementById('editMetaDateInput').value || "").trim();
+
+      if (editCurrentSession.isMainSheet && !row1Val) {
+        alert("⚠️ 導師成績總表的「科目名稱」不可為空！");
+        document.getElementById('editMetaRow1Input').focus();
+        return;
+      }
+
+      const updates = [];
+      let changedCount = 0;
+      const students = editCurrentSession.students || [];
+
+      for (let idx = 0; idx < students.length; idx++) {
+        const st = students[idx];
+        const el = document.getElementById(`editScoreInput-${idx}`);
+        const raw = el ? el.value.trim() : "";
+        let nextNorm = "";
+        if (raw !== "") {
+          const num = Number(raw);
+          if (isNaN(num) || num < 0 || num > 200) {
+            alert(`⚠️ 座號 ${st.seat}（${st.name}）的分數「${raw}」無效，請輸入 0～200 之間的數值或留白！`);
+            if (el) el.focus();
+            return;
+          }
+          nextNorm = normalizeEditScoreValue_(num);
+        }
+        if (nextNorm !== st.origScore) changedCount++;
+        updates.push({ seat: st.seat, score: nextNorm === "" ? "" : Number(nextNorm) });
+      }
+
+      const metaChanged =
+        row1Val !== editCurrentSession.origRow1 ||
+        examRangeVal !== editCurrentSession.origRange ||
+        examDateVal !== editCurrentSession.origDate;
+
+      if (changedCount === 0 && !metaChanged) {
+        if (!confirm("目前尚未發現任何分數或項目名稱變更，仍要重新寫入並重算統計嗎？")) {
+          return;
+        }
+      } else {
+        const msg =
+          `確定將修改後的成績送出並覆蓋試算表嗎？\n\n` +
+          `• 班級分頁：${editCurrentSession.sheetName}（第 ${editCurrentSession.colLetter} 欄）\n` +
+          `• 類型 / 科目：${row1Val}\n` +
+          `• 測驗範圍：${examRangeVal}\n` +
+          `• 修改學生數：${changedCount} 位` + (metaChanged ? "（同時更新項目表頭）" : "");
+        if (!confirm(msg)) return;
+      }
+
+      const createShareLink = Boolean(document.getElementById('editCreateShareLinkChk')?.checked);
+      const targetSheet = editCurrentSession.sheetName;
+      const targetCol = editCurrentSession.colIdx;
+
+      showLoading("💾 正在覆蓋更新試算表成績並重算班級統計...");
+      google.script.run
+        .withSuccessHandler(res => {
+          hideLoading();
+          if (res && res.success) {
+            // 清除儀表板快取，確保切換至導師/科任主控版時取得最新數據
+            tutorDashboardData = null;
+            currentAnalyticsData = null;
+
+            const st = res.stats || {};
+            const summaryHtml =
+              `<div>✅ 已成功更新 <strong>【${res.sheetName}】</strong> 第 ${res.colLetter} 欄（${res.row1}｜${res.examRange}）</div>` +
+              `<div>✏️ 本次異動：<strong>${res.modifiedCount}</strong> 筆 ｜ 實填共 ${res.writtenCount} 人</div>` +
+              `<div>📊 最新統計：班平均 <strong>${st.avg}</strong> ｜ 最高 ${st.max} ｜ 最低 ${st.min} ｜ 及格率 ${st.passRate}%</div>`;
+
+            if (createShareLink && res.shareLinks && res.shareLinks.length > 0) {
+              openShareResultModal(summaryHtml, res.shareLinks);
+            } else {
+              alert(
+                `✅ 成績修改已儲存完成！\n\n` +
+                `• 分頁欄位：${res.sheetName} 第 ${res.colLetter} 欄（${res.row1}｜${res.examRange}）\n` +
+                `• 本次異動：${res.modifiedCount} 位學生\n` +
+                `• 最新平均：${st.avg} ｜ 及格率：${st.passRate}%`
+              );
+            }
+            // 循序重新整理分頁項目清單並重新載入該欄基準值（避免非同步競態覆寫畫面）
+            loadEditClassData(false, targetCol, true);
+          } else {
+            alert("⚠️ 更新異常，請確認試算表權限或欄位狀態。");
+          }
+        })
+        .withFailureHandler(err => {
+          hideLoading();
+          alert("❌ 儲存修改成績失敗：" + err.message);
+        })
+        .saveEditedColumnScores({
+          sheetName: targetSheet,
+          colIdx: targetCol,
+          row1: row1Val,
+          examRange: examRangeVal,
+          examDate: examDateVal,
+          updates: updates,
+          createShareLink: createShareLink
+        });
+    }
+
     function isHomeroomSheetNameClient(name) {
       return /導師(成績)?總表/.test(String(name || ""));
     }
@@ -5824,7 +6411,12 @@ let currentAnalyticsData = null;
       const content = document.getElementById('tab-' + tabId);
       if (content) content.classList.add('active');
 
-      if (tabId === 'tutor') {
+      if (tabId === 'edit') {
+        // 切換到修改已存成績：若尚未載入過班級清單，自動觸發載入
+        if (!editSheetsLoaded && typeof google !== 'undefined' && google.script && google.script.run) {
+          loadEditClassData();
+        }
+      } else if (tabId === 'tutor') {
         // 切換到導師班級主控版：若尚未載入過數據，自動觸發載入
         if (!tutorDashboardData) {
           loadTutorDashboardData();
