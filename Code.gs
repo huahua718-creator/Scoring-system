@@ -5944,7 +5944,7 @@ function getExamMergeSourceOptions() {
         const row1 = String(dispHeaders[0][c] || "").trim();
         const row2 = String(dispHeaders[1][c] || "").trim();
         let dateLabel = String(dispHeaders[2][c] || "").trim();
-        const dt = parseDateHelper(rawDates[c]);
+        const dt = parseDateHelper(rawDates[c] || dispHeaders[2][c]);
         if (dt) {
           dateLabel = Utilities.formatDate(dt, "GMT+8", "MM/dd");
         }
@@ -5957,6 +5957,7 @@ function getExamMergeSourceOptions() {
           row1: row1,
           row2: row2,
           date: dateLabel,
+          timestamp: dt ? dt.getTime() : 0,
           isExam: isExamRangeLabel_(row2) || isExamRangeLabel_(row1),
           label: `[${colLetter}欄] ${row1 || "未填"} ｜ ${row2 || "無範圍"}${dateLabel ? " (" + dateLabel + ")" : ""}`
         });

@@ -5101,7 +5101,14 @@
         return;
       }
 
-      const cols = Array.isArray(sheetObj.columns) ? sheetObj.columns : [];
+      const rawCols = Array.isArray(sheetObj.columns) ? sheetObj.columns : [];
+      // 依日期由新到舊排序（同日或無日期者依欄位由右到左，最新的在最上面、最舊的在最底下）
+      const cols = [...rawCols].sort((a, b) => {
+        const ta = Number(a.timestamp) || 0;
+        const tb = Number(b.timestamp) || 0;
+        if (ta > 0 && tb > 0 && ta !== tb) return tb - ta;
+        return (Number(b.colIdx) || 0) - (Number(a.colIdx) || 0);
+      });
       const stuCount = Array.isArray(sheetObj.students) ? sheetObj.students.length : 0;
       if (pillEl) {
         pillEl.innerText = `👨‍🎓 ${stuCount} 位學生 ｜ 📋 ${cols.length} 個成績項目`;
