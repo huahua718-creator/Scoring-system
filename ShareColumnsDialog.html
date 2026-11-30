@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <title>選擇要分享的欄位產生導師連結</title>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #059669;
+      --success-hover: #047857;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px;
+      font-size: 13.5px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--border);
+    }
+    .header h2 {
+      margin: 0;
+      font-size: 17px;
+      color: var(--primary);
+    }
+    .header p {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .form-group { margin-bottom: 10px; }
+    .form-group label {
+      display: block;
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    .form-control {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .toolbar {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .btn-mini {
+      padding: 4px 9px;
+      font-size: 12px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      color: #334155;
+    }
+    .btn-mini:hover { background: #f1f5f9; }
+    .col-list {
+      max-height: 250px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+    }
+    .col-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-bottom: 1px solid #f1f5f9;
+      cursor: pointer;
+    }
+    .col-item:last-child { border-bottom: none; }
+    .col-item:hover { background: #f8fafc; }
+    .col-item input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .col-badge {
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-weight: 800;
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      min-width: 48px;
+      text-align: center;
+    }
+    .col-badge.exam {
+      background: #fff7ed;
+      color: #c2410c;
+    }
+    .col-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .col-title {
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 13px;
+    }
+    .col-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: inherit;
+    }
+    .btn-primary { background: var(--primary); color: #fff; flex: 1; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-success:hover { background: var(--success-hover); }
+    .btn-outline { background: #fff; color: #475569; border: 1px solid #cbd5e1; }
+    .loading-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(255,255,255,0.88);
+      z-index: 999;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .spinner {
+      width: 34px;
+      height: 34px;
+      border: 4px solid #e2e8f0;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <span style="font-size:24px;">☑️</span>
+    <div>
+      <h2>選擇欄位產生導師分享試算表</h2>
+      <p>勾選欲分享給導師檢視的測驗或作業欄位，將建立僅含選定成績的唯讀 Google 試算表連結（不含學生密碼與其他班級）</p>
+    </div>
+  </div>
+
+  <!-- 步驟 1: 選擇欄位 -->
+  <div id="selectSection">
+    <div class="card">
+      <div class="form-group">
+        <label for="sheetSelect">1. 來源班級工作表：</label>
+        <select id="sheetSelect" class="form-control" onchange="onSheetSelectChange()"></select>
+      </div>
+
+      <div class="form-group" style="margin-bottom:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <label style="margin:0;">2. 勾選要分享的成績欄位（已選 <span id="selectedCountBadge" style="color:var(--primary);">0</span> 欄）：</label>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn-mini" onclick="selectAllCols(true)">✅ 全選</button>
+          <button type="button" class="btn-mini" onclick="selectAllCols(false)">⬜ 全取消</button>
+          <button type="button" class="btn-mini" onclick="selectExamColsOnly()">🏷️ 僅選段考欄</button>
+          <input type="text" id="colSearchInput" placeholder="🔎 搜尋科目/範圍..." oninput="renderColumnCheckboxes()" style="flex:1; min-width:120px; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
+        </div>
+        <div id="colListContainer" class="col-list">
+          <div style="padding:20px; text-align:center; color:#64748b;">載入欄位清單中...</div>
+        </div>
+      </div>
+
+      <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:#334155; margin-top:8px; cursor:pointer;">
+        <input type="checkbox" id="chkIncludeAvg" checked style="width:15px; height:15px; accent-color:var(--primary);">
+        <span>於分享試算表右側附帶「選定欄位平均分數」欄</span>
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="form-group" style="margin-bottom:0;">
+        <label for="customTitleInput">3. 分享試算表檔案標題：</label>
+        <input type="text" id="customTitleInput" class="form-control" placeholder="例如：[導師分享] 101理化 - 第一次段考">
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px;">
+      <button type="button" class="btn btn-outline" onclick="google.script.host.close()">取消</button>
+      <button type="button" id="btnCreateShare" class="btn btn-primary" onclick="generateSelectedColumnsShare()">
+        🔗 產生分享試算表連結
+      </button>
+    </div>
+  </div>
+
+  <!-- 步驟 2: 完成連結畫面 -->
+  <div id="resultSection" style="display:none;">
+    <div class="card" style="background:#ecfdf5; border-color:#6ee7b7;">
+      <div style="font-weight:800; font-size:15px; color:#065f46; margin-bottom:6px;">
+        🎉 分享試算表已建立！
+      </div>
+      <div id="resultSummaryHtml" style="font-size:13px; color:#064e3b; line-height:1.6;"></div>
+    </div>
+
+    <div class="card">
+      <label style="display:block; font-weight:700; font-size:13px; margin-bottom:6px;">🔗 可分享給導師的 Google 試算表連結：</label>
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <input type="text" id="shareUrlBox" readonly class="form-control" onclick="this.select()" style="font-size:12.5px;">
+        <button type="button" class="btn btn-primary" style="flex:0 0 auto;" onclick="copyShareUrl()">📋 複製連結</button>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a id="openShareSheetBtn" href="#" target="_blank" class="btn btn-success" style="flex:1;">🚀 開啟分享試算表</a>
+        <button type="button" class="btn btn-outline" style="flex:1;" onclick="copyLineMsg()">💬 複製給導師的 LINE 訊息</button>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px;">
+      <button type="button" class="btn btn-outline" style="flex:1;" onclick="resetToSelectView()">↩️ 返回再選其他欄位</button>
+      <button type="button" class="btn btn-outline" style="flex:1;" onclick="google.script.host.close()">關閉視窗</button>
+    </div>
+  </div>
+
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <div style="font-weight:700; color:#1e293b;">正在建立唯讀分享試算表...</div>
+  </div>
+
+  <script>
+    let allSheetsMeta = [];
+    let selectedColIndices = new Set();
+    let lastResult = null;
+
+    window.onload = function() {
+      google.script.run
+        .withSuccessHandler(ctx => {
+          allSheetsMeta = (ctx && ctx.sheets) ? ctx.sheets : [];
+          const sel = document.getElementById('sheetSelect');
+          if (allSheetsMeta.length === 0) {
+            sel.innerHTML = `<option value="">尚未找到任何成績分頁</option>`;
+            document.getElementById('colListContainer').innerHTML = `<div style="padding:18px; text-align:center; color:#dc2626;">目前無可分享的工作表</div>`;
+            return;
+          }
+          sel.innerHTML = allSheetsMeta.map(s => `<option value="${s.sheetName}">${s.displayName} (${s.columns.length} 欄)</option>`).join("");
+          if (ctx.activeSheetName && allSheetsMeta.some(s => s.sheetName === ctx.activeSheetName)) {
+            sel.value = ctx.activeSheetName;
+          }
+          onSheetSelectChange();
+        })
+        .withFailureHandler(err => {
+          document.getElementById('colListContainer').innerHTML = `<div style="padding:18px; color:#dc2626;">讀取分頁失敗：${err.message}</div>`;
+        })
+        .getShareableColumnsContext();
+    };
+
+    function getCurrentSheetObj() {
+      const sheetName = document.getElementById('sheetSelect').value;
+      return allSheetsMeta.find(s => s.sheetName === sheetName) || null;
+    }
+
+    function onSheetSelectChange() {
+      selectedColIndices.clear();
+      document.getElementById('colSearchInput').value = "";
+      const sh = getCurrentSheetObj();
+      if (sh && sh.columns.length > 0) {
+        // 預設預選最新一欄方便快速分享，教師可自由加減
+        selectedColIndices.add(sh.columns[sh.columns.length - 1].colIdx);
+      }
+      updateDefaultTitle();
+      renderColumnCheckboxes();
+    }
+
+    function updateDefaultTitle() {
+      const sh = getCurrentSheetObj();
+      if (!sh) return;
+      const today = new Date().toISOString().slice(0, 10);
+      document.getElementById('customTitleInput').value = `[導師分享] ${sh.sheetName} (${selectedColIndices.size}項成績_${today})`;
+    }
+
+    function renderColumnCheckboxes() {
+      const container = document.getElementById('colListContainer');
+      const sh = getCurrentSheetObj();
+      const kw = (document.getElementById('colSearchInput').value || "").trim().toLowerCase();
+
+      if (!sh || sh.columns.length === 0) {
+        container.innerHTML = `<div style="padding:20px; text-align:center; color:#64748b;">此工作表尚無成績欄位</div>`;
+        updateSelectedCount();
+        return;
+      }
+
+      const filtered = sh.columns.filter(c => {
+        if (!kw) return true;
+        return (`${c.colLetter} ${c.row1} ${c.row2} ${c.date}`).toLowerCase().includes(kw);
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div style="padding:18px; text-align:center; color:#64748b;">無符合關鍵字「${kw}」的欄位</div>`;
+        updateSelectedCount();
+        return;
+      }
+
+      // 由最新欄位到最舊欄位顯示方便勾選
+      const reversed = [...filtered].reverse();
+      container.innerHTML = reversed.map(c => {
+        const checked = selectedColIndices.has(c.colIdx) ? "checked" : "";
+        return `
+          <label class="col-item">
+            <input type="checkbox" ${checked} onchange="toggleColSelection(${c.colIdx}, this.checked)">
+            <span class="col-badge ${c.isExam ? 'exam' : ''}">${c.colLetter} 欄</span>
+            <div class="col-meta">
+              <div class="col-title">${c.row1 || "未填類別"} ｜ ${c.row2 || "無範圍"}</div>
+              <div class="col-sub">日期：${c.date || "-"} ｜ 實考 ${c.validCount} 人 ｜ 平均：${c.avg !== null ? c.avg : "-"}</div>
+            </div>
+          </label>
+        `;
+      }).join("");
+
+      updateSelectedCount();
+    }
+
+    function toggleColSelection(colIdx, checked) {
+      if (checked) selectedColIndices.add(colIdx);
+      else selectedColIndices.delete(colIdx);
+      updateSelectedCount();
+      updateDefaultTitle();
+    }
+
+    function selectAllCols(select) {
+      const sh = getCurrentSheetObj();
+      if (!sh) return;
+      if (select) sh.columns.forEach(c => selectedColIndices.add(c.colIdx));
+      else selectedColIndices.clear();
+      renderColumnCheckboxes();
+      updateDefaultTitle();
+    }
+
+    function selectExamColsOnly() {
+      const sh = getCurrentSheetObj();
+      if (!sh) return;
+      selectedColIndices.clear();
+      sh.columns.forEach(c => {
+        if (c.isExam) selectedColIndices.add(c.colIdx);
+      });
+      renderColumnCheckboxes();
+      updateDefaultTitle();
+    }
+
+    function updateSelectedCount() {
+      document.getElementById('selectedCountBadge').innerText = selectedColIndices.size;
+    }
+
+    function generateSelectedColumnsShare() {
+      const sh = getCurrentSheetObj();
+      if (!sh) return;
+      if (selectedColIndices.size === 0) {
+        alert("⚠️ 請至少勾選一個要分享的成績欄位！");
+        return;
+      }
+
+      const selectedCols = Array.from(selectedColIndices).sort((a, b) => a - b);
+      document.getElementById('loadingOverlay').style.display = "flex";
+
+      google.script.run
+        .withSuccessHandler(res => {
+          document.getElementById('loadingOverlay').style.display = "none";
+          if (!res || !res.success) {
+            alert("❌ 建立失敗：" + (res && res.message ? res.message : "未知錯誤"));
+            return;
+          }
+          lastResult = res;
+          document.getElementById('selectSection').style.display = "none";
+          document.getElementById('resultSection').style.display = "block";
+          document.getElementById('shareUrlBox').value = res.url || "";
+          document.getElementById('openShareSheetBtn').href = res.url || "#";
+          document.getElementById('resultSummaryHtml').innerHTML = `
+            <div><strong>檔案名稱：</strong>${res.title}</div>
+            <div><strong>分享範圍：</strong>【${res.sheetName}】共選定 <strong>${res.selectedCount}</strong> 欄成績（${res.studentCount} 位學生）</div>
+            <div><strong>權限設定：</strong>${res.permissionNote}</div>
+          `;
+        })
+        .withFailureHandler(err => {
+          document.getElementById('loadingOverlay').style.display = "none";
+          alert("❌ 產生分享連結失敗：" + err.message);
+        })
+        .createShareSpreadsheetFromSelectedColumns({
+          sheetName: sh.sheetName,
+          selectedColIndices: selectedCols,
+          customTitle: document.getElementById('customTitleInput').value.trim(),
+          includeRowAverage: document.getElementById('chkIncludeAvg').checked
+        });
+    }
+
+    function resetToSelectView() {
+      document.getElementById('resultSection').style.display = "none";
+      document.getElementById('selectSection').style.display = "block";
+    }
+
+    function copyText_(txt, msg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => alert(msg)).catch(() => prompt("請手動複製：", txt));
+      } else {
+        prompt("請手動複製：", txt);
+      }
+    }
+
+    function copyShareUrl() {
+      if (lastResult && lastResult.url) {
+        copyText_(lastResult.url, "✅ 已複製分享試算表網址！");
+      }
+    }
+
+    function copyLineMsg() {
+      if (lastResult && lastResult.lineMessage) {
+        copyText_(lastResult.lineMessage, "✅ 已複製給導師的 LINE 通知訊息！");
+      }
+    }
+  </script>
+</body>
+</html>

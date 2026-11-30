@@ -622,10 +622,10 @@ function onOpen() {
     .addItem("➕ 手動新增專任班級分頁", "createNewSubjectClassSheet")
     .addToUi();
 
-  // 4. 獨立同步試算表選單 (科任與導師跨檔同步與分享)
-  ui.createMenu("🔄 同步試算表")
-    .addItem("📤 跨檔同步當前科任分頁至導師試算表 (專屬分頁自動建立/更新)", "syncSubjectSheetToHomeroomSpreadsheetUI")
-    .addItem("📥 匯入當前科任成績至導師總表 (同試算表內)", "importSubjectSheetToTutorSheetUI")
+  // 4. 獨立分享試算表選單 (產生總成績或選擇特定欄位分享給導師)
+  ui.createMenu("🔗 分享試算表給導師")
+    .addItem("📊 產生目前試算表總成績分享連結", "shareActiveSheetSummarySpreadsheetUI")
+    .addItem("☑️ 選擇要分享的欄位產生連結...", "showShareSelectedColumnsDialog")
     .addSeparator()
     .addItem("🛠️ 檢查/設定 [System_Settings] 導師試算表 ID 對照清單", "initSystemSettingsSheet")
     .addToUi();
@@ -3074,320 +3074,6 @@ function addNewSubjectColumnToTutorSheet(subject, examRange, examDate, scoreMap,
 }
 
 /**
- * 導師端/本檔匯入：自動讀取當前科任分頁中所有符合考試類別（包含「考」關鍵字）的測驗成績，
- * 依前三字比對「導師成績總表」A1 班級，並在新欄填上後兩字科目。
- * 複製前先確認導師總表是否有完全相同的資料 (同科目、同範圍、同時間)，避免重複寫入！
- */
-function importSubjectSheetToTutorSheetUI() {
-  const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const activeSheet = ss.getActiveSheet();
-  const sheetName = activeSheet.getName().trim();
-
-  // 1. 防呆：禁止在系統或管理分頁上執行
-  const reservedSheets = ["導師成績總表", "導師班成績統計表", "System_Settings", "科任跨班分析總表", "系統操作說明與格式範本"];
-  if (reservedSheets.includes(sheetName) || isHomeroomSheetName(sheetName) || sheetName.endsWith("_總成績報表")) {
-    ui.alert("⚠️ 請先切換至科任成績分頁（例如：國二愛理化、101理化），再執行匯入！");
-    return;
-  }
-
-  // 2. 依照規範解析分頁名稱：前三字為班級，後兩字為科目
-  let parsedClass = "";
-  let parsedSubject = "";
-  if (sheetName.length >= 5) {
-    parsedClass = sheetName.substring(0, 3);
-    parsedSubject = sheetName.slice(-2);
-  } else if (sheetName.length >= 3) {
-    parsedClass = sheetName.substring(0, 3);
-    parsedSubject = sheetName.substring(3) || "科目";
-  } else {
-    parsedClass = sheetName;
-    parsedSubject = "科目";
-  }
-
-  // 3. 取得「導師成績總表」(相容班級+導師成績總表) 並比對 A1 的班級
-  const tutorSheet = findMatchingHomeroomSheet(ss, parsedClass);
-  if (!tutorSheet) {
-    ui.alert("⚠️ 找不到「導師成績總表」分頁！");
-    return;
-  }
-  const tutorA1 = String(tutorSheet.getRange("A1").getValue() || "").trim();
-
-  // 比對班級名稱 (剔除「班」字比較)
-  const cleanParsedClass = parsedClass.replace(/班/g, "").trim();
-  const cleanTutorA1 = tutorA1.replace(/班/g, "").trim();
-
-  if (cleanParsedClass && cleanTutorA1 && cleanParsedClass !== cleanTutorA1) {
-    ui.alert(
-      "⚠️ 班級不符合",
-      `當前科任分頁解析之班級為【${parsedClass}】，但「導師成績總表」A1 班級為【${tutorA1}】！\n無法跨班匯入，請切換至該班專屬科任分頁後再試。`,
-      ui.ButtonSet.OK
-    );
-    return;
-  }
-
-  // 4. 檢查科任分頁欄位結構 (A欄座號, B欄姓名, C欄起為測驗成績)
-  const lastCol = activeSheet.getLastColumn();
-  const lastRow = activeSheet.getLastRow();
-  if (lastCol < 3 || lastRow < 4) {
-    ui.alert("⚠️ 成績資料不足", `分頁【${sheetName}】尚未填入任何測驗成績（測驗欄位應從 C 欄第 1 列起）！`, ui.ButtonSet.OK);
-    return;
-  }
-
-  // 5. 讀取導師總表現有已存在的測驗清單 (用於比對同科目、同範圍、同時間)
-  const tutorLastCol = tutorSheet.getLastColumn();
-  const existingExams = [];
-  if (tutorLastCol >= 4) {
-    const existingSubjects = tutorSheet.getRange(1, 4, 1, tutorLastCol - 3).getDisplayValues()[0];
-    const existingRanges = tutorSheet.getRange(2, 4, 1, tutorLastCol - 3).getDisplayValues()[0];
-    const existingDates = tutorSheet.getRange(3, 4, 1, tutorLastCol - 3).getValues()[0];
-
-    for (let i = 0; i < existingSubjects.length; i++) {
-      const s = String(existingSubjects[i] || "").trim();
-      const r = String(existingRanges[i] || "").trim();
-      let d = existingDates[i];
-      let dStr = "";
-      if (d instanceof Date) {
-        dStr = Utilities.formatDate(d, "GMT+8", "yyyy-MM-dd");
-      } else if (d) {
-        dStr = String(d).trim();
-      }
-      if (s) {
-        existingExams.push({
-          col: 4 + i,
-          subject: s,
-          range: r,
-          date: dStr
-        });
-      }
-    }
-  }
-
-  // 6. 讀取科任分頁第 1~3 列 (類別、範圍、日期) 與學生座號資料
-  const totalTestCols = lastCol - 2; // 從 Col 3 (C欄) 開始
-  const categories = activeSheet.getRange(1, 3, 1, totalTestCols).getDisplayValues()[0];
-  const ranges = activeSheet.getRange(2, 3, 1, totalTestCols).getDisplayValues()[0];
-  const dates = activeSheet.getRange(3, 3, 1, totalTestCols).getValues()[0];
-
-  const studentRows = lastRow - 3;
-  const seatData = activeSheet.getRange(4, 1, studentRows, 1).getValues();
-  const allScores = activeSheet.getRange(4, 3, studentRows, totalTestCols).getValues();
-
-  // 7. 遍歷科任分頁所有測驗欄位
-  const importedList = [];
-  const skippedList = [];
-  const nonExamList = [];
-
-  ss.toast(`正在比對並匯入【${sheetName}】成績...`, "⏳ 處理中", -1);
-
-  for (let c = 0; c < totalTestCols; c++) {
-    const catVal = String(categories[c] || "").trim();
-    const rangeVal = String(ranges[c] || "").trim();
-    const dateVal = dates[c];
-
-    // 格式化日期為 yyyy-MM-dd
-    let testDateStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
-    if (dateVal instanceof Date) {
-      testDateStr = Utilities.formatDate(dateVal, "GMT+8", "yyyy-MM-dd");
-    } else if (dateVal) {
-      testDateStr = String(dateVal).trim();
-    }
-
-    // 判斷考試類別：關鍵字「考」（涵蓋考試、小考、段考、平時考、隨堂考、期中考、模擬考等，相容包含「測驗」）
-    const isExam = catVal.includes("考") || catVal.includes("測驗");
-    if (!isExam) {
-      nonExamList.push(`${catVal || "未命名"} (非考試類別)`);
-      continue;
-    }
-
-    // 新欄設定：科目填上後兩字科目、範圍填上科任範圍 (若為空則以考試類別替補)
-    const finalSubject = parsedSubject;
-    const finalRange = rangeVal || catVal || "平時測驗";
-
-    // 比對導師總表是否有完全相同的資料 (同科目、同範圍、同時間)
-    const isDuplicate = existingExams.some(item => {
-      const matchSubject = (item.subject === finalSubject);
-      const matchDate = (item.date === testDateStr);
-      const matchRange = (item.range === finalRange || 
-                          (item.range && finalRange && (item.range.includes(finalRange) || finalRange.includes(item.range))));
-      return matchSubject && matchDate && matchRange;
-    });
-
-    if (isDuplicate) {
-      skippedList.push(`${finalSubject} | ${finalRange} (${testDateStr})`);
-      continue;
-    }
-
-    // 準備學生座號對應成績
-    const scoreMap = {};
-    for (let r = 0; r < studentRows; r++) {
-      const seatKey = String(seatData[r][0]).trim();
-      const scoreVal = allScores[r][c];
-      if (seatKey !== "") {
-        scoreMap[seatKey] = scoreVal;
-      }
-    }
-
-    // 寫入導師總表新欄
-    try {
-      const res = addNewSubjectColumnToTutorSheet(finalSubject, finalRange, testDateStr, scoreMap, tutorSheet);
-      // 成功寫入後，將該筆資料加入已存在清單，避免同次匯入後續重複欄位
-      existingExams.push({
-        col: res.addedColumn,
-        subject: finalSubject,
-        range: finalRange,
-        date: testDateStr
-      });
-      importedList.push(`第 ${res.addedColumn} 欄：${finalSubject} | ${finalRange} (${testDateStr})`);
-    } catch (err) {
-      Logger.log(`匯入第 ${c + 3} 欄失敗: ${err.message}`);
-    }
-  }
-
-  // 8. 顯示執行結果通知
-  let resultMsg = "";
-  if (importedList.length > 0) {
-    resultMsg += `🎉 成功新增匯入 ${importedList.length} 欄測驗至「導師成績總表」：\n` + importedList.slice(0, 8).join("\n") + (importedList.length > 8 ? `\n...等共 ${importedList.length} 欄` : "") + "\n\n";
-  }
-  if (skippedList.length > 0) {
-    resultMsg += `ℹ️ 略過已存在相同資料 ${skippedList.length} 欄 (同科目、同範圍、同時間)：\n` + skippedList.slice(0, 5).join("\n") + (skippedList.length > 5 ? `\n...等共 ${skippedList.length} 欄` : "") + "\n\n";
-  }
-  if (importedList.length === 0 && skippedList.length > 0) {
-    resultMsg = `ℹ️ 導師總表中已存在所有相同的測驗資料（共 ${skippedList.length} 欄，同科目、同範圍、同時間），無須重複新增！\n\n已略過：\n` + skippedList.join("\n");
-  } else if (importedList.length === 0 && skippedList.length === 0) {
-    resultMsg = `⚠️ 分頁【${sheetName}】中未找到包含「考」關鍵字的測驗欄位！`;
-  }
-
-  ss.toast("匯入作業完成！", "✅ 完成", 3);
-  ui.alert("📥 匯入結果報告", resultMsg, ui.ButtonSet.OK);
-}
-
-/**
- * 專任/科任端：將當前科任班級分頁（例如：國二愛理化）跨檔案完整同步到該班導師的試算表
- * 若導師試算表中已有該專屬分頁，則進行高保真資料更新；若無該分頁，則自動新增該分頁！
- */
-function syncSubjectSheetToHomeroomSpreadsheetUI() {
-  const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const activeSheet = ss.getActiveSheet();
-  const sheetName = activeSheet.getName().trim();
-
-  // 1. 防呆檢查：禁止在系統/總表分頁上執行
-  const reservedSheets = ["導師成績總表", "導師班成績統計表", "System_Settings", "科任跨班分析總表", "系統操作說明與格式範本"];
-  if (reservedSheets.includes(sheetName) || sheetName.endsWith("_總成績報表")) {
-    ui.alert("⚠️ 請先切換至欲同步的科任班級分頁（例如：國二愛理化、101理化），再執行同步！");
-    return;
-  }
-
-  // 2. 解析班級名稱 (精確比對 System_Settings 的 Class_Code 或分頁前綴)
-  const settingsSheet = ss.getSheetByName("System_Settings");
-  if (!settingsSheet) {
-    ui.alert("❌ 找不到 [System_Settings] 基礎設定分頁！請先建立並填寫導師試算表對照表。");
-    return;
-  }
-
-  let matchedClassCode = "";
-  let hrConfig = null;
-
-  // 讀取 System_Settings 中所有的班級代碼對照
-  const lastRow = settingsSheet.getLastRow();
-  if (lastRow >= 2) {
-    const data = settingsSheet.getRange("D1:H" + lastRow).getValues();
-    const headers = data[0].map(h => String(h).trim());
-    const idxClass = headers.indexOf("Class_Code");
-    const idxSSID = headers.indexOf("Homeroom_SS_ID");
-
-    if (idxClass !== -1 && idxSSID !== -1) {
-      for (let r = 1; r < data.length; r++) {
-        const cCode = String(data[r][idxClass]).trim();
-        const ssId = String(data[r][idxSSID]).trim();
-        if (cCode && (sheetName.startsWith(cCode) || sheetName.includes(cCode))) {
-          matchedClassCode = cCode;
-          hrConfig = {
-            classCode: cCode,
-            homeroomSSID: ssId
-          };
-          break;
-        }
-      }
-    }
-  }
-
-  // 若對照表未精確匹配，嘗試用正規表示法提取 (例如 "國二愛理化" -> "國二愛", "101理化" -> "101")
-  if (!hrConfig) {
-    const fallbackMatch = sheetName.match(/^(國[一二三][^\s\d]{1,2}|高[一二三][^\s\d]{1,2}|\d{3})/);
-    if (fallbackMatch) {
-      matchedClassCode = fallbackMatch[1];
-      try {
-        hrConfig = getHomeroomConfig(matchedClassCode);
-      } catch (e) {}
-    }
-  }
-
-  if (!hrConfig || !hrConfig.homeroomSSID) {
-    ui.alert(
-      "⚠️ 找不到導師試算表設定",
-      `分頁【${sheetName}】識別出班級為【${matchedClassCode || "未知"}】，但在 [System_Settings] 的對照表 (D~H 欄) 中尚未填入此班級的 Homeroom_SS_ID！\n\n請先至 [System_Settings] 填入該班導師的試算表 ID。`,
-      ui.ButtonSet.OK
-    );
-    return;
-  }
-
-  // 3. 開啟遠端導師試算表
-  let tutorSS;
-  try {
-    tutorSS = SpreadsheetApp.openById(hrConfig.homeroomSSID);
-  } catch (err) {
-    ui.alert(
-      "❌ 開啟導師試算表失敗 (權限或 ID 錯誤)",
-      `無法開啟試算表 (ID: ${hrConfig.homeroomSSID})：\n${err.message}\n\n💡 提示：請確認該班導師已將試算表「共用」給您，且權限設為「編輯者」！`,
-      ui.ButtonSet.OK
-    );
-    return;
-  }
-
-  // 4. 再次確認同步提示
-  const confirmMsg = `即將把當前分頁【${sheetName}】完整同步至：\n` +
-                     `🏫 目標導師試算表：${tutorSS.getName()}\n` +
-                     `📄 目標分頁名稱：【${sheetName}】\n\n` +
-                     `※ 若導師端已有該分頁，將進行完整更新；若無，將自動新增該分頁。\n確定要執行同步嗎？`;
-  const confirmResp = ui.alert("🔄 跨檔同步確認", confirmMsg, ui.ButtonSet.YES_NO);
-  if (confirmResp !== ui.Button.YES) return;
-
-  ss.toast(`正在將【${sheetName}】跨檔同步至導師試算表...`, "⏳ 同步處理中", -1);
-
-  try {
-    // 5. 執行高保真分頁同步
-    // 使用 copyTo 確保儲存格格式、字體顏色、欄寬、合併儲存格與歷次測驗欄位 100% 完整複製
-    const copiedSheet = activeSheet.copyTo(tutorSS);
-    const existingTargetSheet = tutorSS.getSheetByName(sheetName);
-
-    if (existingTargetSheet) {
-      // 導師端已有該分頁：記錄原本的位置 index，刪除舊分頁，將新分頁改名並移至原位置
-      const origIndex = existingTargetSheet.getIndex();
-      tutorSS.deleteSheet(existingTargetSheet);
-      copiedSheet.setName(sheetName);
-      tutorSS.setActiveSheet(copiedSheet);
-      tutorSS.moveActiveSheet(origIndex);
-    } else {
-      // 導師端尚無該分頁：直接改為標準名稱
-      copiedSheet.setName(sheetName);
-    }
-
-    ui.alert(
-      "✅ 跨檔同步成功！",
-      `已成功將【${sheetName}】分頁完整同步至：\n` +
-      `📁 導師試算表：${tutorSS.getName()}\n` +
-      `📑 分頁名稱：【${sheetName}】\n\n` +
-      `導師端現在可直接查閱完整的學生名冊與歷次測驗成績！`,
-      ui.ButtonSet.OK
-    );
-  } catch (syncErr) {
-    ui.alert("❌ 同步過程發生錯誤", syncErr.message, ui.ButtonSet.OK);
-  }
-}
-
-/**
  * 一鍵建立或初始化 [System_Settings] 基礎設定分頁
  */
 function initSystemSettingsSheet() {
@@ -5536,12 +5222,34 @@ function createShareableScoreSpreadsheet_(activeSS, shareSpec) {
       .setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
   }
 
-  sh.setFrozenRows(5);
-  sh.autoResizeColumns(1, colCount);
-  sh.setColumnWidth(2, 110);
+  const finalMeta = finalizeShareSpreadsheetFile_(activeSS, shareSS, fileTitle, colCount);
+
+  return {
+    url: finalMeta.url,
+    fileId: finalMeta.fileId,
+    title: finalMeta.title,
+    className: className,
+    subject: subject || evalType,
+    evalType: evalType,
+    examRange: examRange,
+    examDate: examDate,
+    permissionNote: finalMeta.permissionNote,
+    hasSplitDetails: hasSplitDetails,
+    stats: stats
+  };
+}
+
+/**
+ * 共用收尾函式：調整寬度、刷新並將新建的分享試算表移至「導師分享成績單」子資料夾與設定唯讀分享權限
+ */
+function finalizeShareSpreadsheetFile_(activeSS, shareSS, fileTitle, colCount) {
+  const sh = shareSS.getSheets()[0];
+  if (sh && colCount > 0) {
+    sh.autoResizeColumns(1, colCount);
+    if (colCount >= 2) sh.setColumnWidth(2, 110);
+  }
   SpreadsheetApp.flush();
 
-  // 4. 移至整理子資料夾並設定「知道連結者可檢視」分享權限
   let permissionNote = "";
   try {
     const shareFile = DriveApp.getFileById(shareSS.getId());
@@ -5569,15 +5277,487 @@ function createShareableScoreSpreadsheet_(activeSS, shareSpec) {
     url: shareSS.getUrl(),
     fileId: shareSS.getId(),
     title: fileTitle,
-    className: className,
-    subject: subject || evalType,
-    evalType: evalType,
-    examRange: examRange,
-    examDate: examDate,
-    permissionNote: permissionNote,
-    hasSplitDetails: hasSplitDetails,
-    stats: stats
+    permissionNote: permissionNote
   };
+}
+
+/**
+ * 顯示可點擊／複製之分享試算表結果彈窗
+ */
+function showShareLinkPopupDialog_(dialogTitle, shareInfo, summaryHtml, lineMessage) {
+  const escapedUrl = String(shareInfo.url || "").replace(/"/g, "&quot;");
+  const safeMsgJson = JSON.stringify(String(lineMessage || shareInfo.url || ""));
+  const safeUrlJson = JSON.stringify(String(shareInfo.url || ""));
+
+  const htmlContent = `<!DOCTYPE html>
+  <html>
+  <head><base target="_top"><meta charset="utf-8"><style>
+    body { font-family: "Microsoft JhengHei", Arial, sans-serif; padding: 16px; margin: 0; background: #f8fafc; color: #1e293b; font-size: 13.5px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .ok-card { background: #ecfdf5; border-color: #6ee7b7; color: #064e3b; }
+    .url-row { display: flex; gap: 8px; margin-top: 8px; }
+    input { flex: 1; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12.5px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border-radius: 8px; border: none; font-weight: 700; font-size: 13px; cursor: pointer; text-decoration: none; font-family: inherit; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-success { background: #059669; color: #fff; flex: 1; }
+    .btn-outline { background: #fff; color: #334155; border: 1px solid #cbd5e1; flex: 1; }
+  </style></head>
+  <body>
+    <div class="card ok-card">
+      <div style="font-weight:800; font-size:15px; margin-bottom:6px;">🎉 分享試算表建立完成！</div>
+      <div>${summaryHtml}</div>
+      <div style="margin-top:6px; font-size:12px;">🔒 ${shareInfo.permissionNote || ""}</div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700; margin-bottom:4px;">🔗 導師分享試算表連結：</div>
+      <div class="url-row">
+        <input type="text" readonly value="${escapedUrl}" onclick="this.select()">
+        <button class="btn btn-primary" onclick="copyText(${safeUrlJson}, '✅ 已複製分享試算表連結！')">📋 複製連結</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <a href="${escapedUrl}" target="_blank" class="btn btn-success">🚀 開啟分享試算表</a>
+        <button class="btn btn-outline" onclick="copyText(${safeMsgJson}, '✅ 已複製 LINE 給導師通知訊息！')">💬 複製 LINE 訊息</button>
+      </div>
+    </div>
+    <button class="btn btn-outline" style="width:100%;" onclick="google.script.host.close()">關閉</button>
+    <script>
+      function copyText(txt, msg) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function(){ alert(msg); }).catch(function(){ prompt('請手動複製：', txt); });
+        } else {
+          prompt('請手動複製：', txt);
+        }
+      }
+    </script>
+  </body></html>`;
+
+  SpreadsheetApp.getUi().showModalDialog(
+    HtmlService.createHtmlOutput(htmlContent).setWidth(500).setHeight(390),
+    dialogTitle || "🔗 導師分享試算表連結"
+  );
+}
+
+/**
+ * 選單功能 1：產生目前工作表的「總成績」分享試算表連結
+ * 支援報表分頁（_總成績報表 / _區間成績單 / 統計表）、科任分頁（自動依類別加權算總成績）與導師總表（各科加權算總成績）
+ */
+function shareActiveSheetSummarySpreadsheetUI() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const activeSheet = ss.getActiveSheet();
+  const sheetName = activeSheet.getName().trim();
+
+  const blockedNames = new Set(["System_Settings", "Teacher_List", "教師名冊", "教師名單", "系統操作說明與範本", "系統操作說明與格式範本"]);
+  if (blockedNames.has(sheetName)) {
+    ui.alert("⚠️ 請先切換至成績工作表或總成績報表分頁，再產生分享連結！");
+    return;
+  }
+
+  const todayStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
+  const isSummaryReport =
+    sheetName.endsWith("_總成績") ||
+    sheetName.endsWith("_總成績報表") ||
+    sheetName.endsWith("_區間成績單") ||
+    sheetName === "科任跨班分析總表" ||
+    sheetName === "導師班成績統計表";
+
+  ss.toast(`正在為【${sheetName}】產生純數值總成績分享試算表...`, "⏳ 處理中", -1);
+
+  try {
+    let title = `[導師分享] ${sheetName}_總成績 (${todayStr})`;
+    let shareSS = null;
+    let totalCols = 0;
+    let studentCountMsg = "";
+
+    if (isSummaryReport) {
+      // 1. 若當前已經是總成績報表／統計表分頁：複製純數值內容（自動剔除密碼欄）
+      const lastRow = activeSheet.getLastRow();
+      const lastCol = activeSheet.getLastColumn();
+      if (lastRow < 2 || lastCol < 2) {
+        ui.alert("⚠️ 目前總成績報表分頁無有效資料！");
+        return;
+      }
+
+      const vals = activeSheet.getRange(1, 1, lastRow, lastCol).getValues();
+      const disp = activeSheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+      // 檢查是否有密碼欄，若有則移除避免洩漏學生查詢密碼
+      const keepColIndices = [];
+      for (let c = 0; c < lastCol; c++) {
+        const hdr = `${disp[0][c]} ${disp[1] ? disp[1][c] : ""} ${disp[2] ? disp[2][c] : ""}`;
+        if (!/密碼/.test(hdr)) keepColIndices.push(c);
+      }
+
+      const filteredVals = vals.map(r => keepColIndices.map(c => {
+        const v = r[c];
+        return (v instanceof Date) ? Utilities.formatDate(v, "GMT+8", "yyyy-MM-dd") : v;
+      }));
+
+      shareSS = SpreadsheetApp.create(title);
+      const outSh = shareSS.getSheets()[0];
+      outSh.setName("總成績報表");
+      totalCols = keepColIndices.length;
+
+      outSh.getRange(1, 1, Math.min(3, filteredVals.length), totalCols).setNumberFormat("@");
+      outSh.getRange(1, 1, filteredVals.length, totalCols).setValues(filteredVals).setHorizontalAlignment("center");
+      outSh.getRange(1, 1, Math.min(3, filteredVals.length), totalCols).setFontWeight("bold");
+      outSh.getRange(1, 1, 1, totalCols).setBackground("#1e293b").setFontColor("#ffffff");
+      outSh.getRange(1, 1, filteredVals.length, totalCols).setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+      outSh.setFrozenRows(Math.min(3, filteredVals.length));
+      studentCountMsg = `完整保留報表（共 ${filteredVals.length} 列 × ${totalCols} 欄）`;
+    } else {
+      // 2. 科任分頁或導師成績總表：依系統加權規則即時計算各類別／各科平均、加權總成績與排名（純數值輸出）
+      const isMainSheet = isHomeroomSheetName(sheetName);
+      const seatColIdx = isMainSheet ? 2 : 1;
+      const nameColIdx = isMainSheet ? 3 : 2;
+      const firstScoreCol = isMainSheet ? 4 : 3;
+
+      const studentEndRow = getStudentEndRow(activeSheet, seatColIdx, nameColIdx);
+      const studentCount = studentEndRow - 3;
+      const lastCol = activeSheet.getLastColumn();
+      if (studentCount <= 0 || lastCol < firstScoreCol) {
+        ui.alert("⚠️ 目前分頁尚無學生名單或有效成績欄位，無法計算總成績！");
+        return;
+      }
+
+      const scoreColCount = lastCol - firstScoreCol + 1;
+      const catRow = activeSheet.getRange(1, firstScoreCol, 1, scoreColCount).getDisplayValues()[0];
+      const studentSeatsNames = activeSheet.getRange(4, seatColIdx, studentCount, 2).getDisplayValues();
+      const scoreMatrix = activeSheet.getRange(4, firstScoreCol, studentCount, scoreColCount).getValues();
+
+      const groups = {};
+      for (let c = 0; c < scoreColCount; c++) {
+        const gName = String(catRow[c] || "").trim() || (isMainSheet ? "未分類科目" : "平時測驗");
+        if (!groups[gName]) groups[gName] = [];
+        groups[gName].push(c);
+      }
+
+      const groupNamesRaw = Object.keys(groups).filter(g => !/排名|名次|平均/.test(g));
+      const groupNames = isMainSheet
+        ? sortSubjectsByCustomOrder(groupNamesRaw, getTutorSubjectOrder())
+        : groupNamesRaw;
+      const weights = isMainSheet ? getTutorWeights() : getSubjectTeacherWeights();
+
+      title = `[導師分享] ${sheetName}_總成績摘要 (${todayStr})`;
+      shareSS = SpreadsheetApp.create(title);
+      const outSh = shareSS.getSheets()[0];
+      outSh.setName("總成績摘要");
+
+      const groupHeaders = groupNames.map(g => `${g}${isMainSheet ? "平均" : "平均"}(權重${Number(weights[g]) || 1})`);
+      const headers = ["座號", "姓名", ...groupHeaders, "加權總成績", "班排名"];
+      totalCols = headers.length;
+
+      // 計算各生分項平均與加權總平均
+      const computedRows = [];
+      const weightedAvgs = [];
+      for (let s = 0; s < studentCount; s++) {
+        const seat = parseInt(studentSeatsNames[s][0], 10);
+        const name = String(studentSeatsNames[s][1] || "").trim() || `座號${seat}`;
+        const rowAvgs = [];
+        let wSum = 0;
+        let wTotal = 0;
+
+        groupNames.forEach(g => {
+          const vals = [];
+          groups[g].forEach(cIdx => {
+            const raw = scoreMatrix[s][cIdx];
+            const num = Number(raw);
+            if (raw !== "" && raw !== null && !isNaN(num)) vals.push(num);
+          });
+          if (vals.length > 0) {
+            const gAvg = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
+            rowAvgs.push(gAvg);
+            const w = Number(weights[g]) || 1;
+            wSum += gAvg * w;
+            wTotal += w;
+          } else {
+            rowAvgs.push("");
+          }
+        });
+
+        const totalAvg = wTotal > 0 ? Math.round((wSum / wTotal) * 10) / 10 : "";
+        weightedAvgs.push(totalAvg !== "" ? totalAvg : -1);
+        computedRows.push({ seat: isNaN(seat) ? studentSeatsNames[s][0] : seat, name: name, rowAvgs: rowAvgs, totalAvg: totalAvg });
+      }
+
+      // 計算排名（支援同分同名次）
+      const validTotals = weightedAvgs.filter(v => v >= 0);
+      const ranks = computedRows.map((_, idx) => {
+        const sc = weightedAvgs[idx];
+        if (sc < 0) return "";
+        return 1 + validTotals.filter(v => v > sc).length;
+      });
+
+      const classStats = computeBriefScoreStats(validTotals);
+      outSh.getRange(1, 1, 1, 4).setValues([["來源分頁", sheetName, "產生日期", todayStr]]);
+      outSh.getRange(2, 1, 1, 2).setValues([[
+        "班級總成績統計",
+        `實考 ${classStats.count} 人｜加權班平均 ${classStats.avg}｜最高 ${classStats.max}｜最低 ${classStats.min}｜及格率 ${classStats.passRate}%`
+      ]]);
+      outSh.getRange(1, 1, 2, 1).setBackground("#eff6ff").setFontWeight("bold").setFontColor("#1e3a8a");
+      if (totalCols > 2) outSh.getRange(2, 2, 1, totalCols - 1).merge().setBackground("#f8fafc").setFontWeight("bold");
+
+      outSh.getRange(4, 1, 1, totalCols).setValues([headers])
+        .setBackground("#1e293b").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+
+      const dataValues = computedRows.map((row, idx) => [row.seat, row.name, ...row.rowAvgs, row.totalAvg, ranks[idx]]);
+      outSh.getRange(5, 1, dataValues.length, totalCols).setValues(dataValues).setHorizontalAlignment("center");
+      outSh.getRange(5, totalCols - 1, dataValues.length, 2).setBackground("#eff6ff").setFontWeight("bold");
+      outSh.getRange(4, 1, dataValues.length + 1, totalCols).setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+      outSh.setFrozenRows(4);
+      studentCountMsg = `共 ${computedRows.length} 位學生、${groupNames.length} 個項目平均與加權排名`;
+    }
+
+    const finalMeta = finalizeShareSpreadsheetFile_(ss, shareSS, title, totalCols);
+    const lineMessage =
+      `【總成績分享通知】\n` +
+      `📌 工作表：【${sheetName}】\n` +
+      `📊 內容摘要：${studentCountMsg}\n` +
+      `🔗 唯讀試算表連結：\n${finalMeta.url}`;
+
+    ss.toast("分享試算表建立完成！", "✅ 完成", 3);
+    showShareLinkPopupDialog_("📊 總成績分享連結已產生", finalMeta, `<div><strong>檔案名稱：</strong>${finalMeta.title}</div><div><strong>內容摘要：</strong>${studentCountMsg}</div>`, lineMessage);
+  } catch (err) {
+    ui.alert("❌ 產生總成績分享連結失敗", err.message, ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * 選單功能 2：開啟「選擇要分享的欄位」對話框
+ */
+function showShareSelectedColumnsDialog() {
+  const html = HtmlService.createHtmlOutputFromFile("ShareColumnsDialog")
+    .setWidth(620)
+    .setHeight(660);
+  SpreadsheetApp.getUi().showModalDialog(html, "☑️ 選擇要分享給導師的成績欄位");
+}
+
+/**
+ * 前端 API：提供各成績分頁與可分享欄位清單（預設定位至目前作用中工作表）
+ */
+function getShareableColumnsContext() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const activeSheetName = ss.getActiveSheet().getName().trim();
+  const rawSheets = getExamMergeSourceOptions();
+
+  const sheets = rawSheets.map(sh => {
+    const ssObj = ss.getSheetByName(sh.sheetName);
+    const firstScoreCol = sh.isMainSheet ? 4 : 3;
+    const studentCount = Array.isArray(sh.students) ? sh.students.length : 0;
+
+    // 計算每個欄位的實填人數與平均分供勾選參考
+    const colsWithStats = (sh.columns || []).map(c => {
+      let validCount = 0;
+      let avg = null;
+      if (ssObj && studentCount > 0 && c.colIdx >= firstScoreCol) {
+        const vals = ssObj.getRange(4, c.colIdx, studentCount, 1).getValues()
+          .map(r => r[0])
+          .filter(v => v !== "" && v !== null && !isNaN(Number(v)))
+          .map(Number);
+        validCount = vals.length;
+        if (validCount > 0) {
+          avg = Math.round((vals.reduce((a, b) => a + b, 0) / validCount) * 10) / 10;
+        }
+      }
+      return Object.assign({}, c, { validCount: validCount, avg: avg });
+    });
+
+    return {
+      sheetName: sh.sheetName,
+      displayName: sh.displayName,
+      isMainSheet: sh.isMainSheet,
+      className: sh.className,
+      subject: sh.subject,
+      studentCount: studentCount,
+      columns: colsWithStats
+    };
+  });
+
+  return {
+    activeSheetName: activeSheetName,
+    sheets: sheets
+  };
+}
+
+/**
+ * 前端 API：依據教師勾選的特定欄位產生唯讀分享試算表給導師（絕不包含查詢密碼與未選取欄位）
+ * @param {Object} params { sheetName, selectedColIndices: number[], customTitle, includeRowAverage }
+ */
+function createShareSpreadsheetFromSelectedColumns(params) {
+  try {
+    if (!params || !params.sheetName) {
+      return { success: false, message: "未指定來源工作表！" };
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sourceSheet = ss.getSheetByName(String(params.sheetName).trim());
+    if (!sourceSheet) {
+      return { success: false, message: `找不到工作表 [${params.sheetName}]！` };
+    }
+
+    const sheetName = sourceSheet.getName();
+    const isMainSheet = isHomeroomSheetName(sheetName);
+    const seatColIdx = isMainSheet ? 2 : 1;
+    const nameColIdx = isMainSheet ? 3 : 2;
+    const minScoreCol = isMainSheet ? 4 : 3;
+    const lastCol = sourceSheet.getLastColumn();
+
+    const selectedCols = Array.from(new Set(
+      (params.selectedColIndices || []).map(n => parseInt(n, 10)).filter(n => !isNaN(n) && n >= minScoreCol && n <= lastCol)
+    )).sort((a, b) => a - b);
+
+    if (selectedCols.length === 0) {
+      return { success: false, message: "請至少勾選一個有效的成績欄位！" };
+    }
+
+    const studentEndRow = getStudentEndRow(sourceSheet, seatColIdx, nameColIdx);
+    const studentCount = Math.max(0, studentEndRow - 3);
+    if (studentCount <= 0) {
+      return { success: false, message: "此工作表目前沒有有效的學生名冊資料！" };
+    }
+
+    const seatNameDisp = sourceSheet.getRange(4, seatColIdx, studentCount, 2).getDisplayValues();
+    const colHeaders1 = ["班級/類別", ""];
+    const colHeaders2 = ["範圍", ""];
+    const colHeaders3 = ["座號", "姓名"];
+
+    const colValueArrays = [];
+    const colSummaries = [];
+
+    selectedCols.forEach(colIdx => {
+      const dispH = sourceSheet.getRange(1, colIdx, 3, 1).getDisplayValues();
+      const rawDate = sourceSheet.getRange(3, colIdx).getValue();
+      const r1 = String(dispH[0][0] || "").trim();
+      const r2 = String(dispH[1][0] || "").trim() || "無範圍";
+      const r3 = formatMigratedHeaderDate_(rawDate, dispH[2][0]);
+
+      colHeaders1.push(r1);
+      colHeaders2.push(r2);
+      colHeaders3.push(r3);
+
+      const vals = sourceSheet.getRange(4, colIdx, studentCount, 1).getValues().map(r => r[0]);
+      colValueArrays.push(vals);
+
+      const nums = vals.filter(v => v !== "" && v !== null && !isNaN(Number(v))).map(Number);
+      colSummaries.push({
+        label: `${r1}｜${r2}`,
+        stats: computeBriefScoreStats(nums)
+      });
+    });
+
+    const includeAvg = Boolean(params.includeRowAverage);
+    if (includeAvg) {
+      colHeaders1.push("彙整");
+      colHeaders2.push("選定欄位平均");
+      colHeaders3.push("");
+    }
+
+    const todayStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
+    const fileTitle = String(params.customTitle || "").trim() || `[導師分享] ${sheetName} (${selectedCols.length}項成績_${todayStr})`;
+    const shareSS = SpreadsheetApp.create(fileTitle);
+    const outSh = shareSS.getSheets()[0];
+    outSh.setName("選定成績明細");
+
+    const totalCols = colHeaders3.length;
+    outSh.getRange(1, 1, 1, Math.min(4, totalCols)).setValues([
+      totalCols >= 4 ? ["來源工作表", sheetName, "分享產生日期", todayStr] : ["來源工作表", sheetName]
+    ]);
+    outSh.getRange(1, 1, 1, 1).setBackground("#eff6ff").setFontWeight("bold").setFontColor("#1e3a8a");
+    if (totalCols >= 4) outSh.getRange(1, 3, 1, 1).setBackground("#eff6ff").setFontWeight("bold").setFontColor("#1e3a8a");
+
+    // 第 3~5 列為純文字表頭，對齊原本系統格式
+    outSh.getRange(3, 1, 1, totalCols).setNumberFormat("@").setValues([colHeaders1]).setBackground("#C6F6D5").setFontWeight("bold").setHorizontalAlignment("center");
+    outSh.getRange(4, 1, 1, totalCols).setNumberFormat("@").setValues([colHeaders2]).setBackground("#E2E8F0").setHorizontalAlignment("center");
+    outSh.getRange(5, 1, 1, totalCols).setNumberFormat("@").setValues([colHeaders3]).setBackground("#1e293b").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+
+    // 第 6 列起寫入純數值成績（只含座號、姓名與選定欄位，不含密碼欄）
+    const outRows = [];
+    const bgRows = [];
+    for (let r = 0; r < studentCount; r++) {
+      const seatRaw = String(seatNameDisp[r][0] || "").trim();
+      const seatNum = parseInt(seatRaw, 10);
+      const stName = String(seatNameDisp[r][1] || "").trim() || `座號${seatRaw}`;
+      const row = [!isNaN(seatNum) ? seatNum : seatRaw, stName];
+      const baseBg = (r % 2 === 1) ? "#f8fafc" : "#ffffff";
+      const rowBg = [baseBg, baseBg];
+      const rowNums = [];
+
+      for (let c = 0; c < colValueArrays.length; c++) {
+        const v = colValueArrays[c][r];
+        if (v !== "" && v !== null && v !== undefined && !isNaN(Number(v))) {
+          const num = Number(v);
+          row.push(num);
+          rowNums.push(num);
+          rowBg.push(num < 60 ? "#fee2e2" : baseBg);
+        } else {
+          row.push("");
+          rowBg.push(baseBg);
+        }
+      }
+
+      if (includeAvg) {
+        if (rowNums.length > 0) {
+          const avg = Math.round((rowNums.reduce((a, b) => a + b, 0) / rowNums.length) * 10) / 10;
+          row.push(avg);
+          rowBg.push(avg < 60 ? "#fee2e2" : "#eff6ff");
+        } else {
+          row.push("");
+          rowBg.push("#eff6ff");
+        }
+      }
+      outRows.push(row);
+      bgRows.push(rowBg);
+    }
+
+    outSh.getRange(6, 1, outRows.length, totalCols).setValues(outRows).setBackgrounds(bgRows).setHorizontalAlignment("center");
+
+    // 底部附加各欄統計列（平均、最高、最低、及格率）
+    const statsStartRow = 6 + outRows.length + 1;
+    const avgRow = ["班平均", ""];
+    const maxRow = ["最高分", ""];
+    const minRow = ["最低分", ""];
+    const passRow = ["及格率", ""];
+    colSummaries.forEach(cs => {
+      avgRow.push(cs.stats.count > 0 ? cs.stats.avg : "-");
+      maxRow.push(cs.stats.max);
+      minRow.push(cs.stats.min);
+      passRow.push(cs.stats.count > 0 ? `${cs.stats.passRate}%` : "-");
+    });
+    if (includeAvg) {
+      avgRow.push(""); maxRow.push(""); minRow.push(""); passRow.push("");
+    }
+    outSh.getRange(statsStartRow, 1, 4, totalCols)
+      .setValues([avgRow, maxRow, minRow, passRow])
+      .setBackground("#EAFAF1")
+      .setFontWeight("bold")
+      .setHorizontalAlignment("center");
+
+    outSh.getRange(3, 1, outRows.length + 3, totalCols).setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+    outSh.setFrozenRows(5);
+    outSh.setFrozenColumns(2);
+
+    const finalMeta = finalizeShareSpreadsheetFile_(ss, shareSS, fileTitle, totalCols);
+    const colListText = colSummaries.map(c => `${c.label}(均${c.stats.avg ?? "-"})`).join("、");
+    const lineMessage =
+      `【成績欄位分享通知】\n` +
+      `📌 來源分頁：【${sheetName}】\n` +
+      `📋 分享項目：${colListText}\n` +
+      `🔗 唯讀試算表連結：\n${finalMeta.url}`;
+
+    return {
+      success: true,
+      url: finalMeta.url,
+      fileId: finalMeta.fileId,
+      title: finalMeta.title,
+      permissionNote: finalMeta.permissionNote,
+      sheetName: sheetName,
+      selectedCount: selectedCols.length,
+      studentCount: studentCount,
+      lineMessage: lineMessage
+    };
+  } catch (err) {
+    Logger.log("createShareSpreadsheetFromSelectedColumns error: " + err.message);
+    return { success: false, message: err.message };
+  }
 }
 
 /**
