@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>OMR 測驗答案卡（40 題・A4 雙併 v4.0 優化版）</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #e2e8f0;
+      font-family: "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", Arial, sans-serif;
+    }
+    .print-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .print-toolbar button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .sheet-page {
+      width: 297mm;
+      height: 210mm;
+      margin: 14px auto;
+      background: #ffffff;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+      overflow: hidden;
+    }
+    @media print {
+      html, body {
+        background: #ffffff;
+      }
+      .print-toolbar {
+        display: none !important;
+      }
+      .sheet-page {
+        margin: 0;
+        box-shadow: none;
+        page-break-after: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <div>
+      <strong>📄 OMR 測驗答案卡（40 題・A4 橫式雙併 v4.0）</strong>
+      — 列印時請選擇「<strong>橫向</strong>」與「<strong>實際大小 (100%) / 無邊界</strong>」，並沿中央虛線裁切為兩張 A5 使用。
+    </div>
+    <button type="button" onclick="window.print()">🖨️ 列印 / 另存 PDF</button>
+  </div>
+
+  <div class="sheet-page" id="sheetContainer"></div>
+
+  <script>
+    (function renderAnswerSheetSvg() {
+      // 與 Scanner.html 的 CARD_LAYOUT 採用 100% 相同標準化座標系 (0..1)
+      const LAYOUT = {
+        grade: [
+          { val: "1", x: 0.178, y: 0.088 },
+          { val: "2", x: 0.228, y: 0.088 },
+          { val: "3", x: 0.278, y: 0.088 },
+          { val: "7", x: 0.352, y: 0.088 },
+          { val: "8", x: 0.402, y: 0.088 },
+          { val: "9", x: 0.452, y: 0.088 }
+        ],
+        classNo: [
+          ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 1), x: 0.178 + i * 0.050, y: 0.123 })),
+          ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 9), x: 0.178 + i * 0.050, y: 0.151 }))
+        ],
+        seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.186 })),
+        seatOnes: Array.from({ length: 10 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.221 })),
+        questionsStartY: 0.309,
+        questionsStepY: 0.03226,
+        leftChoicesX: [0.120, 0.205, 0.290, 0.375, 0.460],
+        rightChoicesX: [0.620, 0.705, 0.790, 0.875, 0.960]
+      };
+      const CHOICES = ["A", "B", "C", "D", "E"];
+
+      // 單張 A5 尺寸: 148.5mm × 210mm；四角實心黑塊 5mm × 5mm，留白區 >= 9.5mm（無外框沾黏）
+      const CARD_W = 148.5;
+      const CARD_H = 210;
+      const TL_X = 12.0;
+      const TL_Y = 12.0;
+      const W_M = 124.5; // TL中心(12.0) 至 TR中心(136.5)
+      const H_M = 186.0; // TL中心(12.0) 至 BL中心(198.0)
+      const MARKER_SIZE = 5.0;
+
+      const mx = nx => (TL_X + nx * W_M).toFixed(2);
+      const my = ny => (TL_Y + ny * H_M).toFixed(2);
+
+      function buildBubble(nx, ny, label) {
+        const cx = mx(nx);
+        const cy = my(ny);
+        return `
+          <ellipse cx="${cx}" cy="${cy}" rx="2.15" ry="1.55" fill="#ffffff" stroke="#1e293b" stroke-width="0.32" />
+          <text x="${cx}" y="${(Number(cy) + 0.85).toFixed(2)}" text-anchor="middle" font-size="2.35" font-weight="600" fill="#334155">${label}</text>
+        `;
+      }
+
+      function buildSingleCard(offsetX) {
+        const halfM = MARKER_SIZE / 2;
+        const corners = [
+          { x: TL_X, y: TL_Y },
+          { x: TL_X + W_M, y: TL_Y },
+          { x: TL_X, y: TL_Y + H_M },
+          { x: TL_X + W_M, y: TL_Y + H_M }
+        ];
+
+        const markersSvg = corners.map(c =>
+          `<rect x="${(c.x - halfM).toFixed(2)}" y="${(c.y - halfM).toFixed(2)}" width="${MARKER_SIZE}" height="${MARKER_SIZE}" fill="#000000" />`
+        ).join("");
+
+        // 基本資料表外框與橫線（距離上方黑塊底部 14.5mm 保留 10mm 純白留白區）
+        const infoX = TL_X - 1.5;
+        const infoW = W_M + 3.0;
+        const infoTop = 24.5;
+        const infoBottom = 56.5;
+        const labelDivX = TL_X + 0.135 * W_M;
+
+        const infoRowLines = [31.8, 43.3, 49.9].map(y =>
+          `<line x1="${infoX}" y1="${y}" x2="${infoX + infoW}" y2="${y}" stroke="#334155" stroke-width="0.32" />`
+        ).join("");
+
+        const infoBubblesSvg = [
+          ...LAYOUT.grade.map(b => buildBubble(b.x, b.y, b.val)),
+          ...LAYOUT.classNo.map(b => buildBubble(b.x, b.y, b.val)),
+          ...LAYOUT.seatTens.map(b => buildBubble(b.x, b.y, b.val)),
+          ...LAYOUT.seatOnes.map(b => buildBubble(b.x, b.y, b.val))
+        ].join("");
+
+        // 40 題作答區表格
+        const gridTop = 59.5;
+        const gridHeaderBot = 66.2;
+        const gridBottom = 186.8; // 距離下方黑塊頂部 195.5mm 保留 8.7mm 純白留白區
+        const midX = TL_X + 0.500 * W_M;
+        const leftNumDivX = TL_X + 0.072 * W_M;
+        const rightNumDivX = TL_X + 0.572 * W_M;
+
+        let qRowsSvg = "";
+        for (let i = 0; i < 20; i++) {
+          const qLeft = i + 1;
+          const qRight = i + 21;
+          const ny = LAYOUT.questionsStartY + i * LAYOUT.questionsStepY;
+          const cy = Number(my(ny));
+          const rowBotY = (cy + 3.0).toFixed(2);
+
+          if (i % 2 === 1) {
+            qRowsSvg += `<rect x="${infoX}" y="${(cy - 3.0).toFixed(2)}" width="${infoW}" height="6.0" fill="#f8fafc" />`;
+          }
+          if (i < 19) {
+            const lw = (i % 5 === 4) ? "0.45" : "0.2";
+            const lc = (i % 5 === 4) ? "#475569" : "#cbd5e1";
+            qRowsSvg += `<line x1="${infoX}" y1="${rowBotY}" x2="${infoX + infoW}" y2="${rowBotY}" stroke="${lc}" stroke-width="${lw}" />`;
+          }
+
+          // 題號文字
+          qRowsSvg += `
+            <text x="${((infoX + leftNumDivX) / 2).toFixed(2)}" y="${(cy + 1.05).toFixed(2)}" text-anchor="middle" font-size="2.9" font-weight="700" fill="#0f172a">${qLeft}</text>
+            <text x="${((midX + rightNumDivX) / 2).toFixed(2)}" y="${(cy + 1.05).toFixed(2)}" text-anchor="middle" font-size="2.9" font-weight="700" fill="#0f172a">${qRight}</text>
+          `;
+
+          // A-E 選項橢圓
+          CHOICES.forEach((ch, cIdx) => {
+            qRowsSvg += buildBubble(LAYOUT.leftChoicesX[cIdx], ny, ch);
+            qRowsSvg += buildBubble(LAYOUT.rightChoicesX[cIdx], ny, ch);
+          });
+        }
+
+        return `
+          <g transform="translate(${offsetX}, 0)">
+            <!-- 四角 5mm × 5mm 實心定位黑塊（移除外框線，確保四周純白留白區） -->
+            ${markersSvg}
+
+            <!-- 頂部標題與防倒放方向提示 -->
+            <text x="${(CARD_W / 2).toFixed(2)}" y="13.2" text-anchor="middle" font-size="5.0" font-weight="800" fill="#0f172a">測驗答案卡（40 題）</text>
+            <text x="${(TL_X + 6.5).toFixed(2)}" y="12.8" font-size="2.2" font-weight="700" fill="#64748b">▲ 正向朝上</text>
+
+            <!-- 科目 / 姓名 / 總分 填寫欄 -->
+            <text x="${(TL_X + 6).toFixed(2)}" y="20.6" font-size="3.1" fill="#1e293b">科目：______________</text>
+            <text x="${(TL_X + 49).toFixed(2)}" y="20.6" font-size="3.1" fill="#1e293b">姓名：______________</text>
+            <text x="${(TL_X + 92).toFixed(2)}" y="20.6" font-size="3.1" fill="#1e293b">總分：__________</text>
+
+            <!-- 基本資料區 -->
+            <rect x="${infoX}" y="${infoTop}" width="${labelDivX - infoX}" height="${infoBottom - infoTop}" fill="#f1f5f9" />
+            <rect x="${infoX}" y="${infoTop}" width="${infoW}" height="${infoBottom - infoTop}" fill="none" stroke="#1e293b" stroke-width="0.45" />
+            <line x1="${labelDivX}" y1="${infoTop}" x2="${labelDivX}" y2="${infoBottom}" stroke="#334155" stroke-width="0.35" />
+            ${infoRowLines}
+            <text x="${((infoX + labelDivX) / 2).toFixed(2)}" y="${(Number(my(0.088)) + 1.1).toFixed(2)}" text-anchor="middle" font-size="3.0" font-weight="700" fill="#0f172a">年級</text>
+            <text x="${((infoX + labelDivX) / 2).toFixed(2)}" y="${(Number(my(0.137)) + 1.1).toFixed(2)}" text-anchor="middle" font-size="3.0" font-weight="700" fill="#0f172a">班級</text>
+            <text x="${((infoX + labelDivX) / 2).toFixed(2)}" y="${(Number(my(0.186)) + 1.1).toFixed(2)}" text-anchor="middle" font-size="2.8" font-weight="700" fill="#0f172a">座號十位</text>
+            <text x="${((infoX + labelDivX) / 2).toFixed(2)}" y="${(Number(my(0.221)) + 1.1).toFixed(2)}" text-anchor="middle" font-size="2.8" font-weight="700" fill="#0f172a">座號個位</text>
+            ${infoBubblesSvg}
+
+            <!-- 40 題作答區 -->
+            <rect x="${infoX}" y="${gridTop}" width="${infoW}" height="${gridHeaderBot - gridTop}" fill="#e2e8f0" />
+            ${qRowsSvg}
+            <rect x="${infoX}" y="${gridTop}" width="${infoW}" height="${gridBottom - gridTop}" fill="none" stroke="#1e293b" stroke-width="0.45" />
+            <line x1="${infoX}" y1="${gridHeaderBot}" x2="${infoX + infoW}" y2="${gridHeaderBot}" stroke="#1e293b" stroke-width="0.4" />
+            <line x1="${leftNumDivX}" y1="${gridTop}" x2="${leftNumDivX}" y2="${gridBottom}" stroke="#334155" stroke-width="0.32" />
+            <line x1="${midX}" y1="${gridTop}" x2="${midX}" y2="${gridBottom}" stroke="#1e293b" stroke-width="0.5" />
+            <line x1="${rightNumDivX}" y1="${gridTop}" x2="${rightNumDivX}" y2="${gridBottom}" stroke="#334155" stroke-width="0.32" />
+
+            <text x="${((infoX + leftNumDivX) / 2).toFixed(2)}" y="64.0" text-anchor="middle" font-size="3.0" font-weight="800" fill="#0f172a">題號</text>
+            <text x="${((leftNumDivX + midX) / 2).toFixed(2)}" y="64.0" text-anchor="middle" font-size="3.0" font-weight="800" fill="#0f172a">選項（A – E）</text>
+            <text x="${((midX + rightNumDivX) / 2).toFixed(2)}" y="64.0" text-anchor="middle" font-size="3.0" font-weight="800" fill="#0f172a">題號</text>
+            <text x="${((rightNumDivX + infoX + infoW) / 2).toFixed(2)}" y="64.0" text-anchor="middle" font-size="3.0" font-weight="800" fill="#0f172a">選項（A – E）</text>
+
+            <!-- 底部說明（移除實心黑塊圖示避免干擾下方定位區） -->
+            <text x="${(CARD_W / 2).toFixed(2)}" y="198.6" text-anchor="middle" font-size="2.75" fill="#475569">
+              請以 2B 鉛筆確實塗滿選項，勿汙損四角黑塊；個位座號「十位」請劃 0。（v4.0 標準卡）
+            </text>
+          </g>
+        `;
+      }
+
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 297 210">
+          <rect x="0" y="0" width="297" height="210" fill="#ffffff" />
+          ${buildSingleCard(0)}
+          <!-- 中央裁切虛線 -->
+          <line x1="148.5" y1="4" x2="148.5" y2="206" stroke="#94a3b8" stroke-width="0.35" stroke-dasharray="2.2,1.8" />
+          ${buildSingleCard(148.5)}
+        </svg>
+      `;
+      document.getElementById("sheetContainer").innerHTML = svg;
+    })();
+  </script>
+</body>
+</html>

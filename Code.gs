@@ -191,6 +191,16 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
+  // 2.5 若參數指定 OMR 極速讀卡模組 (例如: ?page=scanner)
+  if (e && e.parameter && e.parameter.page === "scanner") {
+    const template = HtmlService.createTemplateFromFile('Scanner');
+    template.isModalDialog = false;
+    return template.evaluate()
+      .setTitle('OMR 極速答案卡讀卡系統')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
   // 3. 【核心變更】：預設直接導向教師全功能主控台 (TeacherHub)！
   const template = HtmlService.createTemplateFromFile('TeacherHub');
   template.isModalDialog = false;
@@ -7207,6 +7217,27 @@ function getParentShareInfo() {
     parentUrl: parentUrl,
     shortUrl: parentUrl, // 保留欄位相容性，直接等於正式網址
     qrCodeUrl: qrCodeUrl
+  };
+}
+
+/**
+ * 取得 OMR 極速讀卡模組 (?page=scanner) 與 TeacherHub 網頁連結
+ */
+function getScannerWebAppUrl() {
+  let rawBaseUrl = "";
+  try {
+    rawBaseUrl = ScriptApp.getService().getUrl() || "";
+  } catch (e) {
+    rawBaseUrl = "";
+  }
+  if (!rawBaseUrl) {
+    return { success: false, scannerUrl: "", hubUrl: "" };
+  }
+  const sep = rawBaseUrl.includes("?") ? "&" : "?";
+  return {
+    success: true,
+    scannerUrl: rawBaseUrl + sep + "page=scanner",
+    hubUrl: rawBaseUrl
   };
 }
 

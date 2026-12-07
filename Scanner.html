@@ -1,0 +1,2054 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>OMR 極速答案卡讀卡系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft JhengHei", sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .ans-btn {
+      width: 30px;
+      height: 28px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      transition: all 0.12s;
+    }
+    .ans-btn.selected {
+      background: #2563eb;
+      color: #ffffff;
+      border-color: #1d4ed8;
+      box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35);
+    }
+    .camera-stage {
+      position: relative;
+      width: 100%;
+      max-width: 520px;
+      margin: 0 auto;
+      background: #0f172a;
+      border-radius: 14px;
+      overflow: hidden;
+      aspect-ratio: 3 / 4;
+    }
+    .camera-stage video,
+    .camera-stage canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .camera-stage canvas {
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="pb-20">
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-40 bg-slate-900 text-white shadow-md">
+    <div class="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-xl bg-white/10 px-2 py-1 rounded-lg">⚡</span>
+        <div class="min-w-0">
+          <div class="font-extrabold text-sm sm:text-base truncate">OMR 極速答案卡讀卡</div>
+          <div id="cvStatusBadge" class="text-[11px] text-amber-300 font-semibold">⏳ 載入 OpenCV 引擎中...</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="returnToTeacherHub()" class="text-xs font-bold bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg border border-slate-600">
+          🏠 回主控台
+        </button>
+      </div>
+    </div>
+
+    <!-- 3 分頁導航 -->
+    <div class="max-w-3xl mx-auto px-3 pb-2 grid grid-cols-3 gap-1.5">
+      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow">
+        ⚙️ 1. 測驗設定
+      </button>
+      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        📷 2. 極速讀卡
+      </button>
+      <button type="button" id="navBtn-stats" onclick="switchScannerTab('stats')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        📊 3. 統計上傳 <span id="navScannedBadge" class="ml-1 bg-emerald-500 text-white text-[11px] px-1.5 py-0.5 rounded-full">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-3 pt-3 space-y-3">
+
+    <!-- ==========================================================
+         TAB 1: 測驗設定、彈性配分與標準答案
+    ========================================================== -->
+    <section id="tab-setup" class="tab-pane active space-y-3">
+
+      <!-- 範本快速存取 -->
+      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h2 class="font-bold text-slate-800 text-sm">📁 配分與答案範本管理</h2>
+          <div class="flex gap-1.5">
+            <button type="button" onclick="saveCurrentTemplate()" class="text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg hover:bg-blue-100">
+              💾 儲存目前設定為範本
+            </button>
+            <button type="button" onclick="deleteSelectedTemplate()" class="text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100">
+              🗑️ 刪除範本
+            </button>
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <select id="templateSelect" onchange="loadSelectedTemplate()" class="flex-1 text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50">
+            <option value="">-- 選擇已儲存的設定範本 --</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 寫入目標與基本設定 -->
+      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-slate-800 text-sm">🏫 寫入目標與測驗參數</h2>
+          <button type="button" onclick="fetchScannerInitData()" class="text-xs font-semibold text-blue-600 hover:underline">🔄 重整分頁清單</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="targetTabSelect" class="block text-xs font-bold text-slate-600 mb-1">目標班級分頁</label>
+            <select id="targetTabSelect" onchange="onTargetTabChanged()" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+              <option value="">載入試算表分頁中...</option>
+            </select>
+          </div>
+          <div>
+            <label id="evalTypeLabel" for="evalTypeInput" class="block text-xs font-bold text-slate-600 mb-1">評量類型（第 1 列）</label>
+            <input type="text" id="evalTypeInput" list="evalTypeDatalist" value="小考" oninput="persistSetupState()" placeholder="例如：小考、第一次段考、國文" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
+            <datalist id="evalTypeDatalist"></datalist>
+          </div>
+          <div>
+            <label for="examNameInput" class="block text-xs font-bold text-slate-600 mb-1">測驗名稱 / 範圍（第 2 列）</label>
+            <input type="text" id="examNameInput" oninput="persistSetupState()" placeholder="例如：第一次段考數學、3-1小考" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="examDateInput" class="block text-xs font-bold text-slate-600 mb-1">測驗日期</label>
+              <input type="date" id="examDateInput" oninput="persistSetupState()" class="w-full text-sm border border-slate-300 rounded-lg px-2 py-2">
+            </div>
+            <div>
+              <label for="passScoreInput" class="block text-xs font-bold text-slate-600 mb-1">及格標準</label>
+              <input type="number" id="passScoreInput" value="60" min="0" max="200" oninput="persistSetupState()" class="w-full text-sm border border-slate-300 rounded-lg px-2 py-2">
+            </div>
+          </div>
+        </div>
+
+        <!-- 塗黑敏感度調整 -->
+        <div class="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+          <div class="flex justify-between items-center text-xs font-bold text-slate-700 mb-1">
+            <span>🎚️ 塗黑判定敏感度 (Fill Ratio 閾值)</span>
+            <span id="fillThresholdVal" class="text-blue-700 bg-blue-100 px-2 py-0.5 rounded">0.35</span>
+          </div>
+          <input type="range" id="fillThresholdSlider" min="0.20" max="0.60" step="0.01" value="0.35" oninput="onThresholdChange(this.value)" class="w-full accent-blue-600">
+          <div class="flex justify-between text-[11px] text-slate-500">
+            <span>0.20（較敏感，淡鉛筆易感應）</span>
+            <span>0.60（較嚴格，避免污漬誤判）</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 彈性分數區隔設定器 -->
+      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-bold text-slate-800 text-sm">🧮 彈性配分區隔設定器</h2>
+          <button type="button" onclick="addScoringRuleRow()" class="text-xs font-bold bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg hover:bg-emerald-700">
+            ➕ 新增配分區段
+          </button>
+        </div>
+
+        <div id="scoringRulesContainer" class="space-y-2"></div>
+
+        <div id="scoringRulesError" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs sm:text-sm">
+          <span>有效計分題數：<strong id="totalScoredQCount" class="text-blue-700">40</strong> 題（未配分題號自動忽略）</span>
+          <span>測驗總分：<strong id="totalMaxScore" class="text-emerald-700 text-base">100</strong> 分</span>
+        </div>
+      </div>
+
+      <!-- 標準答案設定（三選一） -->
+      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-bold text-slate-800 text-sm">✅ 標準答案設定（已設 <span id="ansKeySetCount" class="text-blue-600">0</span> 題）</h2>
+          <div class="flex gap-1.5 flex-wrap">
+            <button type="button" onclick="startAnswerKeyScanMode()" class="text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg shadow-sm">
+              📷 鏡頭掃描正解卡
+            </button>
+            <button type="button" onclick="clearAllAnswerKeys()" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg">
+              🧹 清空答案
+            </button>
+          </div>
+        </div>
+
+        <!-- 方式 1：快速貼上字串 -->
+        <div class="flex gap-2">
+          <input type="text" id="quickAnswerPaste" placeholder="方式1：快速貼上答案字串（例：ACDBEAACDB... 自動填入 1~40 題）" class="flex-1 text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 uppercase">
+          <button type="button" onclick="applyQuickAnswerPaste()" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg shrink-0">
+            ⚡ 套用
+          </button>
+        </div>
+
+        <!-- 方式 3：手動點選 1-40 題 -->
+        <div id="answerKeyGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-96 overflow-y-auto pr-1"></div>
+
+        <button type="button" onclick="goToScanTab()" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
+          🚀 完成設定，前往極速讀卡 →
+        </button>
+      </div>
+    </section>
+
+    <!-- ==========================================================
+         TAB 2: 極速讀卡（OpenCV.js 連續狀態機 + AR 視覺對答案）
+    ========================================================== -->
+    <section id="tab-scan" class="tab-pane space-y-3">
+
+      <!-- 模式提醒條（正解卡掃描模式時顯示） -->
+      <div id="answerKeyModeBanner" class="hidden bg-amber-500 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow">
+        <div class="text-xs sm:text-sm font-bold">🔑 正解卡掃描模式：請將老師畫好的標準答案卡對準鏡頭！</div>
+        <button type="button" onclick="exitAnswerKeyScanMode()" class="text-xs font-bold bg-white text-amber-700 px-2.5 py-1 rounded-lg shrink-0">取消</button>
+      </div>
+
+      <!-- 相機取景區 -->
+      <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 space-y-2.5">
+        <div class="camera-stage" id="cameraStage">
+          <video id="cameraVideo" playsinline autoplay muted></video>
+          <canvas id="overlayCanvas"></canvas>
+
+          <!-- 左上角狀態機指示燈 -->
+          <div id="fsmStatusPill" class="absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-amber-300 backdrop-blur">
+            📷 相機未啟動
+          </div>
+
+          <!-- 右上角目前班級與已掃數 -->
+          <div id="scanCountPill" class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-900/80 text-white backdrop-blur">
+            已掃 0 張
+          </div>
+        </div>
+
+        <!-- 相機控制列 -->
+        <div class="flex flex-wrap gap-2 justify-center">
+          <button type="button" id="btnToggleCamera" onclick="toggleCamera()" class="flex-1 min-w-[120px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow">
+            ▶️ 啟動後置鏡頭
+          </button>
+          <button type="button" id="btnManualCapture" onclick="manualCaptureFrame()" class="py-2.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow disabled:opacity-40" disabled>
+            📸 手動快門
+          </button>
+          <label class="py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm cursor-pointer border border-slate-300">
+            🖼️ 匯入照片
+            <input type="file" id="testImageInput" accept="image/*" class="hidden" onchange="handleTestImageUpload(event)">
+          </label>
+        </div>
+
+        <!-- 座標微調與 ROI 檢視開關 -->
+        <div class="border-t border-slate-200 pt-2">
+          <div class="flex items-center justify-between text-xs">
+            <label class="inline-flex items-center gap-1.5 font-semibold text-slate-600 cursor-pointer">
+              <input type="checkbox" id="chkShowRoiDebug" onchange="persistCalibration()" class="w-4 h-4 accent-blue-600">
+              <span>🎯 於縮圖顯示全部 ROI 校準網格</span>
+            </label>
+            <button type="button" onclick="toggleCalibrationBox()" class="text-blue-600 font-bold hover:underline">🔧 印表機座標微調</button>
+          </div>
+          <div id="calibrationBox" class="hidden mt-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div>
+              <div class="flex justify-between font-bold text-slate-600"><span>X 軸偏移</span><span id="calXVal">0.0%</span></div>
+              <input type="range" id="calOffsetX" min="-0.04" max="0.04" step="0.002" value="0" oninput="onCalibrationSlider()" class="w-full accent-blue-600">
+            </div>
+            <div>
+              <div class="flex justify-between font-bold text-slate-600"><span>Y 軸偏移</span><span id="calYVal">0.0%</span></div>
+              <input type="range" id="calOffsetY" min="-0.04" max="0.04" step="0.002" value="0" oninput="onCalibrationSlider()" class="w-full accent-blue-600">
+            </div>
+            <div class="flex items-end">
+              <button type="button" onclick="resetCalibration()" class="w-full py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-slate-600 hover:bg-slate-100">↺ 重設預設座標</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 最新一筆即時 AR 視覺確認卡 -->
+      <div id="arVerifyCard" class="hidden bg-white rounded-xl p-3.5 shadow-sm border-2 border-emerald-400 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold text-emerald-700 mb-0.5">✅ 最新判讀結果（即時 AR 視覺對答案）</div>
+            <div id="arHeadline" class="text-base sm:text-lg font-extrabold text-slate-900">--</div>
+            <div id="arSubline" class="text-xs text-slate-600 mt-0.5">--</div>
+          </div>
+          <div class="flex gap-1.5">
+            <button type="button" onclick="openLatestRecordEditor()" class="text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1.5 rounded-lg hover:bg-blue-100">
+              ✏️ 微調座號/選項
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3 items-center sm:items-start">
+          <canvas id="arCanvas" width="300" height="425" class="rounded-lg border border-slate-300 shadow-sm max-w-[230px] w-full bg-slate-100"></canvas>
+          <div class="flex-1 w-full space-y-2 text-xs">
+            <div class="flex flex-wrap gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>答對</span>
+              <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span>答錯（🔵藍點為正解）</span>
+              <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-amber-400 inline-block"></span>漏畫/複選異常</span>
+            </div>
+            <div id="arWarningsBox" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-lg p-2 font-semibold"></div>
+            <div id="arWrongDetailBox" class="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-700 leading-relaxed"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 隱藏處理畫布 -->
+      <canvas id="captureCanvas" class="hidden"></canvas>
+    </section>
+
+    <!-- ==========================================================
+         TAB 3: 整班暫存、基本統計與一鍵批次上傳
+    ========================================================== -->
+    <section id="tab-stats" class="tab-pane space-y-3">
+
+      <!-- KPI 統計摘要 -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
+          <div class="text-xs font-bold text-slate-500">已掃描人數</div>
+          <div id="statCount" class="text-2xl font-extrabold text-blue-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
+          <div class="text-xs font-bold text-slate-500">班級平均</div>
+          <div id="statAvg" class="text-2xl font-extrabold text-slate-900 mt-0.5">-</div>
+        </div>
+        <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
+          <div class="text-xs font-bold text-slate-500">最高 / 最低分</div>
+          <div id="statHiLo" class="text-lg font-extrabold text-slate-800 mt-1.5">- / -</div>
+        </div>
+        <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
+          <div class="text-xs font-bold text-slate-500">及格人數 / 及格率</div>
+          <div id="statPass" class="text-lg font-extrabold text-emerald-600 mt-1.5">0 (0%)</div>
+        </div>
+      </div>
+
+      <!-- 缺號提醒 -->
+      <div id="missingSeatsBanner" class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs sm:text-sm font-semibold">
+        尚未掃描任何答案卡。
+      </div>
+
+      <!-- 分數級距分布圖 & 錯題排行榜 Top 5 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <h3 class="font-bold text-slate-800 text-sm mb-2.5">📊 分數級距分布圖</h3>
+          <div id="scoreDistBars" class="space-y-2 text-xs"></div>
+        </div>
+
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <h3 class="font-bold text-slate-800 text-sm mb-2.5">🔥 錯題排行榜 (Top 5)</h3>
+          <div id="topWrongList" class="space-y-2 text-xs text-slate-600">尚無資料</div>
+        </div>
+      </div>
+
+      <!-- 一鍵批次上傳區 -->
+      <div class="bg-white rounded-xl p-3.5 border-2 border-blue-200 shadow-sm space-y-2.5">
+        <div class="text-xs sm:text-sm text-slate-700" id="uploadTargetSummary">
+          寫入目標：尚未選擇
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btnBatchUpload" onclick="uploadClassScoresBatch()" class="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow">
+            🚀 上傳整班成績至試算表
+          </button>
+          <button type="button" onclick="clearAllScannedRecords()" class="py-3 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm">
+            🗑️ 清空暫存
+          </button>
+        </div>
+      </div>
+
+      <!-- 已掃描學生明細表 -->
+      <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="font-bold text-slate-800 text-sm">📋 已掃描學生暫存清單</h3>
+          <span class="text-xs text-slate-500">點擊列可修改座號或個別題目</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                <th class="py-2 px-2">班級座號</th>
+                <th class="py-2 px-2">姓名</th>
+                <th class="py-2 px-2 text-right">總分</th>
+                <th class="py-2 px-2">錯題 / 異常</th>
+                <th class="py-2 px-2 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="recordsTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 同座號重複掃描防呆彈窗 -->
+  <div id="duplicateModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
+      <div class="text-base font-extrabold text-amber-700">⚠️ 偵測到重複座號！</div>
+      <div id="duplicateModalBody" class="text-sm text-slate-700 leading-relaxed"></div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="resolveDuplicateDecision('overwrite')" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm">
+          覆蓋原成績
+        </button>
+        <button type="button" onclick="resolveDuplicateDecision('skip')" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-sm">
+          略過不存
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 單筆紀錄微調彈窗 -->
+  <div id="recordEditModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl max-w-xl w-full max-h-[88vh] flex flex-col shadow-xl overflow-hidden">
+      <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+        <span class="font-bold text-sm">✏️ 微調單筆答案卡成績</span>
+        <button type="button" onclick="closeRecordEditModal()" class="text-slate-300 hover:text-white font-bold text-lg">&times;</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 flex-1">
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">年級</label>
+            <input type="text" id="editRecGrade" class="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">班級</label>
+            <input type="text" id="editRecClass" class="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">座號</label>
+            <input type="number" id="editRecSeat" min="1" max="99" class="w-full text-sm border border-slate-300 rounded-lg px-2 py-1.5">
+          </div>
+        </div>
+        <div class="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-sm">
+          <span>即時重算總分：</span>
+          <strong id="editRecLiveScore" class="text-blue-700 text-lg">0 分</strong>
+        </div>
+        <div id="editRecQuestionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+      </div>
+      <div class="p-3 bg-slate-50 border-t border-slate-200 flex gap-2">
+        <button type="button" onclick="closeRecordEditModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 text-slate-700 font-bold text-sm">取消</button>
+        <button type="button" onclick="saveEditedRecord()" class="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm">💾 儲存變更</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 載入遮罩 -->
+  <div id="globalLoading" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center">
+    <div class="bg-white rounded-2xl px-6 py-4 shadow-xl text-center space-y-2">
+      <div class="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+      <div id="globalLoadingText" class="text-sm font-bold text-slate-700">處理中...</div>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. 答案卡標準幾何座標系定義 (對應 600 × 850 px 透視拉直畫布)
+       座標係以四角黑塊中心點 (0,0)-(1,1) 為標準化比例，支援使用者印表機微調
+    ===================================================================== */
+    const WARP_W = 600;
+    const WARP_H = 850;
+    const CHOICES = ["A", "B", "C", "D", "E"];
+
+    const CARD_LAYOUT = {
+      bubbleRx: 0.017, // 橢圓半寬比例
+      bubbleRy: 0.0085, // 橢圓半高比例
+      grade: [
+        { val: "1", x: 0.178, y: 0.088 },
+        { val: "2", x: 0.228, y: 0.088 },
+        { val: "3", x: 0.278, y: 0.088 },
+        { val: "7", x: 0.352, y: 0.088 },
+        { val: "8", x: 0.402, y: 0.088 },
+        { val: "9", x: 0.452, y: 0.088 }
+      ],
+      classNo: [
+        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 1).padStart(2, "0"), x: 0.178 + i * 0.050, y: 0.123 })),
+        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 9).padStart(2, "0"), x: 0.178 + i * 0.050, y: 0.151 }))
+      ],
+      seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.186 })),
+      seatOnes: Array.from({ length: 10 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.221 })),
+      questionsStartY: 0.309,
+      questionsStepY: 0.03226,
+      leftChoicesX: [0.120, 0.205, 0.290, 0.375, 0.460],
+      rightChoicesX: [0.620, 0.705, 0.790, 0.875, 0.960]
+    };
+
+    const LS_KEYS = {
+      STATE: "omr_scanner_v4_state",
+      RECORDS: "omr_scanner_v4_records",
+      TEMPLATES: "omr_scanner_v4_templates",
+      CALIBRATION: "omr_scanner_v4_calibration"
+    };
+
+    /* =====================================================================
+       2. 全域狀態與初始化
+    ===================================================================== */
+    let cvReady = false;
+    let initSheetsData = [];
+    let resolvedWebAppUrl = "";
+    let scoringRules = [
+      { start: 1, end: 20, points: 2.5 },
+      { start: 21, end: 40, points: 2.5 }
+    ];
+    let answerKey = {};
+    let scannedRecords = [];
+    let latestRecordIndex = -1;
+    let editingRecordIndex = -1;
+    let editingDraftAnswers = {};
+    let pendingDuplicateRecord = null;
+    let calibration = { offsetX: 0, offsetY: 0, showRoiDebug: false };
+
+    // 相機與四階段連拍狀態機 (FSM)
+    let mediaStream = null;
+    let isCameraRunning = false;
+    let scanLoopRaf = null;
+    let isAnswerKeyScanMode = false;
+    let fsmState = "SEARCHING"; // SEARCHING | LOCKING | SCANNED | WAIT_FOR_REMOVE
+    let lockStartTime = 0;
+    let lockAnchorPts = null;
+    let removeStartTime = 0;
+    const LOCK_HOLD_MS = 250;
+    const REMOVE_HOLD_MS = 250;
+    const LOCK_MAX_DRIFT_PX = 14;
+
+    function onOpenCvReady() {
+      cvReady = true;
+      const badge = document.getElementById("cvStatusBadge");
+      if (badge) {
+        badge.innerText = "✅ OpenCV.js 引擎就緒（離線極速判讀）";
+        badge.className = "text-[11px] text-emerald-300 font-semibold";
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      loadLocalState();
+      renderScoringRules();
+      renderAnswerKeyGrid();
+      renderTemplateSelect();
+      applyCalibrationToUI();
+      updateScannedCounters();
+      fetchScannerInitData();
+    });
+
+    function showLoading(msg) {
+      document.getElementById("globalLoadingText").innerText = msg || "處理中...";
+      document.getElementById("globalLoading").classList.remove("hidden");
+    }
+    function hideLoading() {
+      document.getElementById("globalLoading").classList.add("hidden");
+    }
+
+    function returnToTeacherHub() {
+      stopCamera();
+      try {
+        const href = window.location.href;
+        if (href && href.includes("script.google.com/macros/s/")) {
+          const m = href.match(/(https:\/\/script\.google\.com\/macros\/s\/[^\/\?\#]+)/);
+          if (m) {
+            window.top.location.href = m[1] + "/exec";
+            return;
+          }
+        }
+      } catch (e) {}
+      if (resolvedWebAppUrl) {
+        window.open(resolvedWebAppUrl, "_top");
+      } else {
+        window.history.back();
+      }
+    }
+
+    function switchScannerTab(tabId) {
+      ["setup", "scan", "stats"].forEach(id => {
+        const pane = document.getElementById("tab-" + id);
+        const btn = document.getElementById("navBtn-" + id);
+        const active = id === tabId;
+        if (pane) pane.classList.toggle("active", active);
+        if (btn) {
+          btn.className = active
+            ? "py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow"
+            : "py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700";
+        }
+      });
+      if (tabId !== "scan") {
+        stopCamera();
+      }
+      if (tabId === "stats") {
+        renderStatsDashboard();
+      }
+    }
+
+    function goToScanTab() {
+      if (!validateScoringRules().valid) {
+        alert("⚠️ 配分區段設定有重疊或錯誤，請先修正！");
+        return;
+      }
+      switchScannerTab("scan");
+    }
+
+    /* =====================================================================
+       3. GAS 初始化資料載入與 localStorage 暫存
+    ===================================================================== */
+    function fetchScannerInitData() {
+      if (typeof google === "undefined" || !google.script || !google.script.run) {
+        // 本機測試預覽模式 fallback
+        initSheetsData = [
+          { sheetName: "703理化", displayName: "703理化", isMainSheet: false, className: "703", subject: "理化", evalTypes: ["小考", "段考"], students: Array.from({ length: 30 }, (_, i) => ({ seat: i + 1, name: `學生${i + 1}` })) }
+        ];
+        populateTargetTabSelect();
+        return;
+      }
+      showLoading("🔄 正在讀取試算表班級分頁...");
+      google.script.run
+        .withSuccessHandler(res => {
+          hideLoading();
+          if (res && res.success) {
+            initSheetsData = res.sheets || [];
+            resolvedWebAppUrl = res.webAppUrl || "";
+            const dateEl = document.getElementById("examDateInput");
+            if (dateEl && !dateEl.value && res.defaultDate) {
+              dateEl.value = res.defaultDate;
+            }
+            populateTargetTabSelect();
+          }
+        })
+        .withFailureHandler(err => {
+          hideLoading();
+          alert("❌ 讀取班級分頁失敗：" + err.message);
+        })
+        .getScannerInitData();
+    }
+
+    function populateTargetTabSelect() {
+      const sel = document.getElementById("targetTabSelect");
+      if (!sel) return;
+      const saved = getSavedSetupState();
+      if (initSheetsData.length === 0) {
+        sel.innerHTML = `<option value="">（試算表尚無班級分頁）</option>`;
+        return;
+      }
+      sel.innerHTML = initSheetsData.map(sh =>
+        `<option value="${escapeHtml(sh.sheetName)}">${escapeHtml(sh.displayName)}（${sh.students.length}人）</option>`
+      ).join("");
+      if (saved.targetTab && initSheetsData.some(s => s.sheetName === saved.targetTab)) {
+        sel.value = saved.targetTab;
+      }
+      onTargetTabChanged();
+    }
+
+    function onTargetTabChanged() {
+      const sh = getSelectedSheetObj();
+      const lbl = document.getElementById("evalTypeLabel");
+      const dl = document.getElementById("evalTypeDatalist");
+      if (sh) {
+        if (lbl) lbl.innerText = sh.isMainSheet ? "科目名稱（導師總表第 1 列）" : "評量類型（科任分頁第 1 列）";
+        if (dl) {
+          const items = sh.isMainSheet
+            ? ["國文", "英文", "數學", "自然", "理化", "生物", "歷史", "地理", "公民"]
+            : Array.from(new Set([...(sh.evalTypes || []), "小考", "平時小考", "隨堂測驗", "週考", "第一次段考", "第二次段考", "第三次段考", "作業"]));
+          dl.innerHTML = items.map(x => `<option value="${escapeHtml(x)}">`).join("");
+        }
+      }
+      persistSetupState();
+      if (document.getElementById("tab-stats").classList.contains("active")) {
+        renderStatsDashboard();
+      }
+    }
+
+    function getSelectedSheetObj() {
+      const name = document.getElementById("targetTabSelect")?.value || "";
+      return initSheetsData.find(s => s.sheetName === name) || null;
+    }
+
+    function getSavedSetupState() {
+      try { return JSON.parse(localStorage.getItem(LS_KEYS.STATE) || "{}"); } catch (e) { return {}; }
+    }
+
+    function loadLocalState() {
+      const st = getSavedSetupState();
+      if (Array.isArray(st.scoringRules) && st.scoringRules.length > 0) scoringRules = st.scoringRules;
+      if (st.answerKey && typeof st.answerKey === "object") answerKey = st.answerKey;
+      if (st.evalType) document.getElementById("evalTypeInput").value = st.evalType;
+      if (st.examName) document.getElementById("examNameInput").value = st.examName;
+      if (st.examDate) document.getElementById("examDateInput").value = st.examDate;
+      else document.getElementById("examDateInput").value = new Date().toISOString().slice(0, 10);
+      if (st.passScore !== undefined) document.getElementById("passScoreInput").value = st.passScore;
+      if (st.fillThreshold !== undefined) {
+        document.getElementById("fillThresholdSlider").value = st.fillThreshold;
+        document.getElementById("fillThresholdVal").innerText = Number(st.fillThreshold).toFixed(2);
+      }
+
+      try {
+        const recs = JSON.parse(localStorage.getItem(LS_KEYS.RECORDS) || "[]");
+        if (Array.isArray(recs)) scannedRecords = recs;
+      } catch (e) {}
+
+      try {
+        const cal = JSON.parse(localStorage.getItem(LS_KEYS.CALIBRATION) || "null");
+        if (cal) calibration = Object.assign({ offsetX: 0, offsetY: 0, showRoiDebug: false }, cal);
+      } catch (e) {}
+    }
+
+    function persistSetupState() {
+      const state = {
+        targetTab: document.getElementById("targetTabSelect")?.value || "",
+        evalType: document.getElementById("evalTypeInput")?.value || "小考",
+        examName: document.getElementById("examNameInput")?.value || "",
+        examDate: document.getElementById("examDateInput")?.value || "",
+        passScore: Number(document.getElementById("passScoreInput")?.value || 60),
+        fillThreshold: Number(document.getElementById("fillThresholdSlider")?.value || 0.35),
+        scoringRules: scoringRules,
+        answerKey: answerKey
+      };
+      try { localStorage.setItem(LS_KEYS.STATE, JSON.stringify(state)); } catch (e) {}
+    }
+
+    function persistRecords() {
+      try { localStorage.setItem(LS_KEYS.RECORDS, JSON.stringify(scannedRecords)); } catch (e) {}
+      updateScannedCounters();
+    }
+
+    function updateScannedCounters() {
+      const cnt = scannedRecords.length;
+      const b1 = document.getElementById("navScannedBadge");
+      const b2 = document.getElementById("scanCountPill");
+      if (b1) b1.innerText = cnt;
+      if (b2) b2.innerText = `已掃 ${cnt} 張`;
+    }
+
+    function onThresholdChange(val) {
+      document.getElementById("fillThresholdVal").innerText = Number(val).toFixed(2);
+      persistSetupState();
+    }
+
+    /* =====================================================================
+       4. 範本存取、彈性配分區隔與標準答案 UI
+    ===================================================================== */
+    function getTemplatesMap() {
+      try { return JSON.parse(localStorage.getItem(LS_KEYS.TEMPLATES) || "{}"); } catch (e) { return {}; }
+    }
+    function renderTemplateSelect() {
+      const sel = document.getElementById("templateSelect");
+      const map = getTemplatesMap();
+      const names = Object.keys(map);
+      sel.innerHTML = `<option value="">-- 選擇已儲存的設定範本（共 ${names.length} 組） --</option>` +
+        names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+    }
+    function saveCurrentTemplate() {
+      const defaultName = document.getElementById("examNameInput").value.trim() || "我的測驗範本";
+      const name = prompt("請輸入要儲存的範本名稱：", defaultName);
+      if (!name || !name.trim()) return;
+      const map = getTemplatesMap();
+      map[name.trim()] = {
+        evalType: document.getElementById("evalTypeInput").value,
+        passScore: Number(document.getElementById("passScoreInput").value || 60),
+        fillThreshold: Number(document.getElementById("fillThresholdSlider").value || 0.35),
+        scoringRules: JSON.parse(JSON.stringify(scoringRules)),
+        answerKey: JSON.parse(JSON.stringify(answerKey))
+      };
+      localStorage.setItem(LS_KEYS.TEMPLATES, JSON.stringify(map));
+      renderTemplateSelect();
+      document.getElementById("templateSelect").value = name.trim();
+      alert(`✅ 已儲存範本「${name.trim()}」！`);
+    }
+    function loadSelectedTemplate() {
+      const name = document.getElementById("templateSelect").value;
+      if (!name) return;
+      const tpl = getTemplatesMap()[name];
+      if (!tpl) return;
+      if (tpl.evalType) document.getElementById("evalTypeInput").value = tpl.evalType;
+      if (tpl.passScore !== undefined) document.getElementById("passScoreInput").value = tpl.passScore;
+      if (tpl.fillThreshold !== undefined) {
+        document.getElementById("fillThresholdSlider").value = tpl.fillThreshold;
+        document.getElementById("fillThresholdVal").innerText = Number(tpl.fillThreshold).toFixed(2);
+      }
+      scoringRules = Array.isArray(tpl.scoringRules) ? tpl.scoringRules : [];
+      answerKey = tpl.answerKey || {};
+      renderScoringRules();
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+    }
+    function deleteSelectedTemplate() {
+      const name = document.getElementById("templateSelect").value;
+      if (!name) { alert("請先選擇要刪除的範本！"); return; }
+      if (!confirm(`確定刪除範本「${name}」嗎？`)) return;
+      const map = getTemplatesMap();
+      delete map[name];
+      localStorage.setItem(LS_KEYS.TEMPLATES, JSON.stringify(map));
+      renderTemplateSelect();
+    }
+
+    function getQuestionPointsMap() {
+      const map = {};
+      const overlaps = [];
+      scoringRules.forEach(r => {
+        const s = parseInt(r.start, 10);
+        const e = parseInt(r.end, 10);
+        const p = Number(r.points);
+        if (isNaN(s) || isNaN(e) || isNaN(p) || s < 1 || e > 40 || s > e || p < 0) return;
+        for (let q = s; q <= e; q++) {
+          if (map[q] !== undefined) overlaps.push(q);
+          map[q] = p;
+        }
+      });
+      return { map, overlaps: Array.from(new Set(overlaps)) };
+    }
+
+    function validateScoringRules() {
+      const errBox = document.getElementById("scoringRulesError");
+      const { map, overlaps } = getQuestionPointsMap();
+      let invalidRange = false;
+      scoringRules.forEach(r => {
+        const s = parseInt(r.start, 10), e = parseInt(r.end, 10), p = Number(r.points);
+        if (isNaN(s) || isNaN(e) || isNaN(p) || s < 1 || e > 40 || s > e || p < 0) invalidRange = true;
+      });
+      const qs = Object.keys(map);
+      const totalPts = Math.round(qs.reduce((acc, q) => acc + map[q], 0) * 100) / 100;
+      document.getElementById("totalScoredQCount").innerText = qs.length;
+      document.getElementById("totalMaxScore").innerText = totalPts;
+
+      if (overlaps.length > 0) {
+        errBox.innerText = `⚠️ 題號重疊：第 ${overlaps.join("、")} 題重複設定了配分，請修正區段範圍！`;
+        errBox.classList.remove("hidden");
+        return { valid: false, map };
+      }
+      if (invalidRange) {
+        errBox.innerText = "⚠️ 配分區段的起迄題號必須介於 1～40 且起始題號 ≤ 結束題號！";
+        errBox.classList.remove("hidden");
+        return { valid: false, map };
+      }
+      errBox.classList.add("hidden");
+      return { valid: true, map };
+    }
+
+    function renderScoringRules() {
+      const box = document.getElementById("scoringRulesContainer");
+      box.innerHTML = scoringRules.map((r, idx) => `
+        <div class="flex flex-wrap items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs">
+          <span class="font-bold text-slate-600">第</span>
+          <input type="number" min="1" max="40" value="${r.start}" onchange="updateScoringRule(${idx},'start',this.value)" class="w-14 text-center border border-slate-300 rounded px-1 py-1 font-bold bg-white">
+          <span class="font-bold text-slate-600">～</span>
+          <input type="number" min="1" max="40" value="${r.end}" onchange="updateScoringRule(${idx},'end',this.value)" class="w-14 text-center border border-slate-300 rounded px-1 py-1 font-bold bg-white">
+          <span class="font-bold text-slate-600">題，每題</span>
+          <input type="number" min="0" max="100" step="0.5" value="${r.points}" onchange="updateScoringRule(${idx},'points',this.value)" class="w-16 text-center border border-slate-300 rounded px-1 py-1 font-bold bg-white text-blue-700">
+          <span class="font-bold text-slate-600">分</span>
+          <button type="button" onclick="removeScoringRuleRow(${idx})" class="ml-auto text-rose-600 hover:bg-rose-100 px-2 py-1 rounded font-bold">✕</button>
+        </div>
+      `).join("");
+      validateScoringRules();
+    }
+
+    function addScoringRuleRow() {
+      const maxEnd = scoringRules.reduce((m, r) => Math.max(m, parseInt(r.end, 10) || 0), 0);
+      const nextStart = Math.min(40, maxEnd + 1);
+      scoringRules.push({ start: nextStart, end: 40, points: 2.5 });
+      renderScoringRules();
+      renderAnswerKeyGrid();
+      persistSetupState();
+    }
+    function removeScoringRuleRow(idx) {
+      scoringRules.splice(idx, 1);
+      renderScoringRules();
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+    }
+    function updateScoringRule(idx, field, val) {
+      scoringRules[idx][field] = Number(val);
+      validateScoringRules();
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+    }
+
+    function renderAnswerKeyGrid() {
+      const grid = document.getElementById("answerKeyGrid");
+      const { map } = getQuestionPointsMap();
+      let setCount = 0;
+      let html = "";
+      for (let q = 1; q <= 40; q++) {
+        const cur = answerKey[String(q)] || "";
+        if (cur) setCount++;
+        const pts = map[q];
+        const scored = pts !== undefined;
+        html += `
+          <div class="flex items-center justify-between px-2 py-1 rounded-lg border ${scored ? "bg-white border-slate-200" : "bg-slate-100 border-slate-200 opacity-55"}">
+            <div class="flex items-center gap-1.5 min-w-[66px]">
+              <span class="text-xs font-extrabold text-slate-700 w-6 text-right">${q}.</span>
+              <span class="text-[10px] px-1 rounded ${scored ? "bg-blue-50 text-blue-700 font-bold" : "bg-slate-200 text-slate-500"}">${scored ? pts + "分" : "不計"}</span>
+            </div>
+            <div class="flex gap-1">
+              ${CHOICES.map(ch => `<button type="button" onclick="toggleAnswerKey(${q},'${ch}')" class="ans-btn ${cur === ch ? "selected" : ""}">${ch}</button>`).join("")}
+            </div>
+          </div>
+        `;
+      }
+      grid.innerHTML = html;
+      document.getElementById("ansKeySetCount").innerText = setCount;
+    }
+
+    function toggleAnswerKey(q, ch) {
+      const k = String(q);
+      answerKey[k] = (answerKey[k] === ch) ? "" : ch;
+      if (!answerKey[k]) delete answerKey[k];
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+    }
+
+    function applyQuickAnswerPaste() {
+      const raw = document.getElementById("quickAnswerPaste").value.toUpperCase().replace(/[^A-E]/g, "");
+      if (!raw) { alert("⚠️ 請輸入包含 A～E 的答案字串！"); return; }
+      for (let i = 0; i < Math.min(40, raw.length); i++) {
+        answerKey[String(i + 1)] = raw[i];
+      }
+      document.getElementById("quickAnswerPaste").value = "";
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+      alert(`✅ 已自動填入第 1～${Math.min(40, raw.length)} 題標準答案！`);
+    }
+
+    function clearAllAnswerKeys() {
+      if (!confirm("確定清空全部標準答案？")) return;
+      answerKey = {};
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+    }
+
+    function startAnswerKeyScanMode() {
+      isAnswerKeyScanMode = true;
+      document.getElementById("answerKeyModeBanner").classList.remove("hidden");
+      switchScannerTab("scan");
+      if (!isCameraRunning) toggleCamera();
+    }
+    function exitAnswerKeyScanMode() {
+      isAnswerKeyScanMode = false;
+      document.getElementById("answerKeyModeBanner").classList.add("hidden");
+      switchScannerTab("setup");
+    }
+
+    /* =====================================================================
+       5. 座標校準微調設定
+    ===================================================================== */
+    function toggleCalibrationBox() {
+      document.getElementById("calibrationBox").classList.toggle("hidden");
+    }
+    function applyCalibrationToUI() {
+      document.getElementById("calOffsetX").value = calibration.offsetX;
+      document.getElementById("calOffsetY").value = calibration.offsetY;
+      document.getElementById("calXVal").innerText = (calibration.offsetX * 100).toFixed(1) + "%";
+      document.getElementById("calYVal").innerText = (calibration.offsetY * 100).toFixed(1) + "%";
+      document.getElementById("chkShowRoiDebug").checked = Boolean(calibration.showRoiDebug);
+    }
+    function onCalibrationSlider() {
+      calibration.offsetX = Number(document.getElementById("calOffsetX").value);
+      calibration.offsetY = Number(document.getElementById("calOffsetY").value);
+      applyCalibrationToUI();
+      persistCalibration();
+    }
+    function resetCalibration() {
+      calibration.offsetX = 0;
+      calibration.offsetY = 0;
+      applyCalibrationToUI();
+      persistCalibration();
+    }
+    function persistCalibration() {
+      calibration.showRoiDebug = document.getElementById("chkShowRoiDebug").checked;
+      try { localStorage.setItem(LS_KEYS.CALIBRATION, JSON.stringify(calibration)); } catch (e) {}
+    }
+
+    /* =====================================================================
+       6. Web Audio 提示音與震動回饋
+    ===================================================================== */
+    let audioCtx = null;
+    function playBeep(freq, durationMs, count) {
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return;
+        if (!audioCtx) audioCtx = new AudioCtor();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const times = count || 1;
+        for (let i = 0; i < times; i++) {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq || 1046;
+          gain.gain.value = 0.18;
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          const startAt = audioCtx.currentTime + i * ((durationMs + 70) / 1000);
+          osc.start(startAt);
+          osc.stop(startAt + durationMs / 1000);
+        }
+      } catch (e) {}
+    }
+
+    /* =====================================================================
+       7. WebRTC 相機控制與 OpenCV.js 連續讀卡狀態機 (FSM)
+    ===================================================================== */
+    async function toggleCamera() {
+      if (isCameraRunning) {
+        stopCamera();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("⚠️ 目前瀏覽器不支援相機存取，請使用手機瀏覽器開啟或使用「🖼️ 匯入照片」測試！");
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 960 }
+          },
+          audio: false
+        });
+        const video = document.getElementById("cameraVideo");
+        video.srcObject = mediaStream;
+        await video.play();
+        isCameraRunning = true;
+        fsmState = "SEARCHING";
+        lockStartTime = 0;
+        removeStartTime = 0;
+        document.getElementById("btnToggleCamera").innerText = "⏹️ 停止鏡頭";
+        document.getElementById("btnToggleCamera").className = "flex-1 min-w-[120px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow";
+        document.getElementById("btnManualCapture").disabled = false;
+        updateFsmBadge("SEARCHING");
+        scanLoopRaf = requestAnimationFrame(processCameraFrame);
+      } catch (err) {
+        alert("❌ 無法開啟後置鏡頭：" + err.message);
+      }
+    }
+
+    function stopCamera() {
+      if (scanLoopRaf) cancelAnimationFrame(scanLoopRaf);
+      scanLoopRaf = null;
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      isCameraRunning = false;
+      const btn = document.getElementById("btnToggleCamera");
+      if (btn) {
+        btn.innerText = "▶️ 啟動後置鏡頭";
+        btn.className = "flex-1 min-w-[120px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow";
+      }
+      const capBtn = document.getElementById("btnManualCapture");
+      if (capBtn) capBtn.disabled = true;
+      const overlay = document.getElementById("overlayCanvas");
+      if (overlay) {
+        const ctx = overlay.getContext("2d");
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+      }
+      const pill = document.getElementById("fsmStatusPill");
+      if (pill) {
+        pill.innerText = "📷 相機已停止";
+        pill.className = "absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-slate-300 backdrop-blur";
+      }
+    }
+
+    function updateFsmBadge(state) {
+      const pill = document.getElementById("fsmStatusPill");
+      if (!pill) return;
+      const styles = {
+        SEARCHING: { txt: "🔍 尋找四角定位塊...", cls: "bg-slate-900/80 text-amber-300" },
+        LOCKING: { txt: "🎯 穩定對焦鎖定中...", cls: "bg-emerald-700/90 text-white" },
+        SCANNED: { txt: "⚡ 判讀完成！", cls: "bg-blue-600/95 text-white" },
+        WAIT_FOR_REMOVE: { txt: "✋ 請移開答案卡（防重複）", cls: "bg-purple-700/90 text-white" }
+      };
+      const s = styles[state] || styles.SEARCHING;
+      pill.innerText = s.txt;
+      pill.className = `absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold backdrop-blur ${s.cls}`;
+    }
+
+    function processCameraFrame() {
+      if (!isCameraRunning) return;
+      const video = document.getElementById("cameraVideo");
+      const overlay = document.getElementById("overlayCanvas");
+      const capCanvas = document.getElementById("captureCanvas");
+
+      if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !pendingDuplicateRecord) {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        if (vw > 0 && vh > 0) {
+          // 縮放至寬度 <= 640 加速即時偵測
+          const scale = Math.min(1, 640 / vw);
+          const cw = Math.round(vw * scale);
+          const ch = Math.round(vh * scale);
+          if (capCanvas.width !== cw || capCanvas.height !== ch) {
+            capCanvas.width = cw;
+            capCanvas.height = ch;
+            overlay.width = cw;
+            overlay.height = ch;
+          }
+          const capCtx = capCanvas.getContext("2d", { willReadFrequently: true });
+          capCtx.drawImage(video, 0, 0, cw, ch);
+
+          const oCtx = overlay.getContext("2d");
+          oCtx.clearRect(0, 0, cw, ch);
+
+          let src = null;
+          try {
+            src = cv.imread(capCanvas);
+            const corners = detectFourCornerMarkers(src);
+            const now = performance.now();
+
+            if (fsmState === "WAIT_FOR_REMOVE") {
+              if (!corners) {
+                if (removeStartTime === 0) removeStartTime = now;
+                if (now - removeStartTime >= REMOVE_HOLD_MS) {
+                  fsmState = "SEARCHING";
+                  removeStartTime = 0;
+                  updateFsmBadge("SEARCHING");
+                }
+              } else {
+                removeStartTime = 0;
+                drawOverlayQuad(oCtx, corners, "#a855f7");
+              }
+            } else if (corners) {
+              if (fsmState === "SEARCHING") {
+                fsmState = "LOCKING";
+                lockStartTime = now;
+                lockAnchorPts = corners;
+                updateFsmBadge("LOCKING");
+                drawOverlayQuad(oCtx, corners, "#facc15");
+              } else if (fsmState === "LOCKING") {
+                const drift = maxCornerDrift(lockAnchorPts, corners);
+                if (drift <= LOCK_MAX_DRIFT_PX) {
+                  drawOverlayQuad(oCtx, corners, "#22c55e");
+                  if (now - lockStartTime >= LOCK_HOLD_MS) {
+                    fsmState = "SCANNED";
+                    updateFsmBadge("SCANNED");
+                    // 使用原始高解析畫面執行精準透視判讀
+                    executeCardScanFromVideo(video, corners, scale);
+                    fsmState = "WAIT_FOR_REMOVE";
+                    removeStartTime = 0;
+                    updateFsmBadge("WAIT_FOR_REMOVE");
+                  }
+                } else {
+                  lockStartTime = now;
+                  lockAnchorPts = corners;
+                  drawOverlayQuad(oCtx, corners, "#facc15");
+                }
+              }
+            } else {
+              if (fsmState === "LOCKING") {
+                fsmState = "SEARCHING";
+                lockStartTime = 0;
+                lockAnchorPts = null;
+                updateFsmBadge("SEARCHING");
+              }
+            }
+          } catch (e) {
+            console.warn("OMR frame error:", e);
+          } finally {
+            if (src) src.delete();
+          }
+        }
+      }
+      scanLoopRaf = requestAnimationFrame(processCameraFrame);
+    }
+
+    function drawOverlayQuad(ctx, pts, color) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(pts.tl.x, pts.tl.y);
+      ctx.lineTo(pts.tr.x, pts.tr.y);
+      ctx.lineTo(pts.br.x, pts.br.y);
+      ctx.lineTo(pts.bl.x, pts.bl.y);
+      ctx.closePath();
+      ctx.stroke();
+      [pts.tl, pts.tr, pts.br, pts.bl].forEach(p => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+
+    function maxCornerDrift(a, b) {
+      return Math.max(
+        Math.hypot(a.tl.x - b.tl.x, a.tl.y - b.tl.y),
+        Math.hypot(a.tr.x - b.tr.x, a.tr.y - b.tr.y),
+        Math.hypot(a.bl.x - b.bl.x, a.bl.y - b.bl.y),
+        Math.hypot(a.br.x - b.br.x, a.br.y - b.br.y)
+      );
+    }
+
+    function manualCaptureFrame() {
+      if (!isCameraRunning || !cvReady) return;
+      const video = document.getElementById("cameraVideo");
+      const capCanvas = document.getElementById("captureCanvas");
+      capCanvas.width = video.videoWidth;
+      capCanvas.height = video.videoHeight;
+      capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0);
+      runSingleImageOcr(capCanvas);
+    }
+
+    function handleTestImageUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      if (!cvReady) {
+        alert("⏳ OpenCV.js 引擎仍在載入中，請稍候 2 秒再試！");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          const capCanvas = document.getElementById("captureCanvas");
+          const maxDim = 1400;
+          const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+          capCanvas.width = Math.round(img.width * sc);
+          capCanvas.height = Math.round(img.height * sc);
+          capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, capCanvas.width, capCanvas.height);
+          runSingleImageOcr(capCanvas);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function executeCardScanFromVideo(video, lowResCorners, scale) {
+      const capCanvas = document.getElementById("captureCanvas");
+      capCanvas.width = video.videoWidth;
+      capCanvas.height = video.videoHeight;
+      capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0);
+      const hiCorners = {
+        tl: { x: lowResCorners.tl.x / scale, y: lowResCorners.tl.y / scale },
+        tr: { x: lowResCorners.tr.x / scale, y: lowResCorners.tr.y / scale },
+        bl: { x: lowResCorners.bl.x / scale, y: lowResCorners.bl.y / scale },
+        br: { x: lowResCorners.br.x / scale, y: lowResCorners.br.y / scale }
+      };
+      let src = null;
+      try {
+        src = cv.imread(capCanvas);
+        evaluateAndHandleCard(src, hiCorners);
+      } finally {
+        if (src) src.delete();
+      }
+    }
+
+    function runSingleImageOcr(canvasEl) {
+      let src = null;
+      try {
+        src = cv.imread(canvasEl);
+        const corners = detectFourCornerMarkers(src);
+        if (!corners) {
+          alert("⚠️ 未能偵測到完整的四個角落實心黑塊！請確認答案卡四角完整入鏡且光線均勻（若是 A4 兩張並列圖，請先裁切為單張 A5）。");
+          return;
+        }
+        evaluateAndHandleCard(src, corners);
+      } catch (err) {
+        alert("❌ 影像判讀失敗：" + err.message);
+      } finally {
+        if (src) src.delete();
+      }
+    }
+
+    /* =====================================================================
+       8. OpenCV 四角定位塊偵測、透視拉直與 ROI 座標判讀核心
+    ===================================================================== */
+    function detectFourCornerMarkers(srcMat) {
+      const gray = new cv.Mat();
+      const blurred = new cv.Mat();
+      const bin = new cv.Mat();
+      const opened = new cv.Mat();
+      const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
+      const contours = new cv.MatVector();
+      const hierarchy = new cv.Mat();
+
+      try {
+        cv.cvtColor(srcMat, gray, cv.COLOR_RGBA2GRAY);
+        cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+        cv.adaptiveThreshold(blurred, bin, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 10);
+        // 開運算：斷開四角黑塊與外框細線的可能沾黏
+        cv.morphologyEx(bin, opened, cv.MORPH_OPEN, kernel);
+        cv.findContours(opened, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+
+        const W = srcMat.cols;
+        const H = srcMat.rows;
+        const imgArea = W * H;
+        const minArea = imgArea * 0.00025;
+        const maxArea = imgArea * 0.025;
+
+        const candidates = [];
+        for (let i = 0; i < contours.size(); i++) {
+          const cnt = contours.get(i);
+          const area = cv.contourArea(cnt);
+          if (area < minArea || area > maxArea) { cnt.delete(); continue; }
+          const rect = cv.boundingRect(cnt);
+          const aspect = rect.width / rect.height;
+          const extent = area / (rect.width * rect.height);
+          cnt.delete();
+          if (aspect >= 0.65 && aspect <= 1.45 && extent >= 0.65) {
+            candidates.push({
+              x: rect.x + rect.width / 2,
+              y: rect.y + rect.height / 2,
+              area: area,
+              extent: extent
+            });
+          }
+        }
+
+        if (candidates.length < 4) return null;
+
+        const midX = W / 2;
+        const midY = H / 2;
+        const quads = { tl: [], tr: [], bl: [], br: [] };
+        candidates.forEach(c => {
+          if (c.x < midX && c.y < midY) quads.tl.push(c);
+          else if (c.x >= midX && c.y < midY) quads.tr.push(c);
+          else if (c.x < midX && c.y >= midY) quads.bl.push(c);
+          else quads.br.push(c);
+        });
+
+        if (!quads.tl.length || !quads.tr.length || !quads.bl.length || !quads.br.length) return null;
+
+        // 每個象限挑選最靠近外角且實心度高的方塊
+        const pickCorner = (arr, refX, refY) => {
+          return arr.slice().sort((a, b) => {
+            const da = Math.hypot(a.x - refX, a.y - refY) / (a.extent + 0.1);
+            const db = Math.hypot(b.x - refX, b.y - refY) / (b.extent + 0.1);
+            return da - db;
+          })[0];
+        };
+
+        const tl = pickCorner(quads.tl, 0, 0);
+        const tr = pickCorner(quads.tr, W, 0);
+        const bl = pickCorner(quads.bl, 0, H);
+        const br = pickCorner(quads.br, W, H);
+
+        // 幾何合理性檢查（寬高比須為直式答案卡範圍，避免誤抓雜訊）
+        const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+        const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+        const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+        const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+        const avgW = (topW + botW) / 2;
+        const avgH = (leftH + rightH) / 2;
+        if (avgW < W * 0.25 || avgH < H * 0.30) return null;
+        const cardRatio = avgW / avgH;
+        if (cardRatio < 0.45 || cardRatio > 0.95) return null;
+        if (Math.abs(topW - botW) / avgW > 0.25 || Math.abs(leftH - rightH) / avgH > 0.25) return null;
+
+        return { tl, tr, bl, br };
+      } finally {
+        gray.delete();
+        blurred.delete();
+        bin.delete();
+        opened.delete();
+        kernel.delete();
+        contours.delete();
+        hierarchy.delete();
+      }
+    }
+
+    function evaluateAndHandleCard(srcMat, corners) {
+      const srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
+        corners.tl.x, corners.tl.y,
+        corners.tr.x, corners.tr.y,
+        corners.br.x, corners.br.y,
+        corners.bl.x, corners.bl.y
+      ]);
+      const dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
+        0, 0,
+        WARP_W, 0,
+        WARP_W, WARP_H,
+        0, WARP_H
+      ]);
+      const M = cv.getPerspectiveTransform(srcTri, dstTri);
+      const warped = new cv.Mat();
+      const gray = new cv.Mat();
+      const bin = new cv.Mat();
+
+      try {
+        cv.warpPerspective(srcMat, warped, M, new cv.Size(WARP_W, WARP_H));
+        cv.cvtColor(warped, gray, cv.COLOR_RGBA2GRAY);
+        cv.adaptiveThreshold(gray, bin, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 25, 11);
+
+        const threshold = Number(document.getElementById("fillThresholdSlider")?.value || 0.35);
+        const ox = calibration.offsetX || 0;
+        const oy = calibration.offsetY || 0;
+
+        const measureBubble = (nx, ny) => {
+          const cx = Math.round((nx + ox) * WARP_W);
+          const cy = Math.round((ny + oy) * WARP_H);
+          const rx = Math.max(4, Math.round(CARD_LAYOUT.bubbleRx * WARP_W));
+          const ry = Math.max(3, Math.round(CARD_LAYOUT.bubbleRy * WARP_H));
+          const x0 = Math.max(0, Math.min(WARP_W - 2, cx - rx));
+          const y0 = Math.max(0, Math.min(WARP_H - 2, cy - ry));
+          const rw = Math.min(WARP_W - x0, rx * 2);
+          const rh = Math.min(WARP_H - y0, ry * 2);
+          const roi = bin.roi(new cv.Rect(x0, y0, rw, rh));
+          const dark = cv.countNonZero(roi);
+          roi.delete();
+          return { ratio: dark / (rw * rh), cx, cy, rx, ry };
+        };
+
+        const pickSingleFromGroup = (items, groupThreshold) => {
+          const scored = items.map(it => {
+            const m = measureBubble(it.x, it.y);
+            return Object.assign({}, it, m);
+          });
+          const marked = scored.filter(s => s.ratio >= groupThreshold).sort((a, b) => b.ratio - a.ratio);
+          if (marked.length === 0) return { val: "", status: "BLANK", scored };
+          if (marked.length > 1 && marked[1].ratio >= groupThreshold && (marked[0].ratio - marked[1].ratio) < 0.14) {
+            return { val: marked[0].val, status: "MULTI", scored, marked };
+          }
+          return { val: marked[0].val, status: "OK", scored, marked };
+        };
+
+        // 1. 判讀基本資料區
+        const gradeRes = pickSingleFromGroup(CARD_LAYOUT.grade, threshold);
+        const classRes = pickSingleFromGroup(CARD_LAYOUT.classNo, threshold);
+        const tensRes = pickSingleFromGroup(CARD_LAYOUT.seatTens, threshold);
+        const onesRes = pickSingleFromGroup(CARD_LAYOUT.seatOnes, threshold);
+
+        const seatNumStr = (tensRes.val !== "" || onesRes.val !== "")
+          ? String(parseInt((tensRes.val || "0") + (onesRes.val || "0"), 10)).padStart(2, "0")
+          : "";
+
+        // 2. 判讀 1~40 題作答區
+        const answers = {};
+        const questionRoiResults = {};
+        const warnings = [];
+
+        for (let q = 1; q <= 40; q++) {
+          const isLeft = q <= 20;
+          const rowIdx = isLeft ? (q - 1) : (q - 21);
+          const ny = CARD_LAYOUT.questionsStartY + rowIdx * CARD_LAYOUT.questionsStepY;
+          const xs = isLeft ? CARD_LAYOUT.leftChoicesX : CARD_LAYOUT.rightChoicesX;
+          const group = CHOICES.map((ch, idx) => ({ val: ch, x: xs[idx], y: ny }));
+          const res = pickSingleFromGroup(group, threshold);
+          questionRoiResults[q] = res;
+          if (res.status === "OK") {
+            answers[String(q)] = res.val;
+          } else if (res.status === "MULTI") {
+            answers[String(q)] = res.val;
+            warnings.push(`第${q}題複選`);
+          }
+        }
+
+        // 若處於「掃描正解卡模式」：直接匯入全部偵測到的答案並切回設定頁
+        if (isAnswerKeyScanMode) {
+          answerKey = {};
+          let detectedCnt = 0;
+          for (let q = 1; q <= 40; q++) {
+            if (answers[String(q)]) {
+              answerKey[String(q)] = answers[String(q)];
+              detectedCnt++;
+            }
+          }
+          playBeep(1318, 120, 2);
+          if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+          renderAnswerKeyGrid();
+          recalcAllRecordsScores();
+          persistSetupState();
+          exitAnswerKeyScanMode();
+          alert(`🔑 正解卡掃描成功！已自動帶入 ${detectedCnt} 題標準答案，請於下方確認無誤。`);
+          return;
+        }
+
+        // 3. 計算總分、錯題與異常（僅計入有配分的題目）
+        const graded = gradeStudentAnswers(answers, questionRoiResults);
+        const combinedWarnings = [...warnings.filter(w => {
+          const qm = w.match(/\d+/);
+          return qm ? (getQuestionPointsMap().map[Number(qm[0])] !== undefined) : true;
+        }), ...graded.blankWarnings];
+
+        const record = {
+          grade: gradeRes.val || "",
+          classNo: classRes.val || "",
+          seatNo: seatNumStr || "",
+          studentKey: seatNumStr ? String(parseInt(seatNumStr, 10)) : "",
+          totalScore: graded.totalScore,
+          answers: answers,
+          wrongQuestions: graded.wrongQuestions,
+          warnings: Array.from(new Set(combinedWarnings)),
+          timestamp: new Date().toISOString()
+        };
+
+        // 4. 繪製 AR 視覺對答案縮圖
+        renderArThumbnail(warped, questionRoiResults, [gradeRes, classRes, tensRes, onesRes]);
+
+        // 5. 同座號防呆檢查
+        const dupIdx = record.studentKey
+          ? scannedRecords.findIndex(r => r.studentKey === record.studentKey && r.grade === record.grade && r.classNo === record.classNo)
+          : -1;
+
+        if (dupIdx !== -1) {
+          playBeep(440, 150, 2);
+          if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+          pendingDuplicateRecord = { record, dupIdx };
+          const oldRec = scannedRecords[dupIdx];
+          document.getElementById("duplicateModalBody").innerHTML =
+            `座號 <strong>${formatStudentId(record)}</strong> 已於清單中存在：<br>` +
+            `• 原紀錄總分：<strong>${oldRec.totalScore} 分</strong><br>` +
+            `• 新掃描總分：<strong>${record.totalScore} 分</strong><br><br>` +
+            `請問要覆蓋原成績，還是略過本次掃描？`;
+          document.getElementById("duplicateModal").classList.remove("hidden");
+        } else {
+          playBeep(1046, 100, 1);
+          if (navigator.vibrate) navigator.vibrate(70);
+          scannedRecords.push(record);
+          latestRecordIndex = scannedRecords.length - 1;
+          persistRecords();
+          updateArInfoCard(record);
+        }
+      } finally {
+        srcTri.delete();
+        dstTri.delete();
+        M.delete();
+        warped.delete();
+        gray.delete();
+        bin.delete();
+      }
+    }
+
+    function resolveDuplicateDecision(action) {
+      document.getElementById("duplicateModal").classList.add("hidden");
+      if (!pendingDuplicateRecord) return;
+      const { record, dupIdx } = pendingDuplicateRecord;
+      pendingDuplicateRecord = null;
+      if (action === "overwrite") {
+        scannedRecords[dupIdx] = record;
+        latestRecordIndex = dupIdx;
+        persistRecords();
+        updateArInfoCard(record);
+      }
+    }
+
+    function gradeStudentAnswers(answers, roiMap) {
+      const { map: ptsMap } = getQuestionPointsMap();
+      let total = 0;
+      const wrongQuestions = [];
+      const blankWarnings = [];
+
+      Object.keys(ptsMap).map(Number).sort((a, b) => a - b).forEach(q => {
+        const stuAns = answers[String(q)] || "";
+        const correctAns = answerKey[String(q)] || "";
+        const pts = ptsMap[q];
+        if (!stuAns) {
+          blankWarnings.push(`第${q}題漏畫`);
+          if (correctAns) wrongQuestions.push(q);
+          return;
+        }
+        if (correctAns && stuAns === correctAns) {
+          total += pts;
+        } else if (correctAns) {
+          wrongQuestions.push(q);
+        }
+      });
+
+      return {
+        totalScore: Math.round(total * 10) / 10,
+        wrongQuestions: wrongQuestions,
+        blankWarnings: blankWarnings
+      };
+    }
+
+    function recalcAllRecordsScores() {
+      scannedRecords.forEach(rec => {
+        const g = gradeStudentAnswers(rec.answers || {});
+        rec.totalScore = g.totalScore;
+        rec.wrongQuestions = g.wrongQuestions;
+      });
+      persistRecords();
+      if (latestRecordIndex >= 0 && scannedRecords[latestRecordIndex]) {
+        updateArInfoCard(scannedRecords[latestRecordIndex]);
+      }
+    }
+
+    function renderArThumbnail(warpedMat, questionRoiResults, headerGroups) {
+      const arCanvas = document.getElementById("arCanvas");
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = WARP_W;
+      tempCanvas.height = WARP_H;
+      cv.imshow(tempCanvas, warpedMat);
+
+      const ctx = arCanvas.getContext("2d");
+      ctx.clearRect(0, 0, arCanvas.width, arCanvas.height);
+      ctx.drawImage(tempCanvas, 0, 0, arCanvas.width, arCanvas.height);
+
+      const sx = arCanvas.width / WARP_W;
+      const sy = arCanvas.height / WARP_H;
+      const { map: ptsMap } = getQuestionPointsMap();
+
+      // 若開啟座標校準模式，繪製全部基本資料與 40 題淺藍 ROI 框
+      if (calibration.showRoiDebug) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(14, 165, 233, 0.7)";
+        ctx.lineWidth = 1;
+        headerGroups.forEach(g => {
+          (g.scored || []).forEach(b => {
+            ctx.strokeRect((b.cx - b.rx) * sx, (b.cy - b.ry) * sy, b.rx * 2 * sx, b.ry * 2 * sy);
+          });
+        });
+        ctx.restore();
+      }
+
+      for (let q = 1; q <= 40; q++) {
+        const res = questionRoiResults[q];
+        if (!res) continue;
+        const isScored = ptsMap[q] !== undefined;
+        const correctAns = answerKey[String(q)] || "";
+
+        if (calibration.showRoiDebug) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(14, 165, 233, 0.5)";
+          ctx.lineWidth = 1;
+          res.scored.forEach(b => {
+            ctx.strokeRect((b.cx - b.rx) * sx, (b.cy - b.ry) * sy, b.rx * 2 * sx, b.ry * 2 * sy);
+          });
+          ctx.restore();
+        }
+
+        if (!isScored) continue;
+
+        if (res.status === "BLANK" || res.status === "MULTI") {
+          // 黃框標記整題異常
+          const first = res.scored[0];
+          const last = res.scored[res.scored.length - 1];
+          ctx.save();
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 2;
+          ctx.strokeRect((first.cx - first.rx) * sx, (first.cy - first.ry) * sy, ((last.cx + last.rx) - (first.cx - first.rx)) * sx, first.ry * 2 * sy);
+          ctx.restore();
+        } else if (res.val) {
+          const picked = res.scored.find(b => b.val === res.val);
+          const isRight = correctAns && res.val === correctAns;
+          if (picked) {
+            ctx.save();
+            ctx.strokeStyle = isRight ? "#16a34a" : "#dc2626";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(picked.cx * sx, picked.cy * sy, Math.max(5, picked.rx * sx), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // 若答錯或漏畫且有正解，於正解處標示藍點
+        if (correctAns && res.val !== correctAns) {
+          const rightBubble = res.scored.find(b => b.val === correctAns);
+          if (rightBubble) {
+            ctx.save();
+            ctx.fillStyle = "#2563eb";
+            ctx.beginPath();
+            ctx.arc(rightBubble.cx * sx, rightBubble.cy * sy, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    function formatStudentId(rec) {
+      const g = rec.grade ? `${rec.grade}年` : "";
+      const c = rec.classNo ? `${rec.classNo}班` : "";
+      const s = rec.seatNo ? `${rec.seatNo}號` : "未劃座號";
+      return `${g}${c}${g || c ? " " : ""}${s}`;
+    }
+
+    function lookupStudentName(seatKey) {
+      const sh = getSelectedSheetObj();
+      if (!sh || !seatKey) return "";
+      const seatNum = parseInt(seatKey, 10);
+      const found = (sh.students || []).find(s => s.seat === seatNum);
+      return found ? found.name : "";
+    }
+
+    function updateArInfoCard(rec) {
+      document.getElementById("arVerifyCard").classList.remove("hidden");
+      const name = lookupStudentName(rec.studentKey);
+      const wrongTxt = rec.wrongQuestions.length > 0 ? rec.wrongQuestions.join(", ") : "全對 🎉";
+      document.getElementById("arHeadline").innerText =
+        `${formatStudentId(rec)}${name ? " " + name : ""}｜${rec.totalScore} 分`;
+      document.getElementById("arSubline").innerText = `錯題：${wrongTxt}`;
+
+      const warnBox = document.getElementById("arWarningsBox");
+      if (rec.warnings && rec.warnings.length > 0) {
+        warnBox.innerText = `🟡 需注意（${rec.warnings.length} 項）：${rec.warnings.slice(0, 8).join("、")}${rec.warnings.length > 8 ? "..." : ""}`;
+        warnBox.classList.remove("hidden");
+      } else {
+        warnBox.classList.add("hidden");
+      }
+
+      const wrongDetail = document.getElementById("arWrongDetailBox");
+      if (rec.wrongQuestions.length > 0) {
+        wrongDetail.innerHTML = `<div class="font-bold text-rose-700 mb-1">❌ 錯題明細（共 ${rec.wrongQuestions.length} 題）：</div>` +
+          rec.wrongQuestions.map(q =>
+            `<span class="inline-block mr-2 mb-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200">Q${q}: 選<strong>${rec.answers[String(q)] || "空"}</strong> / 正<strong class="text-blue-700">${answerKey[String(q)] || "-"}</strong></span>`
+          ).join("");
+      } else {
+        wrongDetail.innerHTML = `<div class="font-bold text-emerald-700">🎉 本張答案卡計分題全部答對！</div>`;
+      }
+    }
+
+    /* =====================================================================
+       9. 單筆微調彈窗
+    ===================================================================== */
+    function openLatestRecordEditor() {
+      if (latestRecordIndex >= 0 && scannedRecords[latestRecordIndex]) {
+        openRecordEditor(latestRecordIndex);
+      }
+    }
+
+    function openRecordEditor(idx) {
+      const rec = scannedRecords[idx];
+      if (!rec) return;
+      editingRecordIndex = idx;
+      editingDraftAnswers = Object.assign({}, rec.answers || {});
+      document.getElementById("editRecGrade").value = rec.grade || "";
+      document.getElementById("editRecClass").value = rec.classNo || "";
+      document.getElementById("editRecSeat").value = rec.studentKey || "";
+      renderEditRecQuestionsGrid();
+      document.getElementById("recordEditModal").classList.remove("hidden");
+    }
+
+    function renderEditRecQuestionsGrid() {
+      const { map: ptsMap } = getQuestionPointsMap();
+      const box = document.getElementById("editRecQuestionsGrid");
+      let html = "";
+      for (let q = 1; q <= 40; q++) {
+        if (ptsMap[q] === undefined) continue;
+        const cur = editingDraftAnswers[String(q)] || "";
+        const right = answerKey[String(q)] || "";
+        const isOk = cur && right && cur === right;
+        html += `
+          <div class="flex items-center justify-between px-2 py-1 rounded-lg border ${isOk ? "bg-emerald-50/50 border-emerald-200" : "bg-white border-slate-200"}">
+            <span class="text-xs font-bold text-slate-700">Q${q} <span class="text-[10px] text-blue-600">(正:${right || "-"})</span></span>
+            <div class="flex gap-1">
+              ${CHOICES.map(ch => `<button type="button" onclick="toggleEditDraftAns(${q},'${ch}')" class="ans-btn ${cur === ch ? "selected" : ""}">${ch}</button>`).join("")}
+            </div>
+          </div>
+        `;
+      }
+      box.innerHTML = html;
+      const g = gradeStudentAnswers(editingDraftAnswers);
+      document.getElementById("editRecLiveScore").innerText = `${g.totalScore} 分`;
+    }
+
+    function toggleEditDraftAns(q, ch) {
+      const k = String(q);
+      editingDraftAnswers[k] = (editingDraftAnswers[k] === ch) ? "" : ch;
+      if (!editingDraftAnswers[k]) delete editingDraftAnswers[k];
+      renderEditRecQuestionsGrid();
+    }
+
+    function closeRecordEditModal() {
+      document.getElementById("recordEditModal").classList.add("hidden");
+      editingRecordIndex = -1;
+    }
+
+    function saveEditedRecord() {
+      if (editingRecordIndex < 0 || !scannedRecords[editingRecordIndex]) return;
+      const rec = scannedRecords[editingRecordIndex];
+      const seatRaw = document.getElementById("editRecSeat").value.trim();
+      const seatNum = parseInt(seatRaw, 10);
+      rec.grade = document.getElementById("editRecGrade").value.trim();
+      rec.classNo = document.getElementById("editRecClass").value.trim();
+      rec.seatNo = !isNaN(seatNum) && seatNum > 0 ? String(seatNum).padStart(2, "0") : "";
+      rec.studentKey = !isNaN(seatNum) && seatNum > 0 ? String(seatNum) : "";
+      rec.answers = Object.assign({}, editingDraftAnswers);
+
+      const g = gradeStudentAnswers(rec.answers);
+      rec.totalScore = g.totalScore;
+      rec.wrongQuestions = g.wrongQuestions;
+      rec.warnings = g.blankWarnings;
+
+      persistRecords();
+      if (editingRecordIndex === latestRecordIndex) updateArInfoCard(rec);
+      if (document.getElementById("tab-stats").classList.contains("active")) renderStatsDashboard();
+      closeRecordEditModal();
+    }
+
+    /* =====================================================================
+       10. 統計儀表板與批次寫入試算表
+    ===================================================================== */
+    function computeClassSummary() {
+      const passLine = Number(document.getElementById("passScoreInput")?.value || 60);
+      const count = scannedRecords.length;
+      if (count === 0) {
+        return { count: 0, average: 0, max: 0, min: 0, passCount: 0, passRate: 0, dist: [0, 0, 0, 0, 0], topWrong: [] };
+      }
+      const scores = scannedRecords.map(r => Number(r.totalScore) || 0);
+      const sum = scores.reduce((a, b) => a + b, 0);
+      const avg = Math.round((sum / count) * 10) / 10;
+      const max = Math.max(...scores);
+      const min = Math.min(...scores);
+      const passCount = scores.filter(s => s >= passLine).length;
+      const passRate = Math.round((passCount / count) * 1000) / 10;
+
+      const dist = [0, 0, 0, 0, 0]; // 90+, 80-89, 70-79, 60-69, <60
+      scores.forEach(s => {
+        if (s >= 90) dist[0]++;
+        else if (s >= 80) dist[1]++;
+        else if (s >= 70) dist[2]++;
+        else if (s >= 60) dist[3]++;
+        else dist[4]++;
+      });
+
+      // 錯題排行榜 Top 5
+      const { map: ptsMap } = getQuestionPointsMap();
+      const wrongStats = [];
+      Object.keys(ptsMap).map(Number).forEach(q => {
+        const right = answerKey[String(q)] || "";
+        if (!right) return;
+        let wrongCnt = 0;
+        const choiceCounts = {};
+        scannedRecords.forEach(r => {
+          const ans = (r.answers && r.answers[String(q)]) || "未劃";
+          if (ans !== right) {
+            wrongCnt++;
+            choiceCounts[ans] = (choiceCounts[ans] || 0) + 1;
+          }
+        });
+        if (wrongCnt > 0) {
+          const topChoice = Object.entries(choiceCounts).sort((a, b) => b[1] - a[1])[0][0];
+          wrongStats.push({
+            q: q,
+            wrongCount: wrongCnt,
+            rate: Math.round((wrongCnt / count) * 1000) / 10,
+            topChoice: topChoice
+          });
+        }
+      });
+      wrongStats.sort((a, b) => b.wrongCount - a.wrongCount || a.q - b.q);
+
+      return { count, average: avg, max, min, passCount, passRate, dist, topWrong: wrongStats.slice(0, 5) };
+    }
+
+    function renderStatsDashboard() {
+      const s = computeClassSummary();
+      document.getElementById("statCount").innerText = s.count;
+      document.getElementById("statAvg").innerText = s.count > 0 ? s.average : "-";
+      document.getElementById("statHiLo").innerText = s.count > 0 ? `${s.max} / ${s.min}` : "- / -";
+      document.getElementById("statPass").innerText = `${s.passCount} (${s.passRate}%)`;
+
+      // 缺號提醒
+      const sh = getSelectedSheetObj();
+      const scannedSeatSet = new Set(scannedRecords.map(r => parseInt(r.studentKey, 10)).filter(n => !isNaN(n)));
+      let expectedSeats = [];
+      if (sh && sh.students && sh.students.length > 0) {
+        expectedSeats = sh.students.map(st => st.seat);
+      } else if (scannedSeatSet.size > 0) {
+        const maxSeat = Math.max(...scannedSeatSet);
+        expectedSeats = Array.from({ length: maxSeat }, (_, i) => i + 1);
+      }
+      const missingSeats = expectedSeats.filter(seat => !scannedSeatSet.has(seat));
+      const missBanner = document.getElementById("missingSeatsBanner");
+      if (s.count === 0) {
+        missBanner.innerText = "尚未掃描任何答案卡，請切換至「📷 2. 極速讀卡」開始掃描。";
+        missBanner.className = "bg-slate-100 border border-slate-200 text-slate-600 rounded-xl p-3 text-xs sm:text-sm font-semibold";
+      } else if (missingSeats.length > 0) {
+        missBanner.innerText = `⚠️ 缺掃提醒（共 ${missingSeats.length} 位）：${missingSeats.map(n => String(n).padStart(2, "0")).join("、")} 號`;
+        missBanner.className = "bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-3 text-xs sm:text-sm font-bold";
+      } else {
+        missBanner.innerText = "✅ 全班名冊座號皆已完成掃描，無缺號！";
+        missBanner.className = "bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl p-3 text-xs sm:text-sm font-bold";
+      }
+
+      // 分數級距橫向長條圖
+      const labels = [
+        { name: "90–100 分", color: "bg-emerald-500" },
+        { name: "80–89 分", color: "bg-blue-500" },
+        { name: "70–79 分", color: "bg-sky-500" },
+        { name: "60–69 分", color: "bg-amber-500" },
+        { name: "59 分以下", color: "bg-rose-500" }
+      ];
+      const maxBar = Math.max(1, ...s.dist);
+      document.getElementById("scoreDistBars").innerHTML = labels.map((lb, idx) => {
+        const val = s.dist[idx];
+        const pct = Math.round((val / maxBar) * 100);
+        return `
+          <div class="flex items-center gap-2">
+            <span class="w-16 font-bold text-slate-600 shrink-0">${lb.name}</span>
+            <div class="flex-1 bg-slate-100 rounded-full h-4 overflow-hidden">
+              <div class="${lb.color} h-full rounded-full transition-all" style="width:${pct}%"></div>
+            </div>
+            <span class="w-10 text-right font-extrabold text-slate-700">${val} 人</span>
+          </div>
+        `;
+      }).join("");
+
+      // 錯題排行榜 Top 5
+      const topEl = document.getElementById("topWrongList");
+      if (s.topWrong.length === 0) {
+        topEl.innerHTML = `<div class="text-slate-400 py-4 text-center">尚無錯題統計資料</div>`;
+      } else {
+        topEl.innerHTML = s.topWrong.map((item, idx) => `
+          <div class="flex items-center justify-between bg-rose-50/70 border border-rose-200 rounded-lg px-2.5 py-1.5">
+            <div>
+              <span class="font-extrabold text-rose-700">#${idx + 1} 第 ${item.q} 題</span>
+              <span class="text-slate-500 ml-1">(正解：${answerKey[String(item.q)] || "-"})</span>
+            </div>
+            <div class="text-right">
+              <span class="font-extrabold text-rose-600">錯 ${item.rate}%</span>
+              <span class="ml-1 text-[11px] bg-white border border-rose-200 px-1.5 py-0.5 rounded">最多誤選 ${item.topChoice}</span>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      // 寫入目標摘要
+      const targetTab = document.getElementById("targetTabSelect")?.value || "未選擇";
+      const evalType = document.getElementById("evalTypeInput")?.value || "小考";
+      const examName = document.getElementById("examNameInput")?.value || "未填寫測驗名稱";
+      document.getElementById("uploadTargetSummary").innerHTML =
+        `📌 寫入目標分頁：<strong>${escapeHtml(targetTab)}</strong> ｜ 類型/科目：<strong>${escapeHtml(evalType)}</strong> ｜ 測驗名稱：<strong>${escapeHtml(examName)}</strong>`;
+
+      // 學生暫存清單（依座號排序顯示）
+      const tbody = document.getElementById("recordsTableBody");
+      const indexed = scannedRecords.map((r, i) => ({ r, i }))
+        .sort((a, b) => (parseInt(a.r.studentKey, 10) || 999) - (parseInt(b.r.studentKey, 10) || 999));
+
+      if (indexed.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">尚無掃描紀錄</td></tr>`;
+      } else {
+        tbody.innerHTML = indexed.map(({ r, i }) => {
+          const name = lookupStudentName(r.studentKey) || "-";
+          const warnTxt = r.warnings && r.warnings.length > 0 ? `🟡${r.warnings.length}異常` : "";
+          const wrongTxt = r.wrongQuestions.length > 0 ? `錯${r.wrongQuestions.length}題` : "全對";
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 px-2 font-bold text-slate-800">${escapeHtml(formatStudentId(r))}</td>
+              <td class="py-2 px-2 text-slate-600">${escapeHtml(name)}</td>
+              <td class="py-2 px-2 text-right font-extrabold ${r.totalScore < Number(document.getElementById("passScoreInput").value || 60) ? "text-rose-600" : "text-emerald-700"}">${r.totalScore}</td>
+              <td class="py-2 px-2 text-xs text-slate-500">${wrongTxt} ${warnTxt}</td>
+              <td class="py-2 px-2 text-right space-x-1 whitespace-nowrap">
+                <button type="button" onclick="openRecordEditor(${i})" class="text-blue-600 font-bold hover:underline">微調</button>
+                <button type="button" onclick="deleteScannedRecord(${i})" class="text-rose-600 font-bold hover:underline">刪</button>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      }
+    }
+
+    function deleteScannedRecord(idx) {
+      if (!confirm("確定刪除此筆暫存成績？")) return;
+      scannedRecords.splice(idx, 1);
+      if (latestRecordIndex === idx) latestRecordIndex = scannedRecords.length - 1;
+      persistRecords();
+      renderStatsDashboard();
+    }
+
+    function clearAllScannedRecords() {
+      if (scannedRecords.length === 0) return;
+      if (!confirm(`確定清空本機暫存的 ${scannedRecords.length} 筆讀卡成績？`)) return;
+      scannedRecords = [];
+      latestRecordIndex = -1;
+      document.getElementById("arVerifyCard").classList.add("hidden");
+      persistRecords();
+      renderStatsDashboard();
+    }
+
+    function uploadClassScoresBatch() {
+      const targetTab = document.getElementById("targetTabSelect").value;
+      const evalType = document.getElementById("evalTypeInput").value.trim() || "小考";
+      const examName = document.getElementById("examNameInput").value.trim();
+      const examDate = document.getElementById("examDateInput").value.trim();
+
+      if (!targetTab) { alert("⚠️ 請先至「測驗設定」選擇目標班級分頁！"); switchScannerTab("setup"); return; }
+      if (!examName) { alert("⚠️ 請先填寫「測驗名稱」再上傳！"); switchScannerTab("setup"); return; }
+      if (scannedRecords.length === 0) { alert("⚠️ 目前沒有可上傳的讀卡紀錄！"); return; }
+
+      const missingSeatRecs = scannedRecords.filter(r => !r.studentKey);
+      if (missingSeatRecs.length > 0) {
+        alert(`⚠️ 有 ${missingSeatRecs.length} 筆答案卡尚未辨識出座號，請先於下方清單點擊「微調」補填座號再上傳！`);
+        return;
+      }
+
+      const summary = computeClassSummary();
+      const sh = getSelectedSheetObj();
+      const payload = {
+        targetTab: targetTab,
+        evalType: evalType,
+        subject: sh && sh.isMainSheet ? evalType : (sh ? sh.subject : ""),
+        examName: examName,
+        examDate: examDate,
+        scoringRules: scoringRules,
+        answerKey: answerKey,
+        records: scannedRecords,
+        summary: {
+          count: summary.count,
+          average: summary.average,
+          max: summary.max,
+          min: summary.min,
+          passRate: summary.passRate,
+          topWrong: summary.topWrong
+        }
+      };
+
+      if (!confirm(`確定將【${scannedRecords.length} 位學生】的成績批次寫入分頁「${targetTab}」（測驗：${examName}）嗎？`)) return;
+
+      if (typeof google === "undefined" || !google.script || !google.script.run) {
+        alert("本機預覽模式：已完成資料打包，請部署至 GAS 後執行實際寫入。\n" + JSON.stringify(payload.summary));
+        return;
+      }
+
+      showLoading("🚀 正在批次寫入整班成績與統計紀錄至 Google 試算表...");
+      google.script.run
+        .withSuccessHandler(res => {
+          hideLoading();
+          if (res && res.success) {
+            const msg =
+              `✅ 上傳成功！\n\n` +
+              `• 寫入分頁：${res.sheetName} 第 ${res.colLetter} 欄${res.isOverwrite ? "（覆蓋原欄）" : "（新增欄位）"}\n` +
+              `• 寫入人數：${res.writtenCount} 位\n` +
+              `• 班級平均：${res.stats ? res.stats.avg : summary.average} ｜ 及格率：${res.stats ? res.stats.passRate : summary.passRate}%\n` +
+              `• 摘要已備份至 [讀卡統計紀錄] 分頁。\n\n` +
+              `是否要清空本機暫存紀錄，準備掃描下一班？`;
+            if (confirm(msg)) {
+              scannedRecords = [];
+              latestRecordIndex = -1;
+              document.getElementById("arVerifyCard").classList.add("hidden");
+              persistRecords();
+              renderStatsDashboard();
+            }
+          } else {
+            alert("⚠️ 寫入回傳異常，請檢查試算表內容。");
+          }
+        })
+        .withFailureHandler(err => {
+          hideLoading();
+          alert("❌ 批次上傳失敗：" + err.message);
+        })
+        .batchSaveClassScores(payload);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+  </script>
+
+  <!-- 延遲載入 OpenCV.js 4.8.0 (零後端費用、純瀏覽器端計算) -->
+  <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady()"></script>
+</body>
+</html>

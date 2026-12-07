@@ -28,6 +28,39 @@
       return "";
     }
 
+    // 開啟獨立 OMR 極速讀卡模組 (?page=scanner)
+    function openOmrScannerModule() {
+      const clientBase = resolveBaseWebAppUrl();
+      if (clientBase) {
+        const scannerUrl = clientBase + "?page=scanner";
+        const win = window.open(scannerUrl, "_blank");
+        if (!win) window.top.location.href = scannerUrl;
+        return;
+      }
+      if (typeof google !== "undefined" && google.script && google.script.run) {
+        if (typeof showLoading === "function") showLoading("⚡ 正在取得 OMR 極速讀卡模組網址...");
+        google.script.run
+          .withSuccessHandler(res => {
+            if (typeof hideLoading === "function") hideLoading();
+            if (res && res.success && res.scannerUrl) {
+              const win = window.open(res.scannerUrl, "_blank");
+              if (!win) {
+                prompt("請複製以下 OMR 極速讀卡網址並於手機瀏覽器開啟：", res.scannerUrl);
+              }
+            } else {
+              alert("⚠️ 尚未取得已部署的 Web App 網址，請先於 Apps Script 完成「部署為網頁應用程式」後再使用！");
+            }
+          })
+          .withFailureHandler(err => {
+            if (typeof hideLoading === "function") hideLoading();
+            alert("❌ 無法取得讀卡模組網址：" + err.message);
+          })
+          .getScannerWebAppUrl();
+      } else {
+        alert("⚠️ 請於已部署的 Google Apps Script Web App 環境開啟 OMR 極速讀卡模組。");
+      }
+    }
+
     function openParentShareModal() {
       const modal = document.getElementById('parentShareModal');
       if (modal) modal.style.display = 'flex';
@@ -1978,6 +2011,9 @@
 
     <!-- 右側功能按鈕 -->
     <div class="header-actions">
+      <button class="btn-action" id="btnOpenOmrScanner" style="background:#4f46e5; border-color:#4338ca; font-weight:bold;" onclick="openOmrScannerModule()">
+        <span>⚡</span> <span class="btn-text-full">OMR 答案卡讀卡</span><span class="btn-text-short">讀卡</span>
+      </button>
       <button class="btn-action" style="background:#10b981; border-color:#059669; font-weight:bold;" onclick="openParentShareModal()">
         <span>📱</span> <span class="btn-text-full">分享家長端 (QR Code)</span><span class="btn-text-short">分享</span>
       </button>

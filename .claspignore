@@ -3,7 +3,9 @@
 
 # 僅允許上傳 GAS 原始碼與介面
 !Code.gs
+!ScannerService.gs
 !TeacherHub.html
+!Scanner.html
 !SubjectDashboard.html
 !SidebarQA.html
 !Index.html
