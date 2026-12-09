@@ -175,12 +175,23 @@
           </button>
         </div>
 
+        <!-- 快速總題數自動算 100 分（無法整除時餘數不計入每題） -->
+        <div class="flex flex-wrap items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-2 text-xs">
+          <span class="font-bold text-indigo-900">⚡ 快速以滿分 100 自動配分：共</span>
+          <input type="number" id="quickTotalQuestionsInput" min="1" max="40" value="20" onchange="autoCalc100FromTotalQuestions()" class="w-16 text-center border border-indigo-300 rounded-lg px-1.5 py-1 font-extrabold text-indigo-800 bg-white">
+          <span class="font-bold text-indigo-900">題</span>
+          <button type="button" onclick="autoCalc100FromTotalQuestions()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
+            套用計算
+          </button>
+          <span id="scoringRemainderHint" class="text-[11px] font-semibold text-indigo-700 ml-auto">每題 5 分（滿分 100）</span>
+        </div>
+
         <div id="scoringRulesContainer" class="space-y-2"></div>
 
         <div id="scoringRulesError" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2"></div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs sm:text-sm">
-          <span>有效計分題數：<strong id="totalScoredQCount" class="text-blue-700">40</strong> 題（未配分題號自動忽略）</span>
+          <span>有效計分題數：<strong id="totalScoredQCount" class="text-blue-700">20</strong> 題（未配分題號自動忽略）</span>
           <span>測驗總分：<strong id="totalMaxScore" class="text-emerald-700 text-base">100</strong> 分</span>
         </div>
       </div>
@@ -516,8 +527,7 @@
     let initSheetsData = [];
     let resolvedWebAppUrl = "";
     let scoringRules = [
-      { start: 1, end: 20, points: 2.5 },
-      { start: 21, end: 40, points: 2.5 }
+      { start: 1, end: 20, points: 5 }
     ];
     let answerKey = {};
     let scannedRecords = [];
@@ -891,6 +901,23 @@
       document.getElementById("totalScoredQCount").innerText = qs.length;
       document.getElementById("totalMaxScore").innerText = totalPts;
 
+      const quickInput = document.getElementById("quickTotalQuestionsInput");
+      if (quickInput && qs.length > 0 && document.activeElement !== quickInput) {
+        quickInput.value = qs.length;
+      }
+      const remHint = document.getElementById("scoringRemainderHint");
+      if (remHint) {
+        if (qs.length > 0 && scoringRules.length === 1) {
+          const perQ = scoringRules[0].points;
+          const rem = Math.round((100 - totalPts) * 100) / 100;
+          remHint.innerText = rem > 0
+            ? `每題 ${perQ} 分（餘 ${rem} 分不計入每題）`
+            : `每題 ${perQ} 分（總分 ${totalPts} 分）`;
+        } else {
+          remHint.innerText = `多區段自訂配分（總分 ${totalPts} 分）`;
+        }
+      }
+
       if (overlaps.length > 0) {
         errBox.innerText = `⚠️ 題號重疊：第 ${overlaps.join("、")} 題重複設定了配分，請修正區段範圍！`;
         errBox.classList.remove("hidden");
@@ -937,8 +964,38 @@
       recalcAllRecordsScores();
       persistSetupState();
     }
+    function autoCalc100FromTotalQuestions() {
+      const inp = document.getElementById("quickTotalQuestionsInput");
+      if (!inp) return;
+      let n = parseInt(inp.value, 10);
+      if (isNaN(n) || n < 1) n = 1;
+      if (n > 40) n = 40;
+      inp.value = n;
+      // 自動以 100 分整除計算每題分數；無法整除時餘數不計入每題（無條件捨去取整數）
+      const perQ = Math.floor(100 / n);
+      scoringRules = [{ start: 1, end: n, points: perQ }];
+      renderScoringRules();
+      renderAnswerKeyGrid();
+      recalcAllRecordsScores();
+      persistSetupState();
+    }
+
     function updateScoringRule(idx, field, val) {
       scoringRules[idx][field] = Number(val);
+      // 單一配分區段時，調整起迄題數自動以 100 分整除重算每題分數（餘數不計入每題）
+      if (scoringRules.length === 1 && (field === "start" || field === "end")) {
+        const s = parseInt(scoringRules[0].start, 10);
+        const e = parseInt(scoringRules[0].end, 10);
+        if (!isNaN(s) && !isNaN(e) && s >= 1 && e <= 40 && e >= s) {
+          const count = e - s + 1;
+          scoringRules[0].points = Math.floor(100 / count);
+          renderScoringRules();
+          renderAnswerKeyGrid();
+          recalcAllRecordsScores();
+          persistSetupState();
+          return;
+        }
+      }
       validateScoringRules();
       renderAnswerKeyGrid();
       recalcAllRecordsScores();
