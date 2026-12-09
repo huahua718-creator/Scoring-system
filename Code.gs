@@ -649,8 +649,6 @@ function onOpen() {
   ui.createMenu("🔗 分享試算表給導師")
     .addItem("📊 產生目前試算表總成績分享連結", "shareActiveSheetSummarySpreadsheetUI")
     .addItem("☑️ 選擇要分享的欄位產生連結...", "showShareSelectedColumnsDialog")
-    .addSeparator()
-    .addItem("🛠️ 檢查/設定 [System_Settings] 導師試算表 ID 對照清單", "initSystemSettingsSheet")
     .addToUi();
 }
 
@@ -3123,36 +3121,37 @@ function initSystemSettingsSheet() {
     ["UPLOAD_FOLDER_ID", ""],
     ["BACKUP_FOLDER_ID", ""],
     ["BG_FOLDER_ID", ""],
-    ["LOGO_KEYWORD", "logo"]
+    ["LOGO_KEYWORD", "logo"],
+    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"]
   ];
 
-  for (let i = 0; i < leftHeaders.length; i++) {
-    const r = i + 1;
-    const currentKey = sheet.getRange(r, 1).getValue();
-    if (!currentKey) {
-      sheet.getRange(r, 1).setValue(leftHeaders[i][0]);
-      sheet.getRange(r, 2).setValue(leftHeaders[i][1]);
-    }
+  // 檢查標題列與既有鍵值，僅補充缺少的參數（不覆蓋已填寫數值）
+  if (!String(sheet.getRange(1, 1).getValue() || "").trim()) {
+    sheet.getRange(1, 1, 1, 2).setValues([leftHeaders[0]]);
+  }
+  const lastRow = Math.max(sheet.getLastRow(), 1);
+  const existingKeys = new Set();
+  if (lastRow >= 2) {
+    sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().forEach(r => {
+      const k = String(r[0] || "").trim();
+      if (k) existingKeys.add(k);
+    });
   }
 
-  // 設定 D:H 欄 (班級與導師試算表對照表)
-  const rightHeaders = [
-    ["Class_Code", "Homeroom_SS_ID", "Target_Sheet_Name", "Key_Column_Name", "Subject_Column"],
-    ["101", "", "導師成績總表", "座號", "理化"],
-    ["102", "", "導師成績總表", "座號", "理化"],
-    ["103", "", "導師成績總表", "座號", "理化"]
-  ];
-
-  if (!sheet.getRange(1, 4).getValue()) {
-    sheet.getRange(1, 4, rightHeaders.length, 5).setValues(rightHeaders);
+  let appendRow = lastRow;
+  for (let i = 1; i < leftHeaders.length; i++) {
+    const [key, defaultVal] = leftHeaders[i];
+    if (!existingKeys.has(key)) {
+      appendRow++;
+      sheet.getRange(appendRow, 1, 1, 2).setNumberFormat("@").setValues([[key, defaultVal]]);
+    }
   }
 
   // 美化標題列
   sheet.getRange("A1:B1").setBackground("#34495e").setFontColor("#ffffff").setFontWeight("bold");
-  sheet.getRange("D1:H1").setBackground("#2c3e50").setFontColor("#ffffff").setFontWeight("bold");
-  sheet.autoResizeColumns(1, 8);
+  sheet.autoResizeColumns(1, 2);
 
-  ui.alert("✅ [System_Settings] 分頁建立/檢查完成！請至該分頁填入您的 API Key、資料夾 ID 與各班導師試算表 ID。");
+  ui.alert("✅ [System_Settings] 基礎設定分頁建立/檢查完成！請確認您的教師 PIN 碼、API Key、資料夾 ID 與 Vercel 讀卡網址 (VERCEL_SCANNER_URL)。");
 }
 
 
@@ -3336,28 +3335,28 @@ function generateSystemManualSheet() {
 
   // 3.3 System_Settings 分頁規範
   sheet.getRange(curRow, 1, 1, 8).merge()
-    .setValue("📌 範本三：[System_Settings] 基礎設定分頁（A:B欄為全域參數，D:H欄為班級與跨檔對照表）")
+    .setValue("📌 範本三：[System_Settings] 基礎設定分頁（A:B 欄為全域系統參數）")
     .setFontWeight("bold")
     .setFontColor("#2c5282");
   sheet.setRowHeight(curRow, 24);
   curRow++;
 
   const settingsTemplate = [
-    ["項目 (Key)", "設定值 (Value)", "", "Class_Code", "Homeroom_SS_ID", "Target_Sheet_Name", "Key_Column_Name", "Subject_Column"],
-    ["TEACHER_PIN", "1234", "", "101", "1A2b3C... (101導師檔ID)", "導師成績總表", "座號", "理化"],
-    ["GEMINI_API_KEY", "AIzaSy... (API金鑰)", "", "102", "9Z8y7X... (102導師檔ID)", "導師成績總表", "座號", "理化"],
-    ["UPLOAD_FOLDER_ID", "1A2b3C... (資料夾ID)", "", "103", "3M4n5O... (103導師檔ID)", "導師成績總表", "座號", "理化"],
-    ["BACKUP_FOLDER_ID", "4D5e6F... (資料夾ID)", "", "國二愛", "當前試算表或跨檔ID", "導師成績總表", "座號", "理化"],
-    ["BG_FOLDER_ID", "7G8h9I... (資料夾ID)", "", "說明：", "D:H 欄用於科任跨班動態開啟或同步成績至各班導師總表", "", "", ""],
-    ["LOGO_KEYWORD", "logo", "", "", "", "", "", ""]
+    ["項目 (Key)", "設定值 (Value)", "用途說明", "", "", "", "", ""],
+    ["TEACHER_PIN", "1234", "教師主控台與外部 OMR 讀卡寫入驗證 PIN 碼", "", "", "", "", ""],
+    ["GEMINI_API_KEY", "AIzaSy... (API金鑰)", "Gemini AI 成績單手寫辨識金鑰", "", "", "", "", ""],
+    ["UPLOAD_FOLDER_ID", "1A2b3C... (資料夾ID)", "每日自動匯入待處理資料夾 ID", "", "", "", "", ""],
+    ["BACKUP_FOLDER_ID", "4D5e6F... (資料夾ID)", "匯入完成封存備份資料夾 ID", "", "", "", "", ""],
+    ["BG_FOLDER_ID", "7G8h9I... (資料夾ID)", "批次 PDF 報表浮水印底圖資料夾 ID", "", "", "", "", ""],
+    ["LOGO_KEYWORD", "logo", "底圖檔名關鍵字", "", "", "", "", ""],
+    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app", "獨立 Vercel OMR 極速讀卡網頁網址（支援免 iframe 即時後置鏡頭）", "", "", "", "", ""]
   ];
 
   for (let r = 0; r < settingsTemplate.length; r++) {
     const rowIdx = curRow + r;
     sheet.getRange(rowIdx, 1, 1, settingsTemplate[r].length).setValues([settingsTemplate[r]]);
     if (r === 0) {
-      sheet.getRange(rowIdx, 1, 1, 2).setBackground("#34495e").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
-      sheet.getRange(rowIdx, 4, 1, 5).setBackground("#2c3e50").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+      sheet.getRange(rowIdx, 1, 1, 3).setBackground("#34495e").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
     } else {
       sheet.getRange(rowIdx, 1).setBackground("#edf2f7").setFontWeight("bold");
       sheet.getRange(rowIdx, 2).setBackground(r % 2 === 0 ? COLOR_ROW_ALT : "#ffffff");
@@ -8059,7 +8058,7 @@ function migrateGradeSheetPureValues_(oldSheet, newSS, reusedSheet, isMainSheet)
 }
 
 /**
- * 將舊表 [System_Settings] 的系統參數 (A:B) 與班級對照表 (D:H) 純數值搬入新版
+ * 將舊表 [System_Settings] 的系統參數 (A:B) 純數值搬入新版
  */
 function migrateSystemSettingsValues_(oldSS, newSS) {
   const oldSet = oldSS.getSheetByName("System_Settings");
@@ -8069,10 +8068,9 @@ function migrateSystemSettingsValues_(oldSS, newSS) {
   if (!newSet) {
     newSet = newSS.insertSheet("System_Settings");
     newSet.getRange("A1:B1").setValues([["項目 (Key)", "設定值 (Value)"]]).setBackground("#34495e").setFontColor("#ffffff").setFontWeight("bold");
-    newSet.getRange("D1:H1").setValues([["Class_Code", "Homeroom_SS_ID", "Target_Sheet_Name", "Key_Column_Name", "Subject_Column"]]).setBackground("#2c3e50").setFontColor("#ffffff").setFontWeight("bold");
   }
 
-  // 1. A:B 系統參數：依 Key 名稱對齊更新，保留新版新增之鍵位
+  // A:B 系統參數：依 Key 名稱對齊更新，保留新版新增之鍵位
   const oldKeyLastRow = Math.max(oldSet.getLastRow(), 2);
   const oldAB = oldSet.getRange(2, 1, Math.min(35, oldKeyLastRow - 1), 2).getDisplayValues();
   const newKeyLastRow = Math.max(newSet.getLastRow(), 2);
@@ -8104,24 +8102,8 @@ function migrateSystemSettingsValues_(oldSS, newSS) {
     keysCopied++;
   });
 
-  // 2. D:H 跨檔對照表：讀取舊表非空白資料列覆寫至新版 D2:H
-  let mappingsCopied = 0;
-  if (oldSet.getLastColumn() >= 8 && oldKeyLastRow >= 2) {
-    const oldMappings = oldSet.getRange(2, 4, oldKeyLastRow - 1, 5).getDisplayValues()
-      .filter(r => r.some(cell => String(cell || "").trim() !== ""));
-
-    const existingMapLastRow = Math.max(newSet.getLastRow(), 2);
-    if (existingMapLastRow >= 2) {
-      newSet.getRange(2, 4, existingMapLastRow - 1, 5).clearContent();
-    }
-    if (oldMappings.length > 0) {
-      newSet.getRange(2, 4, oldMappings.length, 5).setNumberFormat("@").setValues(oldMappings);
-      mappingsCopied = oldMappings.length;
-    }
-  }
-
-  newSet.autoResizeColumns(1, 8);
-  return { keysCopied: keysCopied, mappingsCopied: mappingsCopied };
+  newSet.autoResizeColumns(1, 2);
+  return { keysCopied: keysCopied, mappingsCopied: 0 };
 }
 
 /**
