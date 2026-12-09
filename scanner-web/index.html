@@ -35,12 +35,22 @@
     .camera-stage {
       position: relative;
       width: 100%;
-      max-width: 520px;
       margin: 0 auto;
       background: #0f172a;
       border-radius: 14px;
       overflow: hidden;
       aspect-ratio: 3 / 4;
+      max-height: 76vh;
+      transition: box-shadow 0.2s ease;
+    }
+    .camera-stage.flash-ok {
+      box-shadow: inset 0 0 0 5px #22c55e, 0 0 0 3px #22c55e;
+    }
+    .camera-stage.flash-warn {
+      box-shadow: inset 0 0 0 5px #f59e0b, 0 0 0 3px #f59e0b;
+    }
+    .camera-stage.flash-err {
+      box-shadow: inset 0 0 0 5px #ef4444, 0 0 0 3px #ef4444;
     }
     .camera-stage video,
     .camera-stage canvas {
@@ -48,7 +58,7 @@
       inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: fill;
     }
     .camera-stage canvas {
       pointer-events: none;
@@ -278,7 +288,7 @@
         <button type="button" onclick="exitAnswerKeyScanMode()" class="text-xs font-bold bg-white text-amber-700 px-2.5 py-1 rounded-lg shrink-0">取消</button>
       </div>
 
-      <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 space-y-2.5">
+      <div class="bg-white rounded-xl p-2 sm:p-3 shadow-sm border border-slate-200 space-y-2.5">
         <div class="camera-stage" id="cameraStage">
           <video id="cameraVideo" playsinline autoplay muted></video>
           <canvas id="overlayCanvas"></canvas>
@@ -288,6 +298,12 @@
           </div>
           <div id="scanCountPill" class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-900/80 text-white backdrop-blur">
             已掃 0 張
+          </div>
+
+          <!-- 鏡頭畫面底部即時讀取結果 HUD -->
+          <div id="cameraLiveResultHud" class="hidden absolute bottom-2.5 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 border-emerald-400 shadow-lg pointer-events-none">
+            <div id="cameraHudTitle" class="text-sm font-extrabold truncate">--</div>
+            <div id="cameraHudSub" class="text-xs text-slate-200 truncate mt-0.5">--</div>
           </div>
         </div>
 
@@ -580,7 +596,7 @@
     let pendingDuplicateRecord = null;
     let calibration = { offsetX: 0, offsetY: 0, showRoiDebug: false };
 
-    // 相機與四階段連拍狀態機 (FSM)
+    // 相機與連拍狀態機 (FSM：SEARCHING -> LOCKING -> SCANNED -> COOLDOWN 1秒)
     let mediaStream = null;
     let isCameraRunning = false;
     let scanLoopRaf = null;
@@ -588,10 +604,11 @@
     let fsmState = "SEARCHING";
     let lockStartTime = 0;
     let lockAnchorPts = null;
-    let removeStartTime = 0;
-    const LOCK_HOLD_MS = 250;
-    const REMOVE_HOLD_MS = 250;
-    const LOCK_MAX_DRIFT_PX = 14;
+    let cooldownStartTime = 0;
+    let cameraHudTimer = null;
+    const LOCK_HOLD_MS = 180;
+    const COOLDOWN_MS = 1000;
+    const LOCK_MAX_DRIFT_PX = 16;
 
     function onOpenCvReady() {
       cvReady = true;
@@ -627,17 +644,21 @@
     /* =====================================================================
        3. 雙模式連線管理（獨立單機版 vs. ?api= GAS 成績系統）
     ===================================================================== */
+    function isValidGasApiUrl(u) {
+      return /^https:\/\/script\.google\.com\//i.test(String(u || "").trim());
+    }
+
     function initConnectionFromUrlOrStorage() {
       const params = new URLSearchParams(window.location.search);
       const apiParam = (params.get("api") || "").trim();
       let savedConn = {};
       try { savedConn = JSON.parse(localStorage.getItem(LS_KEYS.CONN) || "{}"); } catch (e) {}
 
-      if (apiParam && /^https:\/\/script\.google\.com\/macros\/s\//.test(apiParam)) {
+      if (apiParam && isValidGasApiUrl(apiParam)) {
         gasApiUrl = apiParam;
         gasTeacherPin = savedConn.pin || "1234";
         persistConnection();
-      } else if (savedConn.apiUrl) {
+      } else if (savedConn.apiUrl && isValidGasApiUrl(savedConn.apiUrl)) {
         gasApiUrl = savedConn.apiUrl;
         gasTeacherPin = savedConn.pin || "1234";
       }
@@ -688,8 +709,8 @@
     async function connectToGasApi() {
       const urlVal = document.getElementById("gasApiUrlInput").value.trim();
       const pinVal = document.getElementById("gasTeacherPinInput").value.trim() || "1234";
-      if (!urlVal || !/^https:\/\/script\.google\.com\/macros\/s\//.test(urlVal)) {
-        alert("⚠️ 請貼上正確的 Google Apps Script Web App 網址（開頭為 https://script.google.com/macros/s/）！");
+      if (!urlVal || !isValidGasApiUrl(urlVal)) {
+        alert("⚠️ 請貼上正確的 Google Apps Script Web App 網址（開頭為 https://script.google.com/）！");
         return;
       }
       gasApiUrl = urlVal;
@@ -721,14 +742,26 @@
           const dateEl = document.getElementById("examDateInput");
           if (dateEl && !dateEl.value && res.defaultDate) dateEl.value = res.defaultDate;
           populateTargetTabSelect();
+          const pill = document.getElementById("connStatusPill");
+          if (pill) {
+            pill.innerText = `🔗 已連線成績系統（載入 ${initSheetsData.length} 個班級）`;
+            pill.className = "text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800";
+          }
           if (showSuccessAlert) {
             alert(`✅ 連線成功！已載入 ${initSheetsData.length} 個班級成績分頁。`);
           }
         } else {
+          document.getElementById("connConfigPanel").classList.remove("hidden");
           alert("⚠️ 連線回傳異常：" + (res && res.message ? res.message : "請確認您的 GAS Web App 已更新為最新版並設為「任何人」存取"));
         }
       } catch (err) {
         hideLoading();
+        document.getElementById("connConfigPanel").classList.remove("hidden");
+        const pill = document.getElementById("connStatusPill");
+        if (pill) {
+          pill.innerText = "⚠️ 試算表連線失敗（請確認部署權限）";
+          pill.className = "text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800";
+        }
         alert("❌ 無法連線至該 GAS 網址：" + err.message + "\n\n請確認已將該試算表部署為 Web App（存取權限：任何人）並更新至最新版本。");
       }
     }
@@ -1166,8 +1199,38 @@
       } catch (e) {}
     }
 
+    function showCameraHud(type, title, sub, durationMs) {
+      const stage = document.getElementById("cameraStage");
+      const hud = document.getElementById("cameraLiveResultHud");
+      const titleEl = document.getElementById("cameraHudTitle");
+      const subEl = document.getElementById("cameraHudSub");
+      if (!hud || !titleEl || !subEl) return;
+
+      const borderMap = {
+        ok: "border-emerald-400",
+        warn: "border-amber-400",
+        err: "border-rose-500"
+      };
+      hud.className = `absolute bottom-2.5 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 shadow-lg pointer-events-none ${borderMap[type] || borderMap.ok}`;
+      titleEl.innerText = title || "";
+      subEl.innerText = sub || "";
+      hud.classList.remove("hidden");
+
+      if (stage) {
+        stage.classList.remove("flash-ok", "flash-warn", "flash-err");
+        const flashCls = type === "err" ? "flash-err" : (type === "warn" ? "flash-warn" : "flash-ok");
+        stage.classList.add(flashCls);
+        setTimeout(() => stage.classList.remove(flashCls), 380);
+      }
+
+      if (cameraHudTimer) clearTimeout(cameraHudTimer);
+      cameraHudTimer = setTimeout(() => {
+        hud.classList.add("hidden");
+      }, durationMs || 3500);
+    }
+
     /* =====================================================================
-       7. WebRTC 原生即時鏡頭與 4 階段 OpenCV 連續讀卡狀態機
+       7. WebRTC 原生即時鏡頭與 1 秒冷卻連續讀卡狀態機
     ===================================================================== */
     async function toggleCamera() {
       if (isCameraRunning) { stopCamera(); return; }
@@ -1183,10 +1246,13 @@
         const video = document.getElementById("cameraVideo");
         video.srcObject = mediaStream;
         await video.play();
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          document.getElementById("cameraStage").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+        }
         isCameraRunning = true;
         fsmState = "SEARCHING";
         lockStartTime = 0;
-        removeStartTime = 0;
+        cooldownStartTime = 0;
         const btn = document.getElementById("btnToggleCamera");
         btn.innerText = "⏹️ 停止即時鏡頭";
         btn.className = "flex-1 min-w-[150px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow";
@@ -1222,17 +1288,17 @@
       }
     }
 
-    function updateFsmBadge(state) {
+    function updateFsmBadge(state, customText) {
       const pill = document.getElementById("fsmStatusPill");
       if (!pill) return;
       const styles = {
         SEARCHING: { txt: "🔍 尋找四角定位塊...", cls: "bg-slate-900/80 text-amber-300" },
-        LOCKING: { txt: "🎯 穩定對焦鎖定中...", cls: "bg-emerald-700/90 text-white" },
+        LOCKING: { txt: "🎯 鎖定四角！穩住判讀中...", cls: "bg-emerald-700/90 text-white" },
         SCANNED: { txt: "⚡ 判讀完成！", cls: "bg-blue-600/95 text-white" },
-        WAIT_FOR_REMOVE: { txt: "✋ 請移開答案卡（防重複）", cls: "bg-purple-700/90 text-white" }
+        COOLDOWN: { txt: "⏱️ 完成！1.0s 後掃下一張", cls: "bg-blue-600/90 text-white" }
       };
       const s = styles[state] || styles.SEARCHING;
-      pill.innerText = s.txt;
+      pill.innerText = customText || s.txt;
       pill.className = `absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold backdrop-blur ${s.cls}`;
     }
 
@@ -1245,6 +1311,12 @@
       if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !pendingDuplicateRecord) {
         const vw = video.videoWidth, vh = video.videoHeight;
         if (vw > 0 && vh > 0) {
+          const stage = document.getElementById("cameraStage");
+          const desiredRatio = `${vw} / ${vh}`;
+          if (stage && stage.style.aspectRatio !== desiredRatio) {
+            stage.style.aspectRatio = desiredRatio;
+          }
+
           const scale = Math.min(1, 640 / vw);
           const cw = Math.round(vw * scale), ch = Math.round(vh * scale);
           if (capCanvas.width !== cw || capCanvas.height !== ch) {
@@ -1257,51 +1329,50 @@
 
           let src = null;
           try {
-            src = cv.imread(capCanvas);
-            const corners = detectFourCornerMarkers(src);
             const now = performance.now();
-
-            if (fsmState === "WAIT_FOR_REMOVE") {
-              if (!corners) {
-                if (removeStartTime === 0) removeStartTime = now;
-                if (now - removeStartTime >= REMOVE_HOLD_MS) {
-                  fsmState = "SEARCHING";
-                  removeStartTime = 0;
-                  updateFsmBadge("SEARCHING");
-                }
+            if (fsmState === "COOLDOWN") {
+              const elapsed = now - cooldownStartTime;
+              const remain = Math.max(0, (COOLDOWN_MS - elapsed) / 1000);
+              if (elapsed >= COOLDOWN_MS) {
+                fsmState = "SEARCHING";
+                cooldownStartTime = 0;
+                updateFsmBadge("SEARCHING");
               } else {
-                removeStartTime = 0;
-                drawOverlayQuad(oCtx, corners, "#a855f7");
+                updateFsmBadge("COOLDOWN", `✅ 已讀卡｜${remain.toFixed(1)}s 後掃下一張`);
               }
-            } else if (corners) {
-              if (fsmState === "SEARCHING") {
-                fsmState = "LOCKING";
-                lockStartTime = now;
-                lockAnchorPts = corners;
-                updateFsmBadge("LOCKING");
-                drawOverlayQuad(oCtx, corners, "#facc15");
-              } else if (fsmState === "LOCKING") {
-                if (maxCornerDrift(lockAnchorPts, corners) <= LOCK_MAX_DRIFT_PX) {
-                  drawOverlayQuad(oCtx, corners, "#22c55e");
-                  if (now - lockStartTime >= LOCK_HOLD_MS) {
-                    fsmState = "SCANNED";
-                    updateFsmBadge("SCANNED");
-                    executeCardScanFromVideo(video, corners, scale);
-                    fsmState = "WAIT_FOR_REMOVE";
-                    removeStartTime = 0;
-                    updateFsmBadge("WAIT_FOR_REMOVE");
-                  }
-                } else {
+            } else {
+              src = cv.imread(capCanvas);
+              const corners = detectFourCornerMarkers(src);
+              if (corners) {
+                if (fsmState === "SEARCHING") {
+                  fsmState = "LOCKING";
                   lockStartTime = now;
                   lockAnchorPts = corners;
+                  updateFsmBadge("LOCKING");
                   drawOverlayQuad(oCtx, corners, "#facc15");
+                } else if (fsmState === "LOCKING") {
+                  if (maxCornerDrift(lockAnchorPts, corners) <= LOCK_MAX_DRIFT_PX) {
+                    drawOverlayQuad(oCtx, corners, "#22c55e");
+                    if (now - lockStartTime >= LOCK_HOLD_MS) {
+                      fsmState = "SCANNED";
+                      updateFsmBadge("SCANNED");
+                      executeCardScanFromVideo(video, corners, scale);
+                      fsmState = "COOLDOWN";
+                      cooldownStartTime = performance.now();
+                      updateFsmBadge("COOLDOWN", "✅ 已讀卡｜1.0s 後掃下一張");
+                    }
+                  } else {
+                    lockStartTime = now;
+                    lockAnchorPts = corners;
+                    drawOverlayQuad(oCtx, corners, "#facc15");
+                  }
                 }
+              } else if (fsmState === "LOCKING") {
+                fsmState = "SEARCHING";
+                lockStartTime = 0;
+                lockAnchorPts = null;
+                updateFsmBadge("SEARCHING");
               }
-            } else if (fsmState === "LOCKING") {
-              fsmState = "SEARCHING";
-              lockStartTime = 0;
-              lockAnchorPts = null;
-              updateFsmBadge("SEARCHING");
             }
           } catch (e) {
             console.warn("OMR frame error:", e);
@@ -1435,6 +1506,7 @@
         src = cv.imread(canvasEl);
         const corners = detectFourCornerMarkers(src);
         if (!corners) {
+          showCameraHud("err", "❌ 未偵測到完整四角黑塊", "請將答案卡四角完整納入鏡頭並確保光線均勻", 2600);
           if (!silent) alert("⚠️ 未能偵測到完整的四個角落實心黑塊！請確認答案卡四角完整入鏡且光線均勻（若是 A4 兩張並列，請先裁切為單張 A5）。");
           return false;
         }
@@ -1620,6 +1692,7 @@
         if (dupIdx !== -1) {
           playBeep(440, 150, 2);
           if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+          showCameraHud("warn", `⚠️ 重複座號：${formatStudentId(record)}`, `本次 ${record.totalScore} 分（原 ${scannedRecords[dupIdx].totalScore} 分），請選擇覆蓋或略過`, 4000);
           pendingDuplicateRecord = { record, dupIdx };
           const oldRec = scannedRecords[dupIdx];
           document.getElementById("duplicateModalBody").innerHTML =
@@ -1635,6 +1708,15 @@
           latestRecordIndex = scannedRecords.length - 1;
           persistRecords();
           updateArInfoCard(record);
+
+          const stuName = lookupStudentName(record.studentKey);
+          const wrongPreview = record.wrongQuestions.length > 0
+            ? `錯題：${record.wrongQuestions.slice(0, 8).join(", ")}${record.wrongQuestions.length > 8 ? "..." : ""}`
+            : "全對 🎉";
+          const warnPrefix = (!record.studentKey || record.warnings.length > 0) ? "warn" : "ok";
+          const hudTitle = `${warnPrefix === "warn" ? "🟡" : "✅"} ${formatStudentId(record)}${stuName ? " " + stuName : ""}｜${record.totalScore} 分`;
+          const hudSub = (!record.studentKey ? "⚠️ 未辨識到座號（請微調）｜" : "") + wrongPreview;
+          showCameraHud(warnPrefix, hudTitle, hudSub, 3200);
         }
       } finally {
         srcTri.delete(); dstTri.delete(); M.delete(); warped.delete(); gray.delete(); bin.delete();

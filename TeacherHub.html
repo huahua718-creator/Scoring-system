@@ -14,18 +14,32 @@
     ============================================================== */
     let parentShareData = null;
 
-    // 解析取得當前最精確的 Web App 基礎網址
+    // 解析取得當前最精確的 Web App 基礎網址（相容一般帳號與學校 Workspace /a/macros/ 網址）
     function resolveBaseWebAppUrl() {
       try {
         const full = window.location.href;
-        if (full && full.includes("script.google.com/macros/s/")) {
-          const match = full.match(/(https:\/\/script\.google\.com\/macros\/s\/[^\/\?\#]+)/);
+        if (full && full.includes("script.google.com/")) {
+          const match = full.match(/(https:\/\/script\.google\.com\/(?:a\/(?:[^\/\?\#]+\/)?macros|macros)\/(?:u\/\d+\/)?s\/[^\/\?\#]+)/i);
           if (match) {
             return match[1] + "/exec";
           }
         }
       } catch (e) {}
       return "";
+    }
+
+    function buildFinalScannerLaunchUrl_(info) {
+      const clientBase = resolveBaseWebAppUrl();
+      if (info && info.vercelUrl) {
+        const apiUrl = info.gasApiUrl || clientBase;
+        if (apiUrl) {
+          const sep = info.vercelUrl.includes("?") ? "&" : "?";
+          return `${info.vercelUrl}${sep}api=${encodeURIComponent(apiUrl)}`;
+        }
+        return info.vercelUrl;
+      }
+      if (info && info.scannerUrl) return info.scannerUrl;
+      return clientBase ? (clientBase + "?page=scanner") : "";
     }
 
     // 快取 OMR 讀卡模組網址（支援優先導向獨立 Vercel 讀卡頁並自動帶入 ?api= 連線本試算表）
@@ -42,31 +56,37 @@
 
     // 開啟獨立 OMR 極速讀卡模組（已設定 VERCEL_SCANNER_URL 時自動帶 ?api= 跳轉 Vercel 無 iframe 版）
     function openOmrScannerModule() {
-      if (cachedScannerUrlInfo && cachedScannerUrlInfo.scannerUrl) {
-        const win = window.open(cachedScannerUrlInfo.scannerUrl, "_blank");
-        if (!win) window.top.location.href = cachedScannerUrlInfo.scannerUrl;
-        return;
+      if (cachedScannerUrlInfo) {
+        const targetUrl = buildFinalScannerLaunchUrl_(cachedScannerUrlInfo);
+        if (targetUrl) {
+          const win = window.open(targetUrl, "_blank");
+          if (!win) window.top.location.href = targetUrl;
+          return;
+        }
       }
       if (typeof google !== "undefined" && google.script && google.script.run) {
         if (typeof showLoading === "function") showLoading("⚡ 正在取得 OMR 極速讀卡模組網址...");
         google.script.run
           .withSuccessHandler(res => {
             if (typeof hideLoading === "function") hideLoading();
-            if (res && res.success && res.scannerUrl) {
+            if (res && res.success) {
               cachedScannerUrlInfo = res;
-              const win = window.open(res.scannerUrl, "_blank");
-              if (!win) {
-                prompt("請複製以下 OMR 極速讀卡網址並於手機瀏覽器開啟：", res.scannerUrl);
+              const targetUrl = buildFinalScannerLaunchUrl_(res);
+              if (targetUrl) {
+                const win = window.open(targetUrl, "_blank");
+                if (!win) {
+                  prompt("請複製以下 OMR 極速讀卡網址並於手機瀏覽器開啟：", targetUrl);
+                }
+                return;
               }
+            }
+            const clientBase = resolveBaseWebAppUrl();
+            if (clientBase) {
+              const fallbackUrl = clientBase + "?page=scanner";
+              const win = window.open(fallbackUrl, "_blank");
+              if (!win) window.top.location.href = fallbackUrl;
             } else {
-              const clientBase = resolveBaseWebAppUrl();
-              if (clientBase) {
-                const fallbackUrl = clientBase + "?page=scanner";
-                const win = window.open(fallbackUrl, "_blank");
-                if (!win) window.top.location.href = fallbackUrl;
-              } else {
-                alert("⚠️ 尚未取得已部署的 Web App 網址，請先於 Apps Script 完成「部署為網頁應用程式」後再使用！");
-              }
+              alert("⚠️ 尚未取得已部署的 Web App 網址，請先於 Apps Script 完成「部署為網頁應用程式」後再使用！");
             }
           })
           .withFailureHandler(err => {
