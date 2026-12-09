@@ -66,8 +66,11 @@
           <div id="cvStatusBadge" class="text-[11px] text-amber-300 font-semibold">⏳ 載入 OpenCV 引擎中...</div>
         </div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button type="button" onclick="returnToTeacherHub()" class="text-xs font-bold bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg border border-slate-600">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btnCopyScannerUrl" onclick="copyScannerUrl()" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 rounded-lg border border-indigo-400">
+          🔗 複製網址
+        </button>
+        <button type="button" onclick="returnToTeacherHub()" class="text-xs font-bold bg-slate-700 hover:bg-slate-600 px-2.5 py-1.5 rounded-lg border border-slate-600">
           🏠 回主控台
         </button>
       </div>
@@ -241,18 +244,30 @@
           </div>
         </div>
 
-        <!-- 相機控制列 -->
+        <!-- GAS 沙盒即時鏡頭權限提示（僅於瀏覽器阻擋 getUserMedia 時顯示） -->
+        <div id="gasCameraNotice" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-2.5 text-xs leading-relaxed">
+          ⚠️ <strong>Google Apps Script 網頁沙盒 (iframe) 限制即時視訊串流權限</strong>，因此 iOS / Android 無法直接開啟網頁內嵌串流鏡頭。<br>
+          ✅ 請直接點擊下方 <strong>「📸 手機相機拍照讀卡」</strong>（呼叫原廠高畫質後置鏡頭）或先用手機拍完後點 <strong>「🖼️ 批次匯入照片」</strong>，同樣零費用秒速判讀！
+        </div>
+
+        <!-- 相機控制列（原生後置鏡頭拍照優先，支援批次多張匯入與即時鏡頭） -->
         <div class="flex flex-wrap gap-2 justify-center">
-          <button type="button" id="btnToggleCamera" onclick="toggleCamera()" class="flex-1 min-w-[120px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow">
-            ▶️ 啟動後置鏡頭
-          </button>
-          <button type="button" id="btnManualCapture" onclick="manualCaptureFrame()" class="py-2.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow disabled:opacity-40" disabled>
-            📸 手動快門
-          </button>
-          <label class="py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm cursor-pointer border border-slate-300">
-            🖼️ 匯入照片
-            <input type="file" id="testImageInput" accept="image/*" class="hidden" onchange="handleTestImageUpload(event)">
+          <label id="btnNativeCameraScan" class="flex-1 min-w-[155px] py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow text-center cursor-pointer">
+            📸 手機相機拍照讀卡
+            <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleTestImageUpload(event)">
           </label>
+          <label class="flex-1 min-w-[130px] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow text-center cursor-pointer">
+            🖼️ 批次匯入照片
+            <input type="file" id="testImageInput" accept="image/*" multiple class="hidden" onchange="handleTestImageUpload(event)">
+          </label>
+        </div>
+        <div class="flex flex-wrap gap-2 justify-center">
+          <button type="button" id="btnToggleCamera" onclick="toggleCamera()" class="flex-1 min-w-[120px] py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300">
+            ▶️ 嘗試即時連續鏡頭（獨立網頁環境適用）
+          </button>
+          <button type="button" id="btnManualCapture" onclick="manualCaptureFrame()" class="py-2 px-3 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs disabled:opacity-40" disabled>
+            📸 即時快門
+          </button>
         </div>
 
         <!-- 座標微調與 ROI 檢視開關 -->
@@ -550,6 +565,61 @@
     }
     function hideLoading() {
       document.getElementById("globalLoading").classList.add("hidden");
+    }
+
+    function resolveScannerPageUrl() {
+      if (resolvedWebAppUrl) {
+        const sep = resolvedWebAppUrl.includes("?") ? "&" : "?";
+        return resolvedWebAppUrl.includes("page=scanner") ? resolvedWebAppUrl : (resolvedWebAppUrl + sep + "page=scanner");
+      }
+      try {
+        const href = window.location.href;
+        if (href && href.includes("script.google.com/macros/s/")) {
+          const m = href.match(/(https:\/\/script\.google\.com\/macros\/s\/[^\/\?\#]+)/);
+          if (m) return m[1] + "/exec?page=scanner";
+        }
+        if (href && !href.includes("googleusercontent.com")) return href;
+      } catch (e) {}
+      return "";
+    }
+
+    function copyScannerUrl() {
+      const url = resolveScannerPageUrl();
+      if (!url) {
+        alert("⏳ 正在讀取正式部署網址，請稍候 1 秒後再點一次複製！");
+        return;
+      }
+      const flashCopied = () => {
+        const btn = document.getElementById("btnCopyScannerUrl");
+        if (btn) {
+          btn.innerText = "✅ 已複製";
+          setTimeout(() => { btn.innerText = "🔗 複製網址"; }, 2000);
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(flashCopied).catch(() => fallbackCopyText(url, flashCopied));
+      } else {
+        fallbackCopyText(url, flashCopied);
+      }
+    }
+
+    function fallbackCopyText(text, onSuccess) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) {
+          if (onSuccess) onSuccess();
+          return;
+        }
+      } catch (e) {}
+      prompt("請長按全選複製以下 OMR 讀卡網址：", text);
     }
 
     function returnToTeacherHub() {
@@ -935,7 +1005,10 @@
       isAnswerKeyScanMode = true;
       document.getElementById("answerKeyModeBanner").classList.remove("hidden");
       switchScannerTab("scan");
-      if (!isCameraRunning) toggleCamera();
+      // 若在獨立非 iframe 環境才自動嘗試即時鏡頭；GAS 沙盒下請直接使用「手機相機拍照讀卡」
+      if (!isCameraRunning && window.self === window.top) {
+        toggleCamera();
+      }
     }
     function exitAnswerKeyScanMode() {
       isAnswerKeyScanMode = false;
@@ -1008,7 +1081,8 @@
         return;
       }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("⚠️ 目前瀏覽器不支援相機存取，請使用手機瀏覽器開啟或使用「🖼️ 匯入照片」測試！");
+        const notice = document.getElementById("gasCameraNotice");
+        if (notice) notice.classList.remove("hidden");
         return;
       }
       try {
@@ -1020,6 +1094,8 @@
           },
           audio: false
         });
+        const notice = document.getElementById("gasCameraNotice");
+        if (notice) notice.classList.add("hidden");
         const video = document.getElementById("cameraVideo");
         video.srcObject = mediaStream;
         await video.play();
@@ -1027,13 +1103,20 @@
         fsmState = "SEARCHING";
         lockStartTime = 0;
         removeStartTime = 0;
-        document.getElementById("btnToggleCamera").innerText = "⏹️ 停止鏡頭";
-        document.getElementById("btnToggleCamera").className = "flex-1 min-w-[120px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow";
+        document.getElementById("btnToggleCamera").innerText = "⏹️ 停止即時鏡頭";
+        document.getElementById("btnToggleCamera").className = "flex-1 min-w-[120px] py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow";
         document.getElementById("btnManualCapture").disabled = false;
         updateFsmBadge("SEARCHING");
         scanLoopRaf = requestAnimationFrame(processCameraFrame);
       } catch (err) {
-        alert("❌ 無法開啟後置鏡頭：" + err.message);
+        const notice = document.getElementById("gasCameraNotice");
+        if (notice) notice.classList.remove("hidden");
+        const isPermissionBlock = /not allowed|permission|denied|policy|security/i.test(String(err.message || err.name || ""));
+        if (isPermissionBlock) {
+          alert("📌 Google Apps Script 網頁內嵌沙盒會限制即時鏡頭串流權限。\n\n請直接點選藍色「📸 手機相機拍照讀卡」按鈕呼叫原廠後置鏡頭，或用「🖼️ 批次匯入照片」一次匯入多張答案卡！");
+        } else {
+          alert("⚠️ 無法啟動即時鏡頭：" + err.message + "\n\n請改用「📸 手機相機拍照讀卡」或「🖼️ 批次匯入照片」。");
+        }
       }
     }
 
@@ -1047,8 +1130,8 @@
       isCameraRunning = false;
       const btn = document.getElementById("btnToggleCamera");
       if (btn) {
-        btn.innerText = "▶️ 啟動後置鏡頭";
-        btn.className = "flex-1 min-w-[120px] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow";
+        btn.innerText = "▶️ 嘗試即時連續鏡頭（獨立網頁環境適用）";
+        btn.className = "flex-1 min-w-[120px] py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300";
       }
       const capBtn = document.getElementById("btnManualCapture");
       if (capBtn) capBtn.disabled = true;
@@ -1205,29 +1288,66 @@
       runSingleImageOcr(capCanvas);
     }
 
-    function handleTestImageUpload(event) {
-      const file = event.target.files && event.target.files[0];
+    function loadFileAsImage_(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("讀取照片失敗"));
+        reader.onload = e => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("圖片格式無法解析"));
+          img.onload = () => resolve(img);
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleTestImageUpload(event) {
+      const files = Array.from(event.target.files || []);
       event.target.value = "";
-      if (!file) return;
+      if (files.length === 0) return;
       if (!cvReady) {
         alert("⏳ OpenCV.js 引擎仍在載入中，請稍候 2 秒再試！");
         return;
       }
-      const reader = new FileReader();
-      reader.onload = e => {
-        const img = new Image();
-        img.onload = () => {
-          const capCanvas = document.getElementById("captureCanvas");
-          const maxDim = 1400;
-          const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
-          capCanvas.width = Math.round(img.width * sc);
-          capCanvas.height = Math.round(img.height * sc);
-          capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, capCanvas.width, capCanvas.height);
-          runSingleImageOcr(capCanvas);
-        };
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
+
+      const isBatch = files.length > 1;
+      let okCount = 0;
+      let failNames = [];
+      const capCanvas = document.getElementById("captureCanvas");
+
+      if (isBatch) showLoading(`⚡ 正在批次判讀 1 / ${files.length} 張答案卡...`);
+      try {
+        for (let i = 0; i < files.length; i++) {
+          if (isBatch) {
+            document.getElementById("globalLoadingText").innerText = `⚡ 正在批次判讀 ${i + 1} / ${files.length} 張答案卡...`;
+            await new Promise(r => setTimeout(r, 20));
+          }
+          try {
+            const img = await loadFileAsImage_(files[i]);
+            const maxDim = 1400;
+            const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+            capCanvas.width = Math.round(img.width * sc);
+            capCanvas.height = Math.round(img.height * sc);
+            capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, capCanvas.width, capCanvas.height);
+            const ok = runSingleImageOcr(capCanvas, isBatch);
+            if (ok) okCount++;
+            else failNames.push(files[i].name);
+          } catch (err) {
+            failNames.push(files[i].name);
+          }
+        }
+      } finally {
+        if (isBatch) hideLoading();
+      }
+
+      if (isBatch) {
+        let msg = `✅ 批次判讀完成！成功 ${okCount} / ${files.length} 張。`;
+        if (failNames.length > 0) {
+          msg += `\n\n⚠️ 未偵測到四角定位塊（共 ${failNames.length} 張）：\n${failNames.slice(0, 5).join("、")}${failNames.length > 5 ? "..." : ""}`;
+        }
+        alert(msg);
+      }
     }
 
     function executeCardScanFromVideo(video, lowResCorners, scale) {
@@ -1250,18 +1370,22 @@
       }
     }
 
-    function runSingleImageOcr(canvasEl) {
+    function runSingleImageOcr(canvasEl, silent) {
       let src = null;
       try {
         src = cv.imread(canvasEl);
         const corners = detectFourCornerMarkers(src);
         if (!corners) {
-          alert("⚠️ 未能偵測到完整的四個角落實心黑塊！請確認答案卡四角完整入鏡且光線均勻（若是 A4 兩張並列圖，請先裁切為單張 A5）。");
-          return;
+          if (!silent) {
+            alert("⚠️ 未能偵測到完整的四個角落實心黑塊！請確認答案卡四角完整入鏡且光線均勻（若是 A4 兩張並列圖，請先裁切為單張 A5）。");
+          }
+          return false;
         }
         evaluateAndHandleCard(src, corners);
+        return true;
       } catch (err) {
-        alert("❌ 影像判讀失敗：" + err.message);
+        if (!silent) alert("❌ 影像判讀失敗：" + err.message);
+        return false;
       } finally {
         if (src) src.delete();
       }

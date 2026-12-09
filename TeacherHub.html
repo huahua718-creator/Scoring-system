@@ -28,13 +28,23 @@
       return "";
     }
 
-    // 開啟獨立 OMR 極速讀卡模組 (?page=scanner)
+    // 快取 OMR 讀卡模組網址（支援優先導向獨立 Vercel 讀卡頁並自動帶入 ?api= 連線本試算表）
+    let cachedScannerUrlInfo = null;
+    if (typeof window !== "undefined") {
+      window.addEventListener("DOMContentLoaded", () => {
+        if (typeof google !== "undefined" && google.script && google.script.run) {
+          google.script.run
+            .withSuccessHandler(res => { if (res && res.success) cachedScannerUrlInfo = res; })
+            .getScannerWebAppUrl();
+        }
+      });
+    }
+
+    // 開啟獨立 OMR 極速讀卡模組（已設定 VERCEL_SCANNER_URL 時自動帶 ?api= 跳轉 Vercel 無 iframe 版）
     function openOmrScannerModule() {
-      const clientBase = resolveBaseWebAppUrl();
-      if (clientBase) {
-        const scannerUrl = clientBase + "?page=scanner";
-        const win = window.open(scannerUrl, "_blank");
-        if (!win) window.top.location.href = scannerUrl;
+      if (cachedScannerUrlInfo && cachedScannerUrlInfo.scannerUrl) {
+        const win = window.open(cachedScannerUrlInfo.scannerUrl, "_blank");
+        if (!win) window.top.location.href = cachedScannerUrlInfo.scannerUrl;
         return;
       }
       if (typeof google !== "undefined" && google.script && google.script.run) {
@@ -43,12 +53,20 @@
           .withSuccessHandler(res => {
             if (typeof hideLoading === "function") hideLoading();
             if (res && res.success && res.scannerUrl) {
+              cachedScannerUrlInfo = res;
               const win = window.open(res.scannerUrl, "_blank");
               if (!win) {
                 prompt("請複製以下 OMR 極速讀卡網址並於手機瀏覽器開啟：", res.scannerUrl);
               }
             } else {
-              alert("⚠️ 尚未取得已部署的 Web App 網址，請先於 Apps Script 完成「部署為網頁應用程式」後再使用！");
+              const clientBase = resolveBaseWebAppUrl();
+              if (clientBase) {
+                const fallbackUrl = clientBase + "?page=scanner";
+                const win = window.open(fallbackUrl, "_blank");
+                if (!win) window.top.location.href = fallbackUrl;
+              } else {
+                alert("⚠️ 尚未取得已部署的 Web App 網址，請先於 Apps Script 完成「部署為網頁應用程式」後再使用！");
+              }
             }
           })
           .withFailureHandler(err => {
@@ -57,7 +75,12 @@
           })
           .getScannerWebAppUrl();
       } else {
-        alert("⚠️ 請於已部署的 Google Apps Script Web App 環境開啟 OMR 極速讀卡模組。");
+        const clientBase = resolveBaseWebAppUrl();
+        if (clientBase) {
+          window.open(clientBase + "?page=scanner", "_blank");
+        } else {
+          alert("⚠️ 請於已部署的 Google Apps Script Web App 環境開啟 OMR 極速讀卡模組。");
+        }
       }
     }
 

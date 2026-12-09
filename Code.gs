@@ -29,7 +29,8 @@ function getSystemConfig(suppressError = false) {
     BACKUP_FOLDER_ID: "",
     BG_FOLDER_ID: "",
     LOGO_KEYWORD: "logo",
-    TEACHER_PIN: "1234"
+    TEACHER_PIN: "1234",
+    VERCEL_SCANNER_URL: ""
   };
 
   if (!sheet) {
@@ -172,6 +173,18 @@ const SUBJECT_TYPE_WEIGHTS = {
 // 1. Web App 網頁查詢端進入點
 // ==========================================
 function doGet(e) {
+  // 0. 外部獨立讀卡頁 (Vercel / GitHub Pages) 跨網域 JSON API：取得班級分頁與名冊清單
+  if (e && e.parameter && e.parameter.action === "scannerInit") {
+    try {
+      const data = getScannerInitData();
+      return ContentService.createTextOutput(JSON.stringify(data))
+        .setMimeType(ContentService.MimeType.JSON);
+    } catch (err) {
+      return ContentService.createTextOutput(JSON.stringify({ success: false, message: err.message }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+
   // 1. 若帶有家長/學生專屬參數 (例如: ?view=student 或 ?page=student 或 ?view=parent 或 ?mode=query)，導向學生成績查詢端
   if (e && e.parameter && (e.parameter.view === "student" || e.parameter.page === "student" || e.parameter.view === "parent" || e.parameter.mode === "query" || e.parameter.role === "student")) {
     return HtmlService.createTemplateFromFile('Index')
@@ -7221,7 +7234,7 @@ function getParentShareInfo() {
 }
 
 /**
- * 取得 OMR 極速讀卡模組 (?page=scanner) 與 TeacherHub 網頁連結
+ * 取得 OMR 極速讀卡模組網址（若已設定 VERCEL_SCANNER_URL 則自動帶入 ?api= 跳轉獨立 Vercel 讀卡頁，否則回傳 GAS ?page=scanner）
  */
 function getScannerWebAppUrl() {
   let rawBaseUrl = "";
@@ -7230,13 +7243,38 @@ function getScannerWebAppUrl() {
   } catch (e) {
     rawBaseUrl = "";
   }
+
+  let vercelBase = "";
+  try {
+    const cfg = getSystemConfig(true);
+    vercelBase = String(cfg.VERCEL_SCANNER_URL || "").trim().replace(/\/+$/, "");
+  } catch (e) {}
+
+  if (vercelBase) {
+    const sepV = vercelBase.includes("?") ? "&" : "?";
+    const fullVercelUrl = rawBaseUrl
+      ? `${vercelBase}${sepV}api=${encodeURIComponent(rawBaseUrl)}`
+      : vercelBase;
+    return {
+      success: true,
+      mode: "vercel",
+      scannerUrl: fullVercelUrl,
+      vercelUrl: vercelBase,
+      gasApiUrl: rawBaseUrl,
+      hubUrl: rawBaseUrl
+    };
+  }
+
   if (!rawBaseUrl) {
-    return { success: false, scannerUrl: "", hubUrl: "" };
+    return { success: false, mode: "none", scannerUrl: "", vercelUrl: "", gasApiUrl: "", hubUrl: "" };
   }
   const sep = rawBaseUrl.includes("?") ? "&" : "?";
   return {
     success: true,
+    mode: "gas",
     scannerUrl: rawBaseUrl + sep + "page=scanner",
+    vercelUrl: "",
+    gasApiUrl: rawBaseUrl,
     hubUrl: rawBaseUrl
   };
 }
@@ -8305,6 +8343,22 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    const data = JSON.parse(e.postData.contents);
+
+    // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) 批次寫入成績 API（須驗證 TEACHER_PIN）
+    if (data && data.action === "batchSaveClassScores") {
+      const pinCheck = verifyTeacherPin(data.pin !== undefined ? data.pin : "");
+      if (!pinCheck || !pinCheck.success) {
+        return ContentService.createTextOutput(JSON.stringify({
+          success: false,
+          message: (pinCheck && pinCheck.message) ? pinCheck.message : "教師安全 PIN 碼錯誤，拒絕寫入試算表！"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+      const saveResult = batchSaveClassScores(data.payload || data);
+      return ContentService.createTextOutput(JSON.stringify(saveResult))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     const config = getSystemConfig(true);
     const token = config.LINE_CHANNEL_ACCESS_TOKEN;
     if (!token) {
@@ -8313,7 +8367,6 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    const data = JSON.parse(e.postData.contents);
     const events = data.events || [];
 
     for (let i = 0; i < events.length; i++) {
