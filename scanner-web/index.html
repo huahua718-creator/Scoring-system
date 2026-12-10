@@ -240,7 +240,7 @@
           </button>
         </div>
 
-        <!-- 快速總題數自動算 100 分（無法整除時餘數不計入每題） -->
+        <!-- 快速配分 -->
         <div class="flex flex-wrap items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-2 text-xs">
           <span class="font-bold text-indigo-900">⚡ 快速以滿分 100 自動配分：共</span>
           <input type="number" id="quickTotalQuestionsInput" min="1" max="40" value="20" onchange="autoCalc100FromTotalQuestions()" class="w-16 text-center border border-indigo-300 rounded-lg px-1.5 py-1 font-extrabold text-indigo-800 bg-white">
@@ -251,6 +251,20 @@
           <span id="scoringRemainderHint" class="text-[11px] font-semibold text-indigo-700 ml-auto">每題 5 分（滿分 100）</span>
         </div>
 
+        <div class="flex flex-wrap items-end gap-2 text-xs">
+          <label class="flex-1 min-w-[160px] font-bold text-slate-700" for="scoreModeInput">
+            總分計算方式
+            <select id="scoreModeInput" onchange="onScoreMethodChanged()" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2">
+              <option value="base">配分不足 100 時，差額當起始分</option>
+              <option value="scaled">依原始最高分換算成百分制</option>
+              <option value="raw">直接加總答對題目的配分</option>
+            </select>
+          </label>
+          <label id="scoreScaleMaxField" class="hidden font-bold text-slate-700" for="scoreScaleMaxInput">
+            原始最高分（換算後四捨五入）
+            <input id="scoreScaleMaxInput" type="number" min="0.01" step="any" onchange="onScoreMethodChanged()" class="mt-1 block w-32 rounded-lg border border-slate-300 px-2 py-2">
+          </label>
+        </div>
         <div id="scoringRulesContainer" class="space-y-2"></div>
         <div id="scoringRulesError" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2"></div>
 
@@ -514,20 +528,20 @@
     <img id="recordPhotoImage" alt="透視校正後的答案卡與辨識標記" class="hidden mx-auto w-full rounded-lg border border-slate-200">
   </dialog>
 
-  <div id="duplicateModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
-      <div class="text-base font-extrabold text-amber-700">⚠️ 偵測到重複座號！</div>
-      <div id="duplicateModalBody" class="text-sm text-slate-700 leading-relaxed"></div>
+  <dialog id="scanConfirmation" class="m-auto max-h-[90vh] w-[min(94vw,384px)] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-900/60" aria-labelledby="scanConfirmationTitle" aria-describedby="scanConfirmationBody" oncancel="event.preventDefault(); resolveScanConfirmation(false)">
+    <div class="space-y-3">
+      <h2 id="scanConfirmationTitle" class="text-base font-extrabold text-amber-700">請確認本次讀卡</h2>
+      <p id="scanConfirmationBody" class="whitespace-pre-line text-sm text-slate-700 leading-relaxed"></p>
+      <details id="scanConfirmationPhotoDetails">
+        <summary class="cursor-pointer text-sm font-bold text-blue-700">查看本次辨識照片</summary>
+        <img id="scanConfirmationPhoto" alt="本次掃描的答案卡與辨識標記" class="mt-2 w-full rounded-lg">
+      </details>
       <div class="flex gap-2 pt-2">
-        <button type="button" onclick="resolveDuplicateDecision('overwrite')" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm">
-          覆蓋原成績
-        </button>
-        <button type="button" onclick="resolveDuplicateDecision('skip')" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-sm">
-          略過不存
-        </button>
+        <button id="scanConfirmationSkip" type="button" onclick="resolveScanConfirmation(false)" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-sm">略過不存</button>
+        <button id="scanConfirmationSave" type="button" onclick="resolveScanConfirmation(true)" class="flex-1 py-2.5 rounded-xl bg-amber-600 text-white font-bold text-sm">保留本次成績</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- 單筆紀錄微調彈窗 -->
   <div id="recordEditModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
@@ -630,7 +644,7 @@
     let latestRecordIndex = -1;
     let editingRecordIndex = -1;
     let editingDraftAnswers = {};
-    let pendingDuplicateRecord = null;
+    let pendingScanConfirmation = null;
     let calibration = { offsetX: 0, offsetY: 0, showRoiDebug: false };
 
     // 相機與連拍狀態機：搜尋、鎖定、等待移卡
@@ -668,7 +682,8 @@
       renderTemplateSelect();
       applyCalibrationToUI();
       updateScannedCounters();
-      if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
+      if (scannedRecords.length && validateScoringRules().valid) recalcAllRecordsScores();
+      else if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
       updateConnectionModeUI();
       if (gasApiUrl) {
         fetchGasInitData();
@@ -869,6 +884,12 @@
       if (tabId === "stats") renderStatsDashboard();
     }
 
+    function validateScoringBeforeScan() {
+      if (isAnswerKeyScanMode || validateScoringRules().valid) return true;
+      switchScannerTab("setup");
+      return false;
+    }
+
     function goToScanTab() {
       if (!validateScoringRules().valid) {
         alert("⚠️ 配分區段設定有重疊或錯誤，請先修正！");
@@ -910,6 +931,8 @@
           dl.innerHTML = items.map(x => `<option value="${escapeHtml(x)}">`).join("");
         }
       }
+      updateScannedCounters();
+      if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
       persistSetupState();
       if (document.getElementById("tab-stats").classList.contains("active")) renderStatsDashboard();
     }
@@ -932,6 +955,7 @@
     function loadLocalState() {
       const st = getSavedSetupState();
       if (Array.isArray(st.scoringRules) && st.scoringRules.length > 0) scoringRules = st.scoringRules;
+      loadScoreMethod(st);
       if (st.answerKey && typeof st.answerKey === "object") answerKey = st.answerKey;
       if (st.standaloneClass) document.getElementById("standaloneClassInput").value = st.standaloneClass;
       if (st.evalType) document.getElementById("evalTypeInput").value = st.evalType;
@@ -962,6 +986,7 @@
         examDate: document.getElementById("examDateInput")?.value || "",
         passScore: Number(document.getElementById("passScoreInput")?.value || 60),
         fillThreshold: Number(document.getElementById("fillThresholdSlider")?.value || 0.35),
+        ...getSavedScoreMethod(),
         scoringRules: scoringRules,
         answerKey: answerKey
       };
@@ -1025,6 +1050,7 @@
         evalType: document.getElementById("evalTypeInput").value,
         passScore: Number(document.getElementById("passScoreInput").value || 60),
         fillThreshold: Number(document.getElementById("fillThresholdSlider").value || 0.35),
+        ...getSavedScoreMethod(),
         scoringRules: JSON.parse(JSON.stringify(scoringRules)),
         answerKey: JSON.parse(JSON.stringify(answerKey))
       };
@@ -1045,6 +1071,7 @@
         document.getElementById("fillThresholdVal").innerText = Number(tpl.fillThreshold).toFixed(2);
       }
       scoringRules = Array.isArray(tpl.scoringRules) ? tpl.scoringRules : [];
+      loadScoreMethod(tpl);
       answerKey = tpl.answerKey || {};
       renderScoringRules();
       renderAnswerKeyGrid();
@@ -1075,6 +1102,43 @@
       return { map, overlaps: Array.from(new Set(overlaps)) };
     }
 
+    function getSavedScoreMethod() {
+      return {
+        scoreMode: document.getElementById("scoreModeInput").value,
+        scoreScaleMax: document.getElementById("scoreScaleMaxInput").value
+      };
+    }
+
+    function loadScoreMethod(settings) {
+      const [rule] = scoringRules;
+      const count = rule ? Number(rule.end) - Number(rule.start) + 1 : 0;
+      const legacyQuick = scoringRules.length === 1 && count > 0 && Number(rule.points) === Math.floor(100 / count);
+      document.getElementById("scoreModeInput").value = settings.scoreMode || (legacyQuick ? "base" : "raw");
+      document.getElementById("scoreScaleMaxInput").value = settings.scoreScaleMax ?? "";
+    }
+
+    function getScoreMethod(pointsMap) {
+      const { scoreMode, scoreScaleMax } = getSavedScoreMethod();
+      const rawMax = Object.values(pointsMap).reduce((sum, points) => sum + points, 0);
+      const scaleMax = Number(scoreScaleMax);
+      const base = scoreMode === "base" && rawMax > 0
+        ? Math.round(Math.max(0, 100 - rawMax) * 100) / 100 : 0;
+      return { scoreMode, scaleMax, rawMax, base };
+    }
+
+    function calculateTotalScore(rawScore, { scoreMode, scaleMax, base }) {
+      if (scoreMode === "scaled" && scaleMax > 0 && Number.isFinite(scaleMax)) {
+        return Math.min(100, Math.round(rawScore * 100 / scaleMax));
+      }
+      return Math.round((rawScore + base) * 100) / 100;
+    }
+
+    function onScoreMethodChanged() {
+      const { valid } = validateScoringRules();
+      persistSetupState();
+      if (valid) recalcAllRecordsScores();
+    }
+
     function validateScoringRules() {
       const errBox = document.getElementById("scoringRulesError");
       const { map, overlaps } = getQuestionPointsMap();
@@ -1084,27 +1148,25 @@
         if (isNaN(s) || isNaN(e) || isNaN(p) || s < 1 || e > 40 || s > e || p < 0) invalidRange = true;
       });
       const qs = Object.keys(map);
-      const totalPts = Math.round(qs.reduce((acc, q) => acc + map[q], 0) * 100) / 100;
+      const method = getScoreMethod(map);
+      const scaled = method.scoreMode === "scaled";
+      const invalidScale = scaled && !(Number.isFinite(method.scaleMax) && method.scaleMax > 0);
+      document.getElementById("scoreScaleMaxField").classList.toggle("hidden", !scaled);
+      document.getElementById("scoreScaleMaxInput").placeholder = String(Math.round(method.rawMax * 100) / 100);
       document.getElementById("totalScoredQCount").innerText = qs.length;
-      document.getElementById("totalMaxScore").innerText = totalPts;
+      document.getElementById("totalMaxScore").innerText = invalidScale ? "—" : calculateTotalScore(method.rawMax, method);
 
       const quickInput = document.getElementById("quickTotalQuestionsInput");
-      if (quickInput && qs.length > 0 && document.activeElement !== quickInput) {
-        quickInput.value = qs.length;
-      }
-      const remHint = document.getElementById("scoringRemainderHint");
-      if (remHint) {
-        if (qs.length > 0 && scoringRules.length === 1) {
-          const perQ = scoringRules[0].points;
-          const rem = Math.round((100 - totalPts) * 100) / 100;
-          remHint.innerText = rem > 0
-            ? `每題 ${perQ} 分（餘 ${rem} 分不計入每題）`
-            : `每題 ${perQ} 分（總分 ${totalPts} 分）`;
-        } else {
-          remHint.innerText = `多區段自訂配分（總分 ${totalPts} 分）`;
-        }
-      }
+      if (qs.length && document.activeElement !== quickInput) quickInput.value = qs.length;
+      const rawLabel = `配分合計 ${Math.round(method.rawMax * 100) / 100} 分`;
+      document.getElementById("scoringRemainderHint").innerText =
+        method.base > 0 ? `${rawLabel}，起始 ${method.base} 分` : rawLabel;
 
+      if (invalidScale) {
+        errBox.innerText = "⚠️ 請輸入大於 0 的原始最高分。";
+        errBox.classList.remove("hidden");
+        return { valid: false, map };
+      }
       if (overlaps.length > 0) {
         errBox.innerText = `⚠️ 題號重疊：第 ${overlaps.join("、")} 題重複設定了配分，請修正區段範圍！`;
         errBox.classList.remove("hidden");
@@ -1157,9 +1219,9 @@
       if (isNaN(n) || n < 1) n = 1;
       if (n > 40) n = 40;
       inp.value = n;
-      // 自動以 100 分整除計算每題分數；無法整除時餘數不計入每題（無條件捨去取整數）
       const perQ = Math.floor(100 / n);
       scoringRules = [{ start: 1, end: n, points: perQ }];
+      document.getElementById("scoreModeInput").value = "base";
       renderScoringRules();
       renderAnswerKeyGrid();
       recalcAllRecordsScores();
@@ -1168,7 +1230,6 @@
 
     function updateScoringRule(idx, field, val) {
       scoringRules[idx][field] = Number(val);
-      // 單一配分區段時，調整起迄題數自動以 100 分整除重算每題分數（餘數不計入每題）
       if (scoringRules.length === 1 && (field === "start" || field === "end")) {
         const s = parseInt(scoringRules[0].start, 10);
         const e = parseInt(scoringRules[0].end, 10);
@@ -1340,6 +1401,7 @@
     ===================================================================== */
     async function toggleCamera() {
       if (isCameraRunning) { stopCamera(); return; }
+      if (!validateScoringBeforeScan()) return;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         alert("⚠️ 目前瀏覽器不支援即時鏡頭，請使用下方「📱 原廠相機拍照」或「🖼️ 批次匯入照片」！");
         return;
@@ -1414,7 +1476,7 @@
       const overlay = document.getElementById("overlayCanvas");
       const capCanvas = document.getElementById("captureCanvas");
 
-      if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !isImageImportRunning && !pendingDuplicateRecord &&
+      if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !isImageImportRunning && !pendingScanConfirmation &&
           editingRecordIndex < 0 && !document.getElementById("recordPhotoDialog").open) {
         const vw = video.videoWidth, vh = video.videoHeight;
         if (vw > 0 && vh > 0) {
@@ -1528,7 +1590,7 @@
     }
 
     function manualCaptureFrame() {
-      if (fsmState === "WAIT_FOR_REMOVE" || isImageImportRunning || pendingDuplicateRecord) return;
+      if (fsmState === "WAIT_FOR_REMOVE" || isImageImportRunning || pendingScanConfirmation) return;
       if (!isCameraRunning || !cvReady) return;
       const video = document.getElementById("cameraVideo");
       const capCanvas = document.getElementById("captureCanvas");
@@ -1562,7 +1624,8 @@
     async function handleTestImageUpload(event) {
       const files = Array.from(event.target.files || []);
       event.target.value = "";
-      if (files.length === 0 || isImageImportRunning || pendingDuplicateRecord) return;
+      if (files.length === 0 || isImageImportRunning || pendingScanConfirmation) return;
+      if (!validateScoringBeforeScan()) return;
       if (!cvReady) { alert("⏳ OpenCV.js 引擎仍在載入中，請稍候 2 秒再試！"); return; }
 
       const isBatch = files.length > 1;
@@ -1587,9 +1650,9 @@
             capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, capCanvas.width, capCanvas.height);
             if (runSingleImageOcr(capCanvas, isBatch)) okCount++;
             else failNames.push(files[i].name);
-            if (pendingDuplicateRecord) {
+            if (pendingScanConfirmation) {
               if (isBatch) hideLoading();
-              await new Promise(resolve => { pendingDuplicateRecord.onDecision = resolve; });
+              await new Promise(resolve => { pendingScanConfirmation.onDecision = resolve; });
               if (isBatch && i + 1 < files.length) {
                 showLoading(`⚡ 正在批次判讀 ${i + 2} / ${files.length} 張答案卡...`);
               }
@@ -1833,45 +1896,60 @@
           ? scannedRecords.findIndex(r => r.studentKey === record.studentKey && r.grade === record.grade && r.classNo === record.classNo)
           : -1;
 
-        if (dupIdx !== -1) {
+        const messages = [];
+        if (dupIdx >= 0) messages.push(`座號重複。原成績 ${scannedRecords[dupIdx].totalScore} 分。`);
+        if (graded.totalScore === 0) {
+          messages.push("本次為 0 分。請確認答案卡有完整入鏡，且已設定正解。");
+        } else if (graded.rawScore === 0) {
+          messages.push(`本次原始得分為 0 分，換算後為 ${record.totalScore} 分。請確認答案卡有完整入鏡，且已設定正解。`);
+        }
+        const seatWarning = getSeatWarning(record);
+        if (seatWarning) messages.push(seatWarning + "，請核對卡片上的座號。");
+
+        if (messages.length) {
           playBeep(440, 150, 2);
           if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-          showCameraHud("warn", `⚠️ 重複座號：${formatStudentId(record)}`, `本次 ${record.totalScore} 分（原 ${scannedRecords[dupIdx].totalScore} 分），請選擇覆蓋或略過`, 4000);
-          pendingDuplicateRecord = { record, dupIdx, photo };
-          const oldRec = scannedRecords[dupIdx];
-          document.getElementById("duplicateModalBody").innerHTML =
-            `座號 <strong>${formatStudentId(record)}</strong> 已存在於暫存清單：<br>` +
-            `• 原紀錄總分：<strong>${oldRec.totalScore} 分</strong><br>` +
-            `• 新掃描總分：<strong>${record.totalScore} 分</strong><br><br>` +
-            `請問要覆蓋原成績，還是略過本次掃描？`;
-          document.getElementById("duplicateModal").classList.remove("hidden");
+          showScanConfirmation(record, dupIdx, photo, messages);
         } else {
           playBeep(1046, 100, 1);
           if (navigator.vibrate) navigator.vibrate(70);
-          saveRecordPhoto(record, photo);
-          scannedRecords.push(record);
-          latestRecordIndex = scannedRecords.length - 1;
-          persistRecords();
-          updateArInfoCard(record);
+          commitScannedRecord(record, dupIdx, photo);
         }
       } finally {
         srcTri.delete(); dstTri.delete(); M.delete(); warped.delete(); gray.delete(); bin.delete();
       }
     }
 
-    function resolveDuplicateDecision(action) {
-      document.getElementById("duplicateModal").classList.add("hidden");
-      if (!pendingDuplicateRecord) return;
-      const { record, dupIdx, photo, onDecision } = pendingDuplicateRecord;
-      pendingDuplicateRecord = null;
-      if (action === "overwrite") {
-        saveRecordPhoto(record, photo);
-        scannedRecords[dupIdx] = record;
-        latestRecordIndex = dupIdx;
-        persistRecords();
-        updateArInfoCard(record);
+    function showScanConfirmation(record, dupIdx, photo, messages) {
+      pendingScanConfirmation = { record, dupIdx, photo };
+      document.getElementById("scanConfirmationBody").textContent =
+        [`${formatStudentId(record)}｜本次 ${record.totalScore} 分`, ...messages].join("\n");
+      document.getElementById("scanConfirmationPhotoDetails").open = false;
+      document.getElementById("scanConfirmationPhoto").src = photo.src;
+      document.getElementById("scanConfirmationSave").textContent = dupIdx >= 0 ? "覆蓋原成績" : "保留本次成績";
+      document.getElementById("scanConfirmation").showModal();
+      document.getElementById("scanConfirmationSkip").focus();
+    }
+
+    function commitScannedRecord(record, dupIdx, photo) {
+      saveRecordPhoto(record, photo);
+      latestRecordIndex = dupIdx >= 0 ? dupIdx : scannedRecords.length;
+      scannedRecords[latestRecordIndex] = record;
+      persistRecords();
+      updateArInfoCard(record);
+    }
+
+    function resolveScanConfirmation(save) {
+      if (!pendingScanConfirmation) return;
+      const { record, dupIdx, photo, onDecision } = pendingScanConfirmation;
+      pendingScanConfirmation = null;
+      document.getElementById("scanConfirmation").close();
+      document.getElementById("scanConfirmationPhoto").removeAttribute("src");
+      try {
+        if (save) commitScannedRecord(record, dupIdx, photo);
+      } finally {
+        onDecision?.();
       }
-      onDecision?.();
     }
 
     function gradeStudentAnswers(answers) {
@@ -1890,10 +1968,11 @@
         if (correctAns && stuAns === correctAns) total += pts;
         else if (correctAns) wrongQuestions.push(q);
       });
-      return { totalScore: Math.round(total * 10) / 10, wrongQuestions, blankWarnings };
+      return { rawScore: total, totalScore: calculateTotalScore(total, getScoreMethod(ptsMap)), wrongQuestions, blankWarnings };
     }
 
     function recalcAllRecordsScores() {
+      if (!validateScoringRules().valid) return;
       scannedRecords.forEach(rec => {
         const g = gradeStudentAnswers(rec.answers || {});
         rec.totalScore = g.totalScore;
@@ -1995,11 +2074,12 @@
     }
 
     function scanReviewDetails(record) {
-      return [...(record.studentKey ? [] : ["未辨識到座號"]), ...(record.warnings || [])];
+      const seatWarning = getSeatWarning(record);
+      return [...(seatWarning ? [seatWarning] : []), ...(record.warnings || [])];
     }
 
     function needsScanReview(record) {
-      return !record.studentKey || Boolean(record.warnings?.length);
+      return Boolean(getSeatWarning(record) || record.warnings?.length);
     }
 
     function finishScan() {
@@ -2116,12 +2196,48 @@
       return `${g}${c}${g || c ? " " : ""}${s}`;
     }
 
+    function getSeatWarning(record) {
+      if (!record.studentKey) return "未辨識到座號";
+      const roster = getSelectedSheetObj()?.students;
+      if (roster?.length && !roster.some(student => student.seat === Number(record.studentKey))) {
+        return "班級名冊查無此座號";
+      }
+      return "";
+    }
+
     function lookupStudentName(seatKey) {
-      const sh = getSelectedSheetObj();
-      if (!sh || !seatKey) return "";
-      const seatNum = parseInt(seatKey, 10);
-      const found = (sh.students || []).find(s => s.seat === seatNum);
-      return found ? found.name : "";
+      const roster = getSelectedSheetObj()?.students;
+      return roster?.find(student => student.seat === Number(seatKey))?.name || "";
+    }
+
+    function getMissingScoreStudents() {
+      const roster = getSelectedSheetObj()?.students;
+      if (!roster?.length) return null;
+      const scoredSeats = new Set(scannedRecords
+        .filter(record => Number.isFinite(record.totalScore))
+        .map(record => Number(record.studentKey)));
+      return roster.filter(student => !scoredSeats.has(student.seat));
+    }
+
+    function describeMissingScoreStudents(students) {
+      return students.map(({ seat, name }) => `${String(seat).padStart(2, "0")} 號${name ? " " + name : ""}`).join("、");
+    }
+
+    function getSubmissionReview(forUpload = true) {
+      const messages = [];
+      const unknownSeats = [...new Set(scannedRecords.filter(record => record.studentKey && getSeatWarning(record))
+        .map(record => record.seatNo || record.studentKey))];
+      if (unknownSeats.length) {
+        messages.push(`班級名冊查無以下座號：${unknownSeats.join("、")}，請先核對答案卡。`);
+        if (forUpload) messages.push("仍送出的話，試算表可能會新增這些座號。");
+      }
+      const missing = getMissingScoreStudents();
+      if (missing?.length) {
+        messages.push(`本批有 ${missing.length} 位學生尚無讀卡成績：${describeMissingScoreStudents(missing)}。請先找回答案卡補掃。`);
+      } else if (missing === null) {
+        messages.push("目前沒有班級名冊可用來核對缺少成績的學生。");
+      }
+      return messages.length ? "\n\n" + messages.join("\n\n") : "";
     }
 
     function updateArInfoCard(rec) {
@@ -2261,23 +2377,18 @@
       document.getElementById("statHiLo").innerText = s.count > 0 ? `${s.max} / ${s.min}` : "- / -";
       document.getElementById("statPass").innerText = `${s.passCount} (${s.passRate}%)`;
 
-      const sh = getSelectedSheetObj();
-      const scannedSeatSet = new Set(scannedRecords.map(r => parseInt(r.studentKey, 10)).filter(n => !isNaN(n)));
-      let expectedSeats = [];
-      if (sh && sh.students && sh.students.length > 0) expectedSeats = sh.students.map(st => st.seat);
-      else if (scannedSeatSet.size > 0) expectedSeats = Array.from({ length: Math.max(...scannedSeatSet) }, (_, i) => i + 1);
-      const missingSeats = expectedSeats.filter(seat => !scannedSeatSet.has(seat));
+      const missing = getMissingScoreStudents();
       const missBanner = document.getElementById("missingSeatsBanner");
-
-      if (s.count === 0) {
-        missBanner.innerText = "尚未掃描任何答案卡，請切換至「📷 2. 極速讀卡」開始掃描。";
-        missBanner.className = "bg-slate-100 border border-slate-200 text-slate-600 rounded-xl p-3 text-xs sm:text-sm font-semibold";
-      } else if (missingSeats.length > 0) {
-        missBanner.innerText = `⚠️ 缺掃提醒（共 ${missingSeats.length} 位）：${missingSeats.map(n => String(n).padStart(2, "0")).join("、")} 號`;
-        missBanner.className = "bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-3 text-xs sm:text-sm font-bold";
+      missBanner.className = "rounded-xl border p-3 text-xs sm:text-sm font-semibold";
+      if (missing === null) {
+        missBanner.textContent = "尚無班級名冊可核對缺少成績的學生。";
+        missBanner.classList.add("bg-slate-100", "border-slate-200", "text-slate-600");
+      } else if (missing.length) {
+        missBanner.textContent = `本批尚無讀卡成績（${missing.length} 位）：${describeMissingScoreStudents(missing)}`;
+        missBanner.classList.add("bg-amber-50", "border-amber-300", "text-amber-900");
       } else {
-        missBanner.innerText = "✅ 全班座號皆已完成掃描，無缺號！";
-        missBanner.className = "bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl p-3 text-xs sm:text-sm font-bold";
+        missBanner.textContent = "名冊上的學生都有本批讀卡成績。";
+        missBanner.classList.add("bg-emerald-50", "border-emerald-300", "text-emerald-800");
       }
 
       const labels = [
@@ -2399,13 +2510,21 @@
       return { detailAoa, summaryAoa, fileBase };
     }
 
+    function confirmExportReview() {
+      if (!getSelectedSheetObj()?.students?.length) return true;
+      const review = getSubmissionReview(false);
+      return !review || confirm("仍要匯出本批成績嗎？" + review);
+    }
+
     function exportToExcelXlsx() {
       if (scannedRecords.length === 0) { alert("⚠️ 目前沒有可匯出的讀卡紀錄！"); return; }
+      if (!validateScoringBeforeScan()) return;
       if (typeof XLSX === "undefined") {
         alert("⚠️ Excel 元件載入中，將自動改為下載 CSV 檔！");
         exportToCsvFile();
         return;
       }
+      if (!confirmExportReview()) return;
       const { detailAoa, summaryAoa, fileBase } = buildExportMatrices();
       const wb = XLSX.utils.book_new();
       const wsDetail = XLSX.utils.aoa_to_sheet(detailAoa);
@@ -2417,6 +2536,8 @@
 
     function exportToCsvFile() {
       if (scannedRecords.length === 0) { alert("⚠️ 目前沒有可匯出的讀卡紀錄！"); return; }
+      if (!validateScoringBeforeScan()) return;
+      if (!confirmExportReview()) return;
       const { detailAoa, fileBase } = buildExportMatrices();
       const csvText = "\uFEFF" + detailAoa.map(row =>
         row.map(cell => `"${String(cell !== undefined && cell !== null ? cell : "").replace(/"/g, '""')}"`).join(",")
@@ -2463,6 +2584,7 @@
       if (!targetTab) { alert("⚠️ 請先選擇目標班級分頁！"); switchScannerTab("setup"); return; }
       if (!examName) { alert("⚠️ 請先填寫測驗名稱！"); switchScannerTab("setup"); return; }
       if (scannedRecords.length === 0) { alert("⚠️ 目前沒有可上傳的讀卡紀錄！"); return; }
+      if (!validateScoringBeforeScan()) return;
       if (scannedRecords.some(r => !r.studentKey)) {
         alert("⚠️ 有部分答案卡尚未辨識出座號，請先於清單點擊「微調」補填座號再上傳！");
         return;
@@ -2485,7 +2607,7 @@
         }
       };
 
-      if (!confirm(`確定將【${scannedRecords.length} 位學生】的成績批次寫入 Google 試算表「${targetTab}」（測驗：${examName}）嗎？`)) return;
+      if (!confirm(`確定將【${scannedRecords.length} 位學生】的成績批次寫入 Google 試算表「${targetTab}」（測驗：${examName}）嗎？${getSubmissionReview()}`)) return;
 
       showLoading("🚀 正在上傳整班成績至 Google 試算表...");
       try {
