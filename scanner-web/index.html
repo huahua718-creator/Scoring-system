@@ -312,11 +312,19 @@
           </div>
 
           <!-- 鏡頭畫面底部即時讀取結果 HUD -->
-          <div id="cameraLiveResultHud" class="hidden absolute bottom-2.5 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 border-emerald-400 shadow-lg pointer-events-none">
+          <div id="cameraLiveResultHud" class="hidden absolute top-12 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 border-emerald-400 shadow-lg pointer-events-none">
             <div id="cameraHudTitle" class="text-sm font-extrabold truncate">--</div>
             <div id="cameraHudSub" class="text-xs text-slate-200 truncate mt-0.5">--</div>
           </div>
+          <div id="cameraRecordBar" class="hidden absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-white shadow-lg">
+            <div class="min-w-0 flex-1" role="status">
+              <div id="cameraRecordTitle" class="text-sm font-extrabold"></div>
+              <div id="cameraRecordDetail" class="text-xs text-slate-200"></div>
+            </div>
+            <button id="cameraPhotoButton" type="button" onclick="openRecordPhoto(latestRecordIndex)" class="hidden shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900">辨識照片</button>
+          </div>
         </div>
+        <button id="finishScanButton" type="button" onclick="finishScan()" class="hidden w-full rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800"></button>
 
         <!-- 主控制列：原生即時連續鏡頭（Vercel 獨立網頁無 iframe 限制！） -->
         <div class="flex flex-wrap gap-2 justify-center">
@@ -399,6 +407,10 @@
          TAB 3: 整班暫存、基本統計、Excel 匯出與試算表上傳
     ========================================================== -->
     <section id="tab-stats" class="tab-pane space-y-3">
+      <section id="scanReview" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3">
+        <h2 id="scanReviewTitle" class="text-sm font-extrabold text-amber-900"></h2>
+        <div id="scanReviewList" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
+      </section>
 
       <!-- KPI 統計摘要 -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -490,6 +502,18 @@
   </main>
 
   <!-- 同座號重複掃描防呆彈窗 -->
+  <dialog id="recordPhotoDialog" aria-labelledby="recordPhotoTitle" class="m-auto max-h-[90vh] w-[min(94vw,660px)] rounded-xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-900/70">
+    <div class="flex items-start justify-between gap-3">
+      <h2 id="recordPhotoTitle" class="font-extrabold">辨識照片</h2>
+      <div class="flex shrink-0 gap-2">
+        <button id="recordPhotoEdit" type="button" class="rounded-lg bg-blue-50 px-3 py-1.5 text-sm font-bold text-blue-800">微調</button>
+        <form method="dialog"><button class="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-bold">關閉</button></form>
+      </div>
+    </div>
+    <p id="recordPhotoDetails" class="my-2 text-sm text-slate-600"></p>
+    <img id="recordPhotoImage" alt="透視校正後的答案卡與辨識標記" class="hidden mx-auto w-full rounded-lg border border-slate-200">
+  </dialog>
+
   <div id="duplicateModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
       <div class="text-base font-extrabold text-amber-700">⚠️ 偵測到重複座號！</div>
@@ -600,24 +624,29 @@
     ];
     let answerKey = {};
     let scannedRecords = [];
+    let storedPhotoIds = new Set();
+    let photoDbPromise;
+    const pendingPhotos = new Map();
     let latestRecordIndex = -1;
     let editingRecordIndex = -1;
     let editingDraftAnswers = {};
     let pendingDuplicateRecord = null;
     let calibration = { offsetX: 0, offsetY: 0, showRoiDebug: false };
 
-    // 相機與連拍狀態機 (FSM：SEARCHING -> LOCKING -> SCANNED -> COOLDOWN 1秒)
+    // 相機與連拍狀態機：搜尋、鎖定、等待移卡
     let mediaStream = null;
     let isCameraRunning = false;
+    let isImageImportRunning = false;
     let scanLoopRaf = null;
     let isAnswerKeyScanMode = false;
     let fsmState = "SEARCHING";
     let lockStartTime = 0;
     let lockAnchorPts = null;
-    let cooldownStartTime = 0;
+    let scannedCardCorners = null;
+    let removeStartTime = null;
     let cameraHudTimer = null;
     const LOCK_HOLD_MS = 180;
-    const COOLDOWN_MS = 1000;
+    const REMOVE_HOLD_MS = 500;
     const LOCK_MAX_DRIFT_PX = 16;
 
     function onOpenCvReady() {
@@ -632,11 +661,14 @@
     window.addEventListener("DOMContentLoaded", () => {
       initConnectionFromUrlOrStorage();
       loadLocalState();
+      storedPhotoIds = new Set(scannedRecords.map(record => record.photoId).filter(Boolean));
+      latestRecordIndex = scannedRecords.length - 1;
       renderScoringRules();
       renderAnswerKeyGrid();
       renderTemplateSelect();
       applyCalibrationToUI();
       updateScannedCounters();
+      if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
       updateConnectionModeUI();
       if (gasApiUrl) {
         fetchGasInitData();
@@ -937,7 +969,19 @@
     }
 
     function persistRecords() {
-      try { localStorage.setItem(LS_KEYS.RECORDS, JSON.stringify(scannedRecords)); } catch (e) {}
+      try {
+        localStorage.setItem(LS_KEYS.RECORDS, JSON.stringify(scannedRecords));
+        const currentIds = new Set(scannedRecords.map(record => record.photoId).filter(Boolean));
+        for (const id of storedPhotoIds) {
+          if (currentIds.has(id)) continue;
+          pendingPhotos.delete(id);
+          usePhotoStore("readwrite", store => store.delete(id))
+            .catch(error => console.warn("無法刪除辨識照片", error));
+        }
+        storedPhotoIds = currentIds;
+      } catch (error) {
+        console.warn("無法儲存讀卡紀錄", error);
+      }
       updateScannedCounters();
     }
 
@@ -947,6 +991,11 @@
       const b2 = document.getElementById("scanCountPill");
       if (b1) b1.innerText = cnt;
       if (b2) b2.innerText = `已掃 ${cnt} 張`;
+      const finish = document.getElementById("finishScanButton");
+      const reviewCount = scannedRecords.filter(needsScanReview).length;
+      finish.textContent = reviewCount ? `結束掃描並檢查（${reviewCount} 張待確認）` : "結束掃描，查看結果";
+      finish.classList.toggle("hidden", cnt === 0);
+      if (!cnt) document.getElementById("cameraRecordBar").classList.add("hidden");
     }
 
     function onThresholdChange(val) {
@@ -1268,7 +1317,7 @@
         warn: "border-amber-400",
         err: "border-rose-500"
       };
-      hud.className = `absolute bottom-2.5 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 shadow-lg pointer-events-none ${borderMap[type] || borderMap.ok}`;
+      hud.className = `absolute top-12 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 shadow-lg pointer-events-none ${borderMap[type] || borderMap.ok}`;
       titleEl.innerText = title || "";
       subEl.innerText = sub || "";
       hud.classList.remove("hidden");
@@ -1287,7 +1336,7 @@
     }
 
     /* =====================================================================
-       7. WebRTC 原生即時鏡頭與 1 秒冷卻連續讀卡狀態機
+       7. WebRTC 即時鏡頭與連續讀卡狀態機
     ===================================================================== */
     async function toggleCamera() {
       if (isCameraRunning) { stopCamera(); return; }
@@ -1308,8 +1357,9 @@
         }
         isCameraRunning = true;
         fsmState = "SEARCHING";
+        scannedCardCorners = null;
         lockStartTime = 0;
-        cooldownStartTime = 0;
+        removeStartTime = null;
         const btn = document.getElementById("btnToggleCamera");
         btn.innerText = "⏹️ 停止即時鏡頭";
         btn.className = "flex-1 min-w-[150px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow";
@@ -1351,8 +1401,7 @@
       const styles = {
         SEARCHING: { txt: "🔍 尋找四角定位塊...", cls: "bg-slate-900/80 text-amber-300" },
         LOCKING: { txt: "🎯 鎖定四角！穩住判讀中...", cls: "bg-emerald-700/90 text-white" },
-        SCANNED: { txt: "⚡ 判讀完成！", cls: "bg-blue-600/95 text-white" },
-        COOLDOWN: { txt: "⏱️ 完成！1.0s 後掃下一張", cls: "bg-blue-600/90 text-white" }
+        WAIT_FOR_REMOVE: { txt: "✋ 請移開答案卡", cls: "bg-purple-700/90 text-white" }
       };
       const s = styles[state] || styles.SEARCHING;
       pill.innerText = customText || s.txt;
@@ -1365,7 +1414,8 @@
       const overlay = document.getElementById("overlayCanvas");
       const capCanvas = document.getElementById("captureCanvas");
 
-      if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !pendingDuplicateRecord) {
+      if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !isImageImportRunning && !pendingDuplicateRecord &&
+          editingRecordIndex < 0 && !document.getElementById("recordPhotoDialog").open) {
         const vw = video.videoWidth, vh = video.videoHeight;
         if (vw > 0 && vh > 0) {
           const stage = document.getElementById("cameraStage");
@@ -1386,49 +1436,48 @@
 
           let src = null;
           try {
+            src = cv.imread(capCanvas);
             const now = performance.now();
-            if (fsmState === "COOLDOWN") {
-              const elapsed = now - cooldownStartTime;
-              const remain = Math.max(0, (COOLDOWN_MS - elapsed) / 1000);
-              if (elapsed >= COOLDOWN_MS) {
-                fsmState = "SEARCHING";
-                cooldownStartTime = 0;
-                updateFsmBadge("SEARCHING");
+            if (fsmState === "WAIT_FOR_REMOVE") {
+              const presence = { previousCorners: scannedCardCorners, partial: false };
+              const corners = detectFourCornerMarkers(src, presence);
+              if (corners || presence.partial) {
+                removeStartTime = null;
+                if (corners) {
+                  scannedCardCorners = corners;
+                  drawOverlayQuad(oCtx, corners, "#a855f7");
+                }
               } else {
-                updateFsmBadge("COOLDOWN", `✅ 已讀卡｜${remain.toFixed(1)}s 後掃下一張`);
+                if (removeStartTime === null) removeStartTime = now;
+                if (now - removeStartTime >= REMOVE_HOLD_MS) {
+                  fsmState = "SEARCHING";
+                  removeStartTime = null;
+                  scannedCardCorners = null;
+                  document.getElementById("btnManualCapture").disabled = false;
+                  updateFsmBadge("SEARCHING");
+                }
               }
             } else {
-              src = cv.imread(capCanvas);
               const corners = detectFourCornerMarkers(src);
-              if (corners) {
-                if (fsmState === "SEARCHING") {
-                  fsmState = "LOCKING";
-                  lockStartTime = now;
-                  lockAnchorPts = corners;
-                  updateFsmBadge("LOCKING");
-                  drawOverlayQuad(oCtx, corners, "#facc15");
-                } else if (fsmState === "LOCKING") {
-                  if (maxCornerDrift(lockAnchorPts, corners) <= LOCK_MAX_DRIFT_PX) {
-                    drawOverlayQuad(oCtx, corners, "#22c55e");
-                    if (now - lockStartTime >= LOCK_HOLD_MS) {
-                      fsmState = "SCANNED";
-                      updateFsmBadge("SCANNED");
-                      executeCardScanFromVideo(video, corners, scale);
-                      fsmState = "COOLDOWN";
-                      cooldownStartTime = performance.now();
-                      updateFsmBadge("COOLDOWN", "✅ 已讀卡｜1.0s 後掃下一張");
-                    }
-                  } else {
-                    lockStartTime = now;
-                    lockAnchorPts = corners;
-                    drawOverlayQuad(oCtx, corners, "#facc15");
-                  }
+              if (!corners) {
+                if (fsmState === "LOCKING") {
+                  fsmState = "SEARCHING";
+                  lockAnchorPts = null;
+                  updateFsmBadge("SEARCHING");
                 }
-              } else if (fsmState === "LOCKING") {
-                fsmState = "SEARCHING";
-                lockStartTime = 0;
-                lockAnchorPts = null;
-                updateFsmBadge("SEARCHING");
+              } else if (fsmState === "SEARCHING" || maxCornerDrift(lockAnchorPts, corners) > LOCK_MAX_DRIFT_PX) {
+                fsmState = "LOCKING";
+                lockStartTime = now;
+                lockAnchorPts = corners;
+                updateFsmBadge("LOCKING");
+                drawOverlayQuad(oCtx, corners, "#facc15");
+              } else {
+                drawOverlayQuad(oCtx, corners, "#22c55e");
+                if (now - lockStartTime >= LOCK_HOLD_MS) {
+                  lockStartTime = now;
+                  executeCardScanFromVideo(video, corners, scale);
+                  if (isCameraRunning) waitForCardRemoval(corners);
+                }
               }
             }
           } catch (e) {
@@ -1470,14 +1519,30 @@
       );
     }
 
+    function waitForCardRemoval(corners) {
+      fsmState = "WAIT_FOR_REMOVE";
+      scannedCardCorners = corners;
+      removeStartTime = null;
+      document.getElementById("btnManualCapture").disabled = true;
+      updateFsmBadge("WAIT_FOR_REMOVE");
+    }
+
     function manualCaptureFrame() {
+      if (fsmState === "WAIT_FOR_REMOVE" || isImageImportRunning || pendingDuplicateRecord) return;
       if (!isCameraRunning || !cvReady) return;
       const video = document.getElementById("cameraVideo");
       const capCanvas = document.getElementById("captureCanvas");
       capCanvas.width = video.videoWidth;
       capCanvas.height = video.videoHeight;
       capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0);
-      runSingleImageOcr(capCanvas, false);
+      const corners = runSingleImageOcr(capCanvas);
+      if (corners && isCameraRunning) {
+        const scale = Math.min(1, 640 / video.videoWidth);
+        const previewCorners = Object.fromEntries(Object.entries(corners).map(([key, point]) =>
+          [key, { x: point.x * scale, y: point.y * scale, area: point.area * scale * scale }]
+        ));
+        waitForCardRemoval(previewCorners);
+      }
     }
 
     function loadFileAsImage_(file) {
@@ -1497,7 +1562,7 @@
     async function handleTestImageUpload(event) {
       const files = Array.from(event.target.files || []);
       event.target.value = "";
-      if (files.length === 0) return;
+      if (files.length === 0 || isImageImportRunning || pendingDuplicateRecord) return;
       if (!cvReady) { alert("⏳ OpenCV.js 引擎仍在載入中，請稍候 2 秒再試！"); return; }
 
       const isBatch = files.length > 1;
@@ -1505,6 +1570,8 @@
       const failNames = [];
       const capCanvas = document.getElementById("captureCanvas");
 
+      isImageImportRunning = true;
+      removeStartTime = null;
       if (isBatch) showLoading(`⚡ 正在批次判讀 1 / ${files.length} 張答案卡...`);
       try {
         for (let i = 0; i < files.length; i++) {
@@ -1520,11 +1587,19 @@
             capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, capCanvas.width, capCanvas.height);
             if (runSingleImageOcr(capCanvas, isBatch)) okCount++;
             else failNames.push(files[i].name);
+            if (pendingDuplicateRecord) {
+              if (isBatch) hideLoading();
+              await new Promise(resolve => { pendingDuplicateRecord.onDecision = resolve; });
+              if (isBatch && i + 1 < files.length) {
+                showLoading(`⚡ 正在批次判讀 ${i + 2} / ${files.length} 張答案卡...`);
+              }
+            }
           } catch (err) {
             failNames.push(files[i].name);
           }
         }
       } finally {
+        isImageImportRunning = false;
         if (isBatch) hideLoading();
       }
 
@@ -1568,7 +1643,7 @@
           return false;
         }
         evaluateAndHandleCard(src, corners);
-        return true;
+        return corners;
       } catch (err) {
         if (!silent) alert("❌ 影像判讀失敗：" + err.message);
         return false;
@@ -1580,7 +1655,7 @@
     /* =====================================================================
        8. OpenCV 四角定位塊偵測、透視拉直與 ROI 座標判讀核心
     ===================================================================== */
-    function detectFourCornerMarkers(srcMat) {
+    function detectFourCornerMarkers(srcMat, presence) {
       const gray = new cv.Mat(), blurred = new cv.Mat(), bin = new cv.Mat(), opened = new cv.Mat();
       const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
       const contours = new cv.MatVector(), hierarchy = new cv.Mat();
@@ -1605,6 +1680,15 @@
           if (aspect >= 0.65 && aspect <= 1.45 && extent >= 0.65) {
             candidates.push({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, area, extent });
           }
+        }
+        if (presence?.previousCorners) {
+          // 保留部分定位塊的短暫遮擋容忍度，避免手指遮住一角就重啟掃描。
+          const previous = Object.values(presence.previousCorners);
+          const matchRadius = Math.min(W, H) * 0.07;
+          presence.partial = previous.filter(point => candidates.some(candidate =>
+            Math.hypot(candidate.x - point.x, candidate.y - point.y) <= matchRadius &&
+            candidate.area >= point.area * 0.4 && candidate.area <= point.area * 2.5
+          )).length >= 2;
         }
         if (candidates.length < 4) return null;
 
@@ -1740,7 +1824,10 @@
           timestamp: new Date().toISOString()
         };
 
-        renderArThumbnail(warped, questionRoiResults, [gradeRes, classRes, tensRes, onesRes]);
+        const photo = {
+          src: renderCardPhoto(warped, questionRoiResults, [gradeRes, classRes, tensRes, onesRes]),
+          warnings: scanReviewDetails(record)
+        };
 
         const dupIdx = record.studentKey
           ? scannedRecords.findIndex(r => r.studentKey === record.studentKey && r.grade === record.grade && r.classNo === record.classNo)
@@ -1750,7 +1837,7 @@
           playBeep(440, 150, 2);
           if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
           showCameraHud("warn", `⚠️ 重複座號：${formatStudentId(record)}`, `本次 ${record.totalScore} 分（原 ${scannedRecords[dupIdx].totalScore} 分），請選擇覆蓋或略過`, 4000);
-          pendingDuplicateRecord = { record, dupIdx };
+          pendingDuplicateRecord = { record, dupIdx, photo };
           const oldRec = scannedRecords[dupIdx];
           document.getElementById("duplicateModalBody").innerHTML =
             `座號 <strong>${formatStudentId(record)}</strong> 已存在於暫存清單：<br>` +
@@ -1761,19 +1848,11 @@
         } else {
           playBeep(1046, 100, 1);
           if (navigator.vibrate) navigator.vibrate(70);
+          saveRecordPhoto(record, photo);
           scannedRecords.push(record);
           latestRecordIndex = scannedRecords.length - 1;
           persistRecords();
           updateArInfoCard(record);
-
-          const stuName = lookupStudentName(record.studentKey);
-          const wrongPreview = record.wrongQuestions.length > 0
-            ? `錯題：${record.wrongQuestions.slice(0, 8).join(", ")}${record.wrongQuestions.length > 8 ? "..." : ""}`
-            : "全對 🎉";
-          const warnPrefix = (!record.studentKey || record.warnings.length > 0) ? "warn" : "ok";
-          const hudTitle = `${warnPrefix === "warn" ? "🟡" : "✅"} ${formatStudentId(record)}${stuName ? " " + stuName : ""}｜${record.totalScore} 分`;
-          const hudSub = (!record.studentKey ? "⚠️ 未辨識到座號（請微調）｜" : "") + wrongPreview;
-          showCameraHud(warnPrefix, hudTitle, hudSub, 3200);
         }
       } finally {
         srcTri.delete(); dstTri.delete(); M.delete(); warped.delete(); gray.delete(); bin.delete();
@@ -1783,14 +1862,16 @@
     function resolveDuplicateDecision(action) {
       document.getElementById("duplicateModal").classList.add("hidden");
       if (!pendingDuplicateRecord) return;
-      const { record, dupIdx } = pendingDuplicateRecord;
+      const { record, dupIdx, photo, onDecision } = pendingDuplicateRecord;
       pendingDuplicateRecord = null;
       if (action === "overwrite") {
+        saveRecordPhoto(record, photo);
         scannedRecords[dupIdx] = record;
         latestRecordIndex = dupIdx;
         persistRecords();
         updateArInfoCard(record);
       }
+      onDecision?.();
     }
 
     function gradeStudentAnswers(answers) {
@@ -1822,17 +1903,11 @@
       if (latestRecordIndex >= 0 && scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
     }
 
-    function renderArThumbnail(warpedMat, questionRoiResults, headerGroups) {
-      const arCanvas = document.getElementById("arCanvas");
-      const tempCanvas = document.createElement("canvas");
-      tempCanvas.width = WARP_W; tempCanvas.height = WARP_H;
-      cv.imshow(tempCanvas, warpedMat);
-
-      const ctx = arCanvas.getContext("2d");
-      ctx.clearRect(0, 0, arCanvas.width, arCanvas.height);
-      ctx.drawImage(tempCanvas, 0, 0, arCanvas.width, arCanvas.height);
-
-      const sx = arCanvas.width / WARP_W, sy = arCanvas.height / WARP_H;
+    function renderCardPhoto(warpedMat, questionRoiResults, headerGroups) {
+      const canvas = document.createElement("canvas");
+      cv.imshow(canvas, warpedMat);
+      const ctx = canvas.getContext("2d");
+      const sx = canvas.width / WARP_W, sy = canvas.height / WARP_H;
       const { map: ptsMap } = getQuestionPointsMap();
 
       if (calibration.showRoiDebug) {
@@ -1876,6 +1951,162 @@
           }
         }
       }
+      return canvas.toDataURL("image/jpeg", 0.82);
+    }
+
+    function usePhotoStore(mode, operation) {
+      if (!photoDbPromise) {
+        photoDbPromise = new Promise((resolve, reject) => {
+          const request = indexedDB.open("omr-card-photos", 1);
+          request.onupgradeneeded = () => request.result.createObjectStore("photos");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        }).catch(error => {
+          photoDbPromise = null;
+          throw error;
+        });
+      }
+      return photoDbPromise.then(db => new Promise((resolve, reject) => {
+        const transaction = db.transaction("photos", mode);
+        const request = operation(transaction.objectStore("photos"));
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onabort = () => reject(transaction.error);
+      }));
+    }
+
+    function saveRecordPhoto(record, photo) {
+      const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
+      record.photoId = id;
+      pendingPhotos.set(id, photo);
+      usePhotoStore("readwrite", store => store.put(photo, id))
+        .then(() => pendingPhotos.delete(id))
+        .catch(error => console.warn("辨識照片僅保留至本頁關閉", error));
+    }
+
+    async function readRecordPhoto(id) {
+      if (!id) return null;
+      if (pendingPhotos.has(id)) return pendingPhotos.get(id);
+      try {
+        return await usePhotoStore("readonly", store => store.get(id));
+      } catch (error) {
+        console.warn("無法載入辨識照片", error);
+        return null;
+      }
+    }
+
+    function scanReviewDetails(record) {
+      return [...(record.studentKey ? [] : ["未辨識到座號"]), ...(record.warnings || [])];
+    }
+
+    function needsScanReview(record) {
+      return !record.studentKey || Boolean(record.warnings?.length);
+    }
+
+    function finishScan() {
+      switchScannerTab("stats");
+      const count = scannedRecords.filter(needsScanReview).length;
+      if (count) {
+        alert(`有 ${count} 張答案卡需確認。請點選下方的辨識照片查看空格、複選或座號異常。`);
+        document.getElementById("scanReview").scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    async function openRecordPhoto(index) {
+      const record = scannedRecords[index];
+      if (!record?.photoId) return;
+      const dialog = document.getElementById("recordPhotoDialog");
+      const image = document.getElementById("recordPhotoImage");
+      const details = document.getElementById("recordPhotoDetails");
+      const photoId = record.photoId;
+      dialog.dataset.photoId = photoId;
+      removeStartTime = null;
+      document.getElementById("recordPhotoEdit").onclick = () => {
+        dialog.close();
+        openRecordEditor(index);
+      };
+      document.getElementById("recordPhotoTitle").textContent = formatStudentId(record) + "｜辨識照片";
+      image.classList.add("hidden");
+      image.removeAttribute("src");
+      details.textContent = "正在載入照片…";
+      if (!dialog.open) dialog.showModal();
+      const photo = await readRecordPhoto(photoId);
+      if (!dialog.open || dialog.dataset.photoId !== photoId) return;
+      if (!photo) {
+        details.textContent = "此瀏覽器目前沒有這筆紀錄的辨識照片。";
+        return;
+      }
+      image.src = photo.src;
+      image.classList.remove("hidden");
+      const marks = "黃框標記有空格或複選的題目。";
+      details.textContent = photo.warnings.length ? photo.warnings.join("、") + "。" + marks : marks;
+    }
+
+    function updateCameraRecordBar(record) {
+      const name = lookupStudentName(record.studentKey);
+      const warnings = scanReviewDetails(record);
+      document.getElementById("cameraRecordTitle").textContent =
+        formatStudentId(record) + (name ? " " + name : "") + "｜" + record.totalScore + " 分";
+      const detail = document.getElementById("cameraRecordDetail");
+      detail.textContent = warnings.length
+        ? "需確認：" + warnings.slice(0, 2).join("、") + (warnings.length > 2 ? "等 " + warnings.length + " 項" : "")
+        : (record.wrongQuestions.length ? "錯 " + record.wrongQuestions.length + " 題" : "全對");
+      detail.classList.toggle("text-amber-300", warnings.length > 0);
+      document.getElementById("cameraPhotoButton").classList.toggle("hidden", !record.photoId);
+      document.getElementById("cameraRecordBar").classList.remove("hidden");
+
+      const canvas = document.getElementById("arCanvas");
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const photoId = record.photoId;
+      if (!photoId) return;
+      readRecordPhoto(photoId).then(photo => {
+        if (!photo || scannedRecords[latestRecordIndex]?.photoId !== photoId) return;
+        const image = new Image();
+        image.onload = () => {
+          if (scannedRecords[latestRecordIndex]?.photoId === photoId) {
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          }
+        };
+        image.src = photo.src;
+      });
+    }
+
+    function renderScanReview() {
+      const entries = scannedRecords.map((record, index) => ({ record, index }))
+        .filter(({ record }) => needsScanReview(record));
+      document.getElementById("scanReview").classList.toggle("hidden", entries.length === 0);
+      document.getElementById("scanReviewTitle").textContent = entries.length + " 張答案卡待確認";
+      const list = document.getElementById("scanReviewList");
+      list.replaceChildren();
+      for (const { record, index } of entries) {
+        const card = document.createElement("div");
+        card.className = "min-w-0 rounded-lg border border-amber-200 bg-white p-2";
+        const label = document.createElement("div");
+        label.className = "text-xs font-bold text-amber-950";
+        label.textContent = formatStudentId(record);
+        const detail = document.createElement("div");
+        detail.className = "my-1 text-xs text-amber-900";
+        detail.textContent = scanReviewDetails(record).join("、");
+        card.append(label, detail);
+        list.append(card);
+        if (!record.photoId) continue;
+
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "block w-full rounded-lg border border-slate-200 p-1 text-xs font-bold text-blue-800";
+        button.textContent = "辨識照片";
+        button.onclick = () => openRecordPhoto(index);
+        card.append(button);
+        readRecordPhoto(record.photoId).then(photo => {
+          if (!photo || !button.isConnected) return;
+          const image = document.createElement("img");
+          image.alt = "";
+          image.loading = "lazy";
+          image.className = "mx-auto mb-1 h-28 max-w-full object-contain";
+          image.src = photo.src;
+          button.prepend(image);
+        });
+      }
     }
 
     function formatStudentId(rec) {
@@ -1895,6 +2126,7 @@
 
     function updateArInfoCard(rec) {
       document.getElementById("arVerifyCard").classList.remove("hidden");
+      updateCameraRecordBar(rec);
       const name = lookupStudentName(rec.studentKey);
       const wrongTxt = rec.wrongQuestions.length > 0 ? rec.wrongQuestions.join(", ") : "全對 🎉";
       document.getElementById("arHeadline").innerText = `${formatStudentId(rec)}${name ? " " + name : ""}｜${rec.totalScore} 分`;
@@ -2022,6 +2254,7 @@
     }
 
     function renderStatsDashboard() {
+      renderScanReview();
       const s = computeClassSummary();
       document.getElementById("statCount").innerText = s.count;
       document.getElementById("statAvg").innerText = s.count > 0 ? s.average : "-";
@@ -2103,6 +2336,7 @@
                 <td class="py-2 px-2 text-xs text-slate-500">${wrongTxt} ${warnTxt}</td>
                 <td class="py-2 px-2 text-right space-x-1 whitespace-nowrap">
                   <button type="button" onclick="openRecordEditor(${i})" class="text-blue-600 font-bold hover:underline">微調</button>
+                  ${r.photoId ? `<button type="button" onclick="openRecordPhoto(${i})" class="text-blue-700 font-bold hover:underline">照片</button>` : ""}
                   <button type="button" onclick="deleteScannedRecord(${i})" class="text-rose-600 font-bold hover:underline">刪</button>
                 </td>
               </tr>
@@ -2202,6 +2436,9 @@
       if (!confirm("確定刪除此筆暫存成績？")) return;
       scannedRecords.splice(idx, 1);
       if (latestRecordIndex === idx) latestRecordIndex = scannedRecords.length - 1;
+      else if (latestRecordIndex > idx) latestRecordIndex--;
+      if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
+      else document.getElementById("arVerifyCard").classList.add("hidden");
       persistRecords();
       renderStatsDashboard();
     }
@@ -2241,7 +2478,7 @@
         examDate,
         scoringRules,
         answerKey,
-        records: scannedRecords,
+        records: scannedRecords.map(({ photoId, ...record }) => record),
         summary: {
           count: summary.count, average: summary.average, max: summary.max,
           min: summary.min, passRate: summary.passRate, topWrong: summary.topWrong
