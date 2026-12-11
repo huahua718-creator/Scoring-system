@@ -336,24 +336,29 @@
             <canvas id="overlayCanvas" aria-hidden="true"></canvas>
           </div>
 
-          <div id="fsmStatusPill" class="absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-amber-300 backdrop-blur">
-            📷 點擊下方啟動即時鏡頭
-          </div>
-          <div id="scanCountPill" class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-900/80 text-white backdrop-blur">
-            已掃 0 張
-          </div>
-
-          <!-- 鏡頭畫面底部即時讀取結果 HUD -->
-          <div id="cameraLiveResultHud" class="hidden absolute top-12 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 border-emerald-400 shadow-lg pointer-events-none">
-            <div id="cameraHudTitle" class="text-sm font-extrabold truncate">--</div>
-            <div id="cameraHudSub" class="text-xs text-slate-200 truncate mt-0.5">--</div>
-          </div>
-          <div id="cameraRecordBar" class="hidden absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-white shadow-lg">
-            <div class="min-w-0 flex-1" role="status">
-              <div id="cameraRecordTitle" class="text-sm font-extrabold"></div>
-              <div id="cameraRecordDetail" class="text-xs text-slate-200"></div>
+          <div class="pointer-events-none absolute top-2.5 left-2.5 right-2.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-1">
+              <div id="fsmStatusPill" class="px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-amber-300 backdrop-blur">
+                📷 點擊下方啟動即時鏡頭
+              </div>
+              <div id="scanCountPill" class="ml-auto shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-900/80 text-white backdrop-blur">
+                已掃 0 張
+              </div>
             </div>
-            <button id="cameraPhotoButton" type="button" onclick="openRecordPhoto(latestRecordIndex)" class="hidden shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900">辨識照片</button>
+            <div id="cameraRecordBar" class="hidden flex flex-wrap items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-white shadow-lg">
+              <div class="min-w-[8rem] flex-1" role="status">
+                <div id="cameraRecordTitle" class="text-sm font-extrabold"></div>
+                <div id="cameraRecordDetail" class="text-xs text-slate-200"></div>
+              </div>
+              <div class="pointer-events-auto flex shrink-0 flex-wrap items-center gap-1.5">
+                <button type="button" onclick="openSeatCorrection()" class="rounded-lg bg-blue-100 px-2.5 py-1.5 text-xs font-bold text-blue-900">更正座號</button>
+                <button id="cameraPhotoButton" type="button" onclick="openRecordPhoto(latestRecordIndex)" class="hidden rounded-lg bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900">辨識照片</button>
+              </div>
+            </div>
+            <div id="cameraLiveResultHud" class="hidden rounded-xl bg-slate-900/85 px-3 py-2 text-white backdrop-blur border-2 border-rose-500 shadow-lg">
+              <div id="cameraHudTitle" class="text-sm font-extrabold"></div>
+              <div id="cameraHudSub" class="text-xs text-slate-200 mt-0.5"></div>
+            </div>
           </div>
         </div>
         <button id="finishScanButton" type="button" onclick="finishScan()" class="hidden w-full rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800"></button>
@@ -554,11 +559,25 @@
         <summary class="cursor-pointer text-sm font-bold text-blue-700">查看本次辨識照片</summary>
         <img id="scanConfirmationPhoto" alt="本次掃描的答案卡與辨識標記" class="mt-2 w-full rounded-lg">
       </details>
+      <button id="scanConfirmationSeat" type="button" onclick="openSeatCorrection()" class="w-full rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">輸入座號</button>
       <div class="flex gap-2 pt-2">
         <button id="scanConfirmationSkip" type="button" onclick="resolveScanConfirmation(false)" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-sm">略過不存</button>
         <button id="scanConfirmationSave" type="button" onclick="resolveScanConfirmation(true)" class="flex-1 py-2.5 rounded-xl bg-amber-600 text-white font-bold text-sm">保留本次成績</button>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="seatCorrectionDialog" class="m-auto w-[min(94vw,21rem)] rounded-2xl bg-white p-5 shadow-xl backdrop:bg-slate-900/60" aria-labelledby="seatCorrectionTitle">
+    <form class="space-y-3" onsubmit="event.preventDefault(); applySeatCorrection()">
+      <h2 id="seatCorrectionTitle" class="text-base font-extrabold text-slate-900">輸入答案卡座號</h2>
+      <label for="seatCorrectionInput" class="block text-sm font-bold text-slate-700">座號（1–99）</label>
+      <input id="seatCorrectionInput" type="text" inputmode="numeric" autocomplete="off" maxlength="2" aria-describedby="seatCorrectionError" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-900">
+      <p id="seatCorrectionError" class="hidden text-sm text-rose-700" role="alert"></p>
+      <div class="flex gap-2">
+        <button type="button" onclick="document.getElementById('seatCorrectionDialog').close()" class="flex-1 rounded-xl bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">取消</button>
+        <button type="submit" class="flex-1 rounded-xl bg-blue-700 px-3 py-2 text-sm font-bold text-white">套用座號</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- 單筆紀錄微調彈窗 -->
@@ -1395,7 +1414,7 @@
         warn: "border-amber-400",
         err: "border-rose-500"
       };
-      hud.className = `absolute top-12 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 shadow-lg pointer-events-none ${borderMap[type] || borderMap.ok}`;
+      hud.className = `px-3 py-2 rounded-xl bg-slate-900/85 text-white backdrop-blur border-2 shadow-lg pointer-events-none ${borderMap[type] || borderMap.ok}`;
       titleEl.innerText = title || "";
       subEl.innerText = sub || "";
       hud.classList.remove("hidden");
@@ -1468,7 +1487,7 @@
       const pill = document.getElementById("fsmStatusPill");
       if (pill) {
         pill.innerText = "📷 相機已停止";
-        pill.className = "absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-slate-300 backdrop-blur";
+        pill.className = "px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-slate-300 backdrop-blur";
       }
     }
 
@@ -1482,7 +1501,7 @@
       };
       const s = styles[state] || styles.SEARCHING;
       pill.innerText = customText || s.txt;
-      pill.className = `absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold backdrop-blur ${s.cls}`;
+      pill.className = `px-3 py-1 rounded-full text-xs font-extrabold backdrop-blur ${s.cls}`;
     }
 
     function syncCameraPreview(video) {
@@ -1525,7 +1544,8 @@
       const capCanvas = document.getElementById("captureCanvas");
 
       if (video.readyState === video.HAVE_ENOUGH_DATA && cvReady && !isImageImportRunning && !pendingScanConfirmation &&
-          editingRecordIndex < 0 && !document.getElementById("recordPhotoDialog").open) {
+          editingRecordIndex < 0 && !document.getElementById("recordPhotoDialog").open &&
+          !document.getElementById("seatCorrectionDialog").open) {
         const vw = video.videoWidth, vh = video.videoHeight;
         if (vw > 0 && vh > 0) {
           const { width: cw, height: ch } = getCameraFrameSize(video);
@@ -1968,11 +1988,12 @@
           return qm ? (ptsMap[Number(qm[0])] !== undefined) : true;
         }), ...graded.blankWarnings];
 
+        const seatNumber = Number(seatNumStr);
         const record = {
           grade: gradeRes.val || "",
           classNo: classRes.val || "",
-          seatNo: seatNumStr || "",
-          studentKey: seatNumStr ? String(parseInt(seatNumStr, 10)) : "",
+          seatNo: seatNumber > 0 ? seatNumStr : "",
+          studentKey: seatNumber > 0 ? String(seatNumber) : "",
           totalScore: graded.totalScore,
           answers: answers,
           wrongQuestions: graded.wrongQuestions,
@@ -1985,24 +2006,18 @@
           warnings: scanReviewDetails(record)
         };
 
-        const dupIdx = record.studentKey
-          ? scannedRecords.findIndex(r => r.studentKey === record.studentKey && r.grade === record.grade && r.classNo === record.classNo)
-          : -1;
-
-        const messages = [];
-        if (dupIdx >= 0) messages.push(`座號重複。原成績 ${scannedRecords[dupIdx].totalScore} 分。`);
-        if (graded.totalScore === 0) {
-          messages.push("本次為 0 分。請確認答案卡有完整入鏡，且已設定正解。");
-        } else if (graded.rawScore === 0) {
-          messages.push(`本次原始得分為 0 分，換算後為 ${record.totalScore} 分。請確認答案卡有完整入鏡，且已設定正解。`);
-        }
-        const seatWarning = getSeatWarning(record);
-        if (seatWarning) messages.push(seatWarning + "，請核對卡片上的座號。");
+        const dupIdx = findDuplicateScan(record);
+        const scoreWarning = graded.totalScore === 0
+          ? "本次為 0 分。請確認答案卡有完整入鏡，且已設定正解。"
+          : graded.rawScore === 0
+            ? `本次原始得分為 0 分，換算後為 ${record.totalScore} 分。請確認答案卡有完整入鏡，且已設定正解。`
+            : "";
+        const messages = scanConfirmationMessages(record, dupIdx, scoreWarning);
 
         if (messages.length) {
           playBeep(440, 150, 2);
           if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-          showScanConfirmation(record, dupIdx, photo, messages);
+          showScanConfirmation(record, dupIdx, photo, scoreWarning, messages);
         } else {
           playBeep(1046, 100, 1);
           if (navigator.vibrate) navigator.vibrate(70);
@@ -2013,15 +2028,103 @@
       }
     }
 
-    function showScanConfirmation(record, dupIdx, photo, messages) {
-      pendingScanConfirmation = { record, dupIdx, photo };
+    function findDuplicateScan(record, exceptIndex = -1) {
+      if (!record.studentKey) return -1;
+      return scannedRecords.findIndex((other, index) => index !== exceptIndex &&
+        other.studentKey === record.studentKey && other.grade === record.grade && other.classNo === record.classNo);
+    }
+
+    function scanConfirmationMessages(record, dupIdx, scoreWarning) {
+      const messages = [];
+      if (dupIdx >= 0) messages.push(`座號重複。原成績 ${scannedRecords[dupIdx].totalScore} 分。`);
+      if (scoreWarning) messages.push(scoreWarning);
+      const seatWarning = getSeatWarning(record);
+      if (seatWarning) messages.push(seatWarning + "，請核對卡片上的座號。");
+      return messages;
+    }
+
+    function updateScanConfirmation(record, dupIdx, messages) {
+      const name = lookupStudentName(record.studentKey);
+      const identity = formatStudentId(record) + (name ? " " + name : "");
       document.getElementById("scanConfirmationBody").textContent =
-        [`${formatStudentId(record)}｜本次 ${record.totalScore} 分`, ...messages].join("\n");
+        [`${identity}｜本次 ${record.totalScore} 分`, ...messages].join("\n");
+      document.getElementById("scanConfirmationSeat").textContent = record.studentKey ? "更正座號" : "輸入座號";
+      document.getElementById("scanConfirmationSave").textContent = dupIdx >= 0 ? "覆蓋原成績" : "保留本次成績";
+    }
+
+    function showScanConfirmation(record, dupIdx, photo, scoreWarning, messages) {
+      pendingScanConfirmation = { record, dupIdx, photo, scoreWarning };
+      updateScanConfirmation(record, dupIdx, messages);
       document.getElementById("scanConfirmationPhotoDetails").open = false;
       document.getElementById("scanConfirmationPhoto").src = photo.src;
-      document.getElementById("scanConfirmationSave").textContent = dupIdx >= 0 ? "覆蓋原成績" : "保留本次成績";
+      const skip = document.getElementById("scanConfirmationSkip");
+      skip.textContent = isCameraRunning && !isImageImportRunning ? "略過，遮角重掃" : "略過不存";
       document.getElementById("scanConfirmation").showModal();
-      document.getElementById("scanConfirmationSkip").focus();
+      if (record.studentKey) skip.focus();
+      else document.getElementById("scanConfirmationSeat").focus();
+    }
+
+    function openSeatCorrection() {
+      const record = pendingScanConfirmation?.record || scannedRecords[latestRecordIndex];
+      if (!record) return;
+      const input = document.getElementById("seatCorrectionInput");
+      input.value = record.studentKey || "";
+      input.removeAttribute("aria-invalid");
+      document.getElementById("seatCorrectionError").classList.add("hidden");
+      incompleteCornersSince = null;
+      document.getElementById("seatCorrectionDialog").showModal();
+      input.focus();
+      input.select();
+    }
+
+    function applySeatCorrection() {
+      const input = document.getElementById("seatCorrectionInput");
+      const seat = input.value.trim();
+      if (!/^[0-9]{1,2}$/.test(seat) || Number(seat) === 0) {
+        const error = document.getElementById("seatCorrectionError");
+        error.textContent = "請輸入 1–99 的座號。";
+        error.classList.remove("hidden");
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+
+      const pending = pendingScanConfirmation;
+      const index = latestRecordIndex;
+      const original = pending?.record || scannedRecords[index];
+      if (!original) return;
+      const studentKey = String(Number(seat));
+      const record = { ...original, studentKey, seatNo: studentKey.padStart(2, "0") };
+      const dupIdx = findDuplicateScan(record, pending ? -1 : index);
+      const dialog = document.getElementById("seatCorrectionDialog");
+
+      if (pending) {
+        pending.record = record;
+        pending.dupIdx = dupIdx;
+        const messages = scanConfirmationMessages(record, dupIdx, pending.scoreWarning);
+        dialog.close();
+        if (messages.length) updateScanConfirmation(record, dupIdx, messages);
+        else resolveScanConfirmation(true);
+        return;
+      }
+
+      if (studentKey !== original.studentKey) {
+        const messages = scanConfirmationMessages(record, dupIdx, "");
+        if (messages.length) {
+          const action = dupIdx >= 0 ? "確定用這張答案卡覆蓋該座號的成績？" : "確定更正為這個座號？";
+          if (!confirm([formatStudentId(record), ...messages, action].join("\n"))) return;
+        }
+        if (dupIdx >= 0) {
+          scannedRecords[dupIdx] = record;
+          scannedRecords.splice(index, 1);
+          latestRecordIndex = dupIdx > index ? dupIdx - 1 : dupIdx;
+        } else {
+          scannedRecords[index] = record;
+        }
+        persistRecords();
+        updateArInfoCard(record);
+      }
+      dialog.close();
     }
 
     function commitScannedRecord(record, dupIdx, photo) {
