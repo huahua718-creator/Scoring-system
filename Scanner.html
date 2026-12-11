@@ -32,6 +32,8 @@
       box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35);
     }
     .camera-stage {
+      --camera-aspect: 0.75;
+      --camera-max-height: 76vh;
       position: relative;
       width: 100%;
       max-width: 520px;
@@ -39,17 +41,32 @@
       background: #0f172a;
       border-radius: 14px;
       overflow: hidden;
-      aspect-ratio: 3 / 4;
+      aspect-ratio: var(--camera-aspect);
+      max-height: var(--camera-max-height);
     }
-    .camera-stage video,
-    .camera-stage canvas {
+    @supports (height: 100dvh) {
+      .camera-stage {
+        --camera-max-height: 76dvh;
+      }
+    }
+    /* Both layers share the video rectangle, including when the stage is height-limited. */
+    .camera-preview {
+      position: absolute;
+      inset: 0 auto 0 50%;
+      transform: translateX(-50%);
+      width: min(100%, calc(var(--camera-max-height) * var(--camera-aspect)));
+    }
+    .camera-preview video,
+    .camera-preview canvas {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
-      object-fit: cover;
     }
-    .camera-stage canvas {
+    .camera-preview video {
+      object-fit: contain;
+    }
+    .camera-preview canvas {
       pointer-events: none;
     }
   </style>
@@ -255,8 +272,10 @@
       <!-- 相機取景區 -->
       <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 space-y-2.5">
         <div class="camera-stage" id="cameraStage">
-          <video id="cameraVideo" playsinline autoplay muted></video>
-          <canvas id="overlayCanvas"></canvas>
+          <div class="camera-preview">
+            <video id="cameraVideo" playsinline autoplay muted onresize="syncCameraPreview(this)"></video>
+            <canvas id="overlayCanvas" aria-hidden="true"></canvas>
+          </div>
 
           <!-- 左上角狀態機指示燈 -->
           <div id="fsmStatusPill" class="absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold bg-slate-900/80 text-amber-300 backdrop-blur">
@@ -1267,6 +1286,7 @@
         const video = document.getElementById("cameraVideo");
         video.srcObject = mediaStream;
         await video.play();
+        syncCameraPreview(video);
         isCameraRunning = true;
         fsmState = "SEARCHING";
         scannedCardCorners = null;
@@ -1297,6 +1317,7 @@
         mediaStream = null;
       }
       isCameraRunning = false;
+      document.getElementById("cameraVideo").srcObject = null;
       const btn = document.getElementById("btnToggleCamera");
       if (btn) {
         btn.innerText = "▶️ 嘗試即時連續鏡頭（獨立網頁環境適用）";
@@ -1329,6 +1350,42 @@
       pill.className = `absolute top-2.5 left-2.5 px-3 py-1 rounded-full text-xs font-extrabold backdrop-blur ${s.cls}`;
     }
 
+    function syncCameraPreview(video) {
+      const { videoWidth, videoHeight } = video;
+      if (!video.srcObject || !videoWidth || !videoHeight) return;
+      const stage = document.getElementById("cameraStage");
+      const aspect = String(videoWidth / videoHeight);
+      if (stage.style.getPropertyValue("--camera-aspect") === aspect) return;
+      stage.style.setProperty("--camera-aspect", aspect);
+
+      const overlay = document.getElementById("overlayCanvas");
+      overlay.getContext("2d").clearRect(0, 0, overlay.width, overlay.height);
+      scannedCardCorners = null;
+      removeStartTime = null;
+      if (fsmState === "LOCKING") {
+        fsmState = "SEARCHING";
+        lockAnchorPts = null;
+        updateFsmBadge("SEARCHING");
+      }
+    }
+
+    function getCameraFrameSize(video) {
+      const scale = Math.min(1, 640 / video.videoWidth);
+      return {
+        width: Math.round(video.videoWidth * scale),
+        height: Math.round(video.videoHeight * scale)
+      };
+    }
+
+    function scaleCardCorners(corners, scaleX, scaleY) {
+      return Object.fromEntries(Object.entries(corners).map(([key, point]) => [key, {
+        ...point,
+        x: point.x * scaleX,
+        y: point.y * scaleY,
+        area: point.area * scaleX * scaleY
+      }]));
+    }
+
     function processCameraFrame() {
       if (!isCameraRunning) return;
       const video = document.getElementById("cameraVideo");
@@ -1340,13 +1397,12 @@
         const vw = video.videoWidth;
         const vh = video.videoHeight;
         if (vw > 0 && vh > 0) {
-          // 縮放至寬度 <= 640 加速即時偵測
-          const scale = Math.min(1, 640 / vw);
-          const cw = Math.round(vw * scale);
-          const ch = Math.round(vh * scale);
+          const { width: cw, height: ch } = getCameraFrameSize(video);
           if (capCanvas.width !== cw || capCanvas.height !== ch) {
             capCanvas.width = cw;
             capCanvas.height = ch;
+          }
+          if (overlay.width !== cw || overlay.height !== ch) {
             overlay.width = cw;
             overlay.height = ch;
           }
@@ -1397,7 +1453,7 @@
                 drawOverlayQuad(oCtx, corners, "#22c55e");
                 if (now - lockStartTime >= LOCK_HOLD_MS) {
                   lockStartTime = now;
-                  executeCardScanFromVideo(video, corners, scale);
+                  executeCardScanFromVideo(video, corners, cw, ch);
                   if (isCameraRunning) waitForCardRemoval(corners);
                 }
               }
@@ -1454,16 +1510,14 @@
       if (!isCameraRunning || !cvReady) return;
       const video = document.getElementById("cameraVideo");
       const capCanvas = document.getElementById("captureCanvas");
+      if (!video.videoWidth || !video.videoHeight) return;
       capCanvas.width = video.videoWidth;
       capCanvas.height = video.videoHeight;
       capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0);
       const corners = runSingleImageOcr(capCanvas);
       if (corners && isCameraRunning) {
-        const scale = Math.min(1, 640 / video.videoWidth);
-        const previewCorners = Object.fromEntries(Object.entries(corners).map(([key, point]) =>
-          [key, { x: point.x * scale, y: point.y * scale, area: point.area * scale * scale }]
-        ));
-        waitForCardRemoval(previewCorners);
+        const { width, height } = getCameraFrameSize(video);
+        waitForCardRemoval(scaleCardCorners(corners, width / video.videoWidth, height / video.videoHeight));
       }
     }
 
@@ -1540,17 +1594,12 @@
       }
     }
 
-    function executeCardScanFromVideo(video, lowResCorners, scale) {
+    function executeCardScanFromVideo(video, lowResCorners, frameWidth, frameHeight) {
       const capCanvas = document.getElementById("captureCanvas");
       capCanvas.width = video.videoWidth;
       capCanvas.height = video.videoHeight;
       capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0);
-      const hiCorners = {
-        tl: { x: lowResCorners.tl.x / scale, y: lowResCorners.tl.y / scale },
-        tr: { x: lowResCorners.tr.x / scale, y: lowResCorners.tr.y / scale },
-        bl: { x: lowResCorners.bl.x / scale, y: lowResCorners.bl.y / scale },
-        br: { x: lowResCorners.br.x / scale, y: lowResCorners.br.y / scale }
-      };
+      const hiCorners = scaleCardCorners(lowResCorners, video.videoWidth / frameWidth, video.videoHeight / frameHeight);
       let src = null;
       try {
         src = cv.imread(capCanvas);
