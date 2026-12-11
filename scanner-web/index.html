@@ -665,7 +665,7 @@
     let pendingScanConfirmation = null;
     let calibration = { offsetX: 0, offsetY: 0, showRoiDebug: false };
 
-    // 相機與連拍狀態機：搜尋、鎖定、等待移卡
+    // 相機與連拍狀態機：搜尋、鎖定、等待四角不完整
     let mediaStream = null;
     let isCameraRunning = false;
     let isImageImportRunning = false;
@@ -674,11 +674,10 @@
     let fsmState = "SEARCHING";
     let lockStartTime = 0;
     let lockAnchorPts = null;
-    let scannedCardCorners = null;
-    let removeStartTime = null;
+    let incompleteCornersSince = null;
     let cameraHudTimer = null;
     const LOCK_HOLD_MS = 180;
-    const REMOVE_HOLD_MS = 500;
+    const INCOMPLETE_CORNERS_HOLD_MS = 120;
     const LOCK_MAX_DRIFT_PX = 16;
 
     function onOpenCvReady() {
@@ -1435,9 +1434,8 @@
         syncCameraPreview(video);
         isCameraRunning = true;
         fsmState = "SEARCHING";
-        scannedCardCorners = null;
         lockStartTime = 0;
-        removeStartTime = null;
+        incompleteCornersSince = null;
         const btn = document.getElementById("btnToggleCamera");
         btn.innerText = "⏹️ 停止即時鏡頭";
         btn.className = "flex-1 min-w-[150px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow";
@@ -1480,7 +1478,7 @@
       const styles = {
         SEARCHING: { txt: "🔍 尋找四角定位塊...", cls: "bg-slate-900/80 text-amber-300" },
         LOCKING: { txt: "🎯 鎖定四角！穩住判讀中...", cls: "bg-emerald-700/90 text-white" },
-        WAIT_FOR_REMOVE: { txt: "✋ 請移開答案卡", cls: "bg-purple-700/90 text-white" }
+        WAIT_FOR_INCOMPLETE_CORNERS: { txt: "✋ 遮住任一定位點，再換下一張", cls: "bg-purple-700/90 text-white" }
       };
       const s = styles[state] || styles.SEARCHING;
       pill.innerText = customText || s.txt;
@@ -1497,8 +1495,7 @@
 
       const overlay = document.getElementById("overlayCanvas");
       overlay.getContext("2d").clearRect(0, 0, overlay.width, overlay.height);
-      scannedCardCorners = null;
-      removeStartTime = null;
+      incompleteCornersSince = null;
       if (fsmState === "LOCKING") {
         fsmState = "SEARCHING";
         lockAnchorPts = null;
@@ -1516,10 +1513,8 @@
 
     function scaleCardCorners(corners, scaleX, scaleY) {
       return Object.fromEntries(Object.entries(corners).map(([key, point]) => [key, {
-        ...point,
         x: point.x * scaleX,
-        y: point.y * scaleY,
-        area: point.area * scaleX * scaleY
+        y: point.y * scaleY
       }]));
     }
 
@@ -1549,27 +1544,21 @@
           try {
             src = cv.imread(capCanvas);
             const now = performance.now();
-            if (fsmState === "WAIT_FOR_REMOVE") {
-              const presence = { previousCorners: scannedCardCorners, partial: false };
-              const corners = detectFourCornerMarkers(src, presence);
-              if (corners || presence.partial) {
-                removeStartTime = null;
-                if (corners) {
-                  scannedCardCorners = corners;
-                  drawOverlayQuad(oCtx, corners, "#a855f7");
-                }
+            const corners = detectFourCornerMarkers(src);
+            if (fsmState === "WAIT_FOR_INCOMPLETE_CORNERS") {
+              if (corners) {
+                incompleteCornersSince = null;
+                drawOverlayQuad(oCtx, corners, "#a855f7");
               } else {
-                if (removeStartTime === null) removeStartTime = now;
-                if (now - removeStartTime >= REMOVE_HOLD_MS) {
+                incompleteCornersSince ??= now;
+                if (now - incompleteCornersSince >= INCOMPLETE_CORNERS_HOLD_MS) {
                   fsmState = "SEARCHING";
-                  removeStartTime = null;
-                  scannedCardCorners = null;
+                  incompleteCornersSince = null;
                   document.getElementById("btnManualCapture").disabled = false;
                   updateFsmBadge("SEARCHING");
                 }
               }
             } else {
-              const corners = detectFourCornerMarkers(src);
               if (!corners) {
                 if (fsmState === "LOCKING") {
                   fsmState = "SEARCHING";
@@ -1587,7 +1576,7 @@
                 if (now - lockStartTime >= LOCK_HOLD_MS) {
                   lockStartTime = now;
                   executeCardScanFromVideo(video, corners, cw, ch);
-                  if (isCameraRunning) waitForCardRemoval(corners);
+                  if (isCameraRunning) waitForIncompleteCorners();
                 }
               }
             }
@@ -1630,16 +1619,15 @@
       );
     }
 
-    function waitForCardRemoval(corners) {
-      fsmState = "WAIT_FOR_REMOVE";
-      scannedCardCorners = corners;
-      removeStartTime = null;
+    function waitForIncompleteCorners() {
+      fsmState = "WAIT_FOR_INCOMPLETE_CORNERS";
+      incompleteCornersSince = null;
       document.getElementById("btnManualCapture").disabled = true;
-      updateFsmBadge("WAIT_FOR_REMOVE");
+      updateFsmBadge("WAIT_FOR_INCOMPLETE_CORNERS");
     }
 
     function manualCaptureFrame() {
-      if (fsmState === "WAIT_FOR_REMOVE" || isImageImportRunning || pendingScanConfirmation) return;
+      if (fsmState === "WAIT_FOR_INCOMPLETE_CORNERS" || isImageImportRunning || pendingScanConfirmation) return;
       if (!isCameraRunning || !cvReady) return;
       const video = document.getElementById("cameraVideo");
       const capCanvas = document.getElementById("captureCanvas");
@@ -1647,11 +1635,7 @@
       capCanvas.width = video.videoWidth;
       capCanvas.height = video.videoHeight;
       capCanvas.getContext("2d", { willReadFrequently: true }).drawImage(video, 0, 0);
-      const corners = runSingleImageOcr(capCanvas);
-      if (corners && isCameraRunning) {
-        const { width, height } = getCameraFrameSize(video);
-        waitForCardRemoval(scaleCardCorners(corners, width / video.videoWidth, height / video.videoHeight));
-      }
+      if (runSingleImageOcr(capCanvas) && isCameraRunning) waitForIncompleteCorners();
     }
 
     function loadFileAsImage_(file) {
@@ -1681,7 +1665,7 @@
       const capCanvas = document.getElementById("captureCanvas");
 
       isImageImportRunning = true;
-      removeStartTime = null;
+      incompleteCornersSince = null;
       if (isBatch) showLoading(`⚡ 正在批次判讀 1 / ${files.length} 張答案卡...`);
       try {
         for (let i = 0; i < files.length; i++) {
@@ -1748,7 +1732,7 @@
           return false;
         }
         evaluateAndHandleCard(src, corners);
-        return corners;
+        return true;
       } catch (err) {
         if (!silent) alert("❌ 影像判讀失敗：" + err.message);
         return false;
@@ -1760,7 +1744,7 @@
     /* =====================================================================
        8. OpenCV 四角定位塊偵測、透視拉直與 ROI 座標判讀核心
     ===================================================================== */
-    function detectFourCornerMarkers(srcMat, presence) {
+    function detectFourCornerMarkers(srcMat) {
       const gray = new cv.Mat(), blurred = new cv.Mat(), bin = new cv.Mat(), opened = new cv.Mat();
       const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
       const contours = new cv.MatVector(), hierarchy = new cv.Mat();
@@ -1785,15 +1769,6 @@
           if (aspect >= 0.65 && aspect <= 1.45 && extent >= 0.65) {
             candidates.push({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, area, extent });
           }
-        }
-        if (presence?.previousCorners) {
-          // 保留部分定位塊的短暫遮擋容忍度，避免手指遮住一角就重啟掃描。
-          const previous = Object.values(presence.previousCorners);
-          const matchRadius = Math.min(W, H) * 0.07;
-          presence.partial = previous.filter(point => candidates.some(candidate =>
-            Math.hypot(candidate.x - point.x, candidate.y - point.y) <= matchRadius &&
-            candidate.area >= point.area * 0.4 && candidate.area <= point.area * 2.5
-          )).length >= 2;
         }
         if (candidates.length < 4) return null;
 
@@ -2227,7 +2202,7 @@
       const details = document.getElementById("recordPhotoDetails");
       const photoId = record.photoId;
       dialog.dataset.photoId = photoId;
-      removeStartTime = null;
+      incompleteCornersSince = null;
       document.getElementById("recordPhotoEdit").onclick = () => {
         dialog.close();
         openRecordEditor(index);
