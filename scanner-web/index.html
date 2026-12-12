@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <link rel="stylesheet" href="./exam.css">
   <title>OMR 極速答案卡讀卡系統 (獨立版 / 成績系統連線版)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -126,6 +127,59 @@
          TAB 1: 測驗設定、系統連線、彈性配分與標準答案
     ========================================================== -->
     <section id="tab-setup" class="tab-pane active space-y-3">
+      <details class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+        <summary class="cursor-pointer font-bold text-slate-800">試卷處理與答案卡範本</summary>
+        <div class="mt-3 space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <a href="./answer-card-v4.pdf" target="_blank" rel="noopener" class="rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">開啟答案卡列印</a>
+            <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">下載答案卡 PDF</a>
+          </div>
+          <p class="text-xs text-slate-600">答案卡請用 A4、100% 原尺寸列印。</p>
+          <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱</label>
+          <input id="examPaperTitle" maxlength="200" type="text" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <label for="examFiles" class="block text-sm font-semibold text-slate-700">原卷 PDF 或圖檔</label>
+          <input id="examFiles" multiple type="file" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="block max-w-full text-sm">
+          <label class="flex items-center gap-2 text-sm text-slate-700"><input id="examForceVision" type="checkbox"> PDF 也使用 Gemini 影像辨識</label>
+          <div class="flex flex-wrap gap-2">
+            <button id="examImportButton" type="button" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">匯入原卷</button>
+            <button id="examAddQuestion" type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">新增一題</button>
+          </div>
+          <div id="examSourceLinks" class="flex flex-wrap gap-2"></div>
+          <div id="examStatus" role="status" aria-live="polite" class="text-sm text-slate-700"></div>
+          <div class="flex flex-wrap items-center gap-2 text-sm">
+            <span id="examActiveVersion" class="font-semibold text-emerald-700"></span>
+            <button id="examDetachVersion" hidden type="button" class="rounded-lg bg-slate-100 px-3 py-1.5 font-bold text-slate-700">解除試卷版本</button>
+          </div>
+          <div id="examEditor" class="space-y-3" hidden>
+            <div class="grid items-start gap-3 lg:grid-cols-2">
+              <details id="examSourcePreview" hidden class="rounded-lg border border-slate-200 p-2 lg:sticky lg:top-28">
+                <summary class="cursor-pointer text-sm font-bold text-slate-800">原卷預覽</summary>
+                <label for="examSourceSelect" class="mt-2 block text-sm text-slate-700">原卷檔案</label>
+                <select id="examSourceSelect" class="mt-1 block w-full rounded border border-slate-300 p-1 text-sm"></select>
+                <div id="examSourceCanvas" class="mt-2"></div>
+              </details>
+              <div id="examQuestionEditor" class="grid gap-3"></div>
+            </div>
+            <div class="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3">
+              <button id="examBalance" type="button" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white">隨機平均</button>
+              <label class="flex-1 text-sm font-semibold text-slate-700" for="examTargetKey">
+                自訂新正解順序
+                <input id="examTargetKey" type="text" placeholder="例如 ABACD" class="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2 font-normal">
+              </label>
+              <button id="examApplyCustom" type="button" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white">按指定正解調換</button>
+            </div>
+          </div>
+          <div id="examPreview" class="space-y-3" hidden>
+            <h2 class="font-bold text-slate-800">新版試卷預覽</h2>
+            <p class="text-sm text-slate-700">新版正解 <strong id="examNewKey"></strong></p>
+            <div class="flex flex-wrap gap-2">
+              <button id="examPrint" type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-800">列印／儲存為 PDF</button>
+              <button id="examApplyVersion" type="button" class="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white">套用新版到讀卡設定</button>
+            </div>
+            <div id="examPreviewQuestions" class="rounded-lg border border-slate-200 p-3"></div>
+          </div>
+        </div>
+      </details>
 
       <!-- 成績系統連線設定（選填；未設定即為獨立單機版，可直接匯出 Excel） -->
       <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
@@ -444,6 +498,26 @@
          TAB 3: 整班暫存、基本統計、Excel 匯出與試算表上傳
     ========================================================== -->
     <section id="tab-stats" class="tab-pane space-y-3">
+      <section id="examReport" hidden class="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+        <h2 id="examReportHeading" class="text-base font-bold text-slate-900"></h2>
+        <div id="examReviewActions" hidden class="space-x-2">
+          <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white">開啟檢討頁</a>
+          <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">複製檢討網址</button>
+        </div>
+        <p id="examReviewStatus" role="status" class="text-sm text-slate-600"></p>
+        <button id="examRetryReview" hidden type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">重試建立檢討連結</button>
+        <label for="examReportSort" class="text-sm font-semibold text-slate-700">排列方式</label>
+        <select id="examReportSort" class="rounded-lg border border-slate-300 px-2 py-1 text-sm">
+          <option value="number">依題號</option><option value="wrong">錯答最多優先</option>
+        </select>
+        <p class="text-xs text-slate-600">答錯含未作答。百分比以本次寫入的答卷為分母。</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-100"><tr><th class="p-2">題目</th><th class="p-2">正解</th><th class="p-2">A</th><th class="p-2">B</th><th class="p-2">C</th><th class="p-2">D</th><th class="p-2">E</th><th class="p-2">空白</th><th class="p-2">答錯</th></tr></thead>
+            <tbody id="examReportRows"></tbody>
+          </table>
+        </div>
+      </section>
       <section id="scanReview" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3">
         <h2 id="scanReviewTitle" class="text-sm font-extrabold text-amber-900"></h2>
         <div id="scanReviewList" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
@@ -2780,6 +2854,45 @@
       renderStatsDashboard();
     }
 
+    async function postScannerExam(action, payload, api = gasApiUrl) {
+      if (!api) throw new Error("請先在測驗設定連線至 Google 成績系統。");
+      const response = await fetch(api, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action,
+          pin: document.getElementById("gasTeacherPinInput").value.trim() || gasTeacherPin || "1234",
+          payload
+        }),
+        redirect: "follow"
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || "Google 成績系統未完成作業。");
+      return result;
+    }
+
+    window.scannerExamBridge = {
+      post: postScannerExam,
+      hasRecords: () => scannedRecords.length > 0,
+      copy: (text, button) => copyTextWithFeedback(text, button, "已複製", "複製檢討網址", "已複製檢討網址"),
+      applyVersion(paper, remember) {
+        if (scannedRecords.length) throw new Error("請先完成目前這批讀卡，再套用新版試卷。");
+        remember();
+        const count = paper.questions.length;
+        const currentPoints = getQuestionPointsMap().map;
+        if (!validateScoringRules().valid || Object.keys(currentPoints).length !== count ||
+            paper.questions.some(question => currentPoints[question.number] === undefined)) {
+          scoringRules = [{ start: 1, end: count, points: Math.floor(100 / count) }];
+          document.getElementById("scoreModeInput").value = "base";
+        }
+        answerKey = Object.fromEntries(paper.questions.map(question => [question.number, question.correct]));
+        document.getElementById("examNameInput").value = paper.title;
+        renderScoringRules();
+        renderAnswerKeyGrid();
+        persistSetupState();
+      }
+    };
+
     async function uploadClassScoresToGas() {
       if (!gasApiUrl) { alert("⚠️ 尚未連線至 Google 成績系統，請先至「測驗設定 → 設定連線」貼上 GAS 網址！"); return; }
       const targetTab = document.getElementById("targetTabSelect").value;
@@ -2796,6 +2909,14 @@
         return;
       }
 
+      let examQuestions;
+      try {
+        examQuestions = window.scannerExam?.currentQuestions(examName, answerKey) || [];
+      } catch (error) {
+        alert(error.message);
+        switchScannerTab("setup");
+        return;
+      }
       const summary = computeClassSummary();
       const sh = getSelectedSheetObj();
       const payload = {
@@ -2807,6 +2928,8 @@
         scoringRules,
         answerKey,
         records: scannedRecords.map(({ photoId, ...record }) => record),
+        examQuestions,
+        publishReview: true,
         summary: {
           count: summary.count, average: summary.average, max: summary.max,
           min: summary.min, passRate: summary.passRate, topWrong: summary.topWrong
@@ -2815,40 +2938,24 @@
 
       if (!confirm(`確定將【${scannedRecords.length} 位學生】的成績批次寫入 Google 試算表「${targetTab}」（測驗：${examName}）嗎？${getSubmissionReview()}`)) return;
 
-      showLoading("🚀 正在上傳整班成績至 Google 試算表...");
+      const api = gasApiUrl;
+      const button = document.getElementById("btnBatchUpload");
+      if (button.disabled) return;
+      button.disabled = true;
+      showLoading("🚀 正在上傳整班成績與建立逐題統計...");
       try {
-        const resp = await fetch(gasApiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "batchSaveClassScores",
-            pin: document.getElementById("gasTeacherPinInput").value.trim() || gasTeacherPin || "1234",
-            payload: payload
-          }),
-          redirect: "follow"
-        });
-        const res = await resp.json();
-        hideLoading();
-        if (res && res.success) {
-          const msg =
-            `✅ 上傳成功！\n\n` +
-            `• 寫入分頁：${res.sheetName} 第 ${res.colLetter} 欄${res.isOverwrite ? "（覆蓋原欄）" : "（新增欄位）"}\n` +
-            `• 寫入人數：${res.writtenCount} 位\n` +
-            `• 班級平均：${res.stats ? res.stats.avg : summary.average} ｜ 及格率：${res.stats ? res.stats.passRate : summary.passRate}%\n\n` +
-            `是否要清空本機暫存紀錄，準備掃描下一班？`;
-          if (confirm(msg)) {
-            scannedRecords = [];
-            latestRecordIndex = -1;
-            document.getElementById("arVerifyCard").classList.add("hidden");
-            persistRecords();
-            renderStatsDashboard();
-          }
-        } else {
-          alert("❌ 上傳失敗：" + (res && res.message ? res.message : "請檢查教師 PIN 碼與 GAS 部署版本"));
-        }
+        const res = await postScannerExam("batchSaveClassScores", payload, api);
+        switchScannerTab("stats");
+        if (res.review && window.scannerExam) {
+          window.scannerExam.showReport(res.review, res.reviewToken, api,
+            () => postScannerExam("scannerPublishReview", payload, api));
+          document.getElementById("examReport").scrollIntoView({ block: "start" });
+        } else alert("成績已寫入。請更新 Google Apps Script 部署以建立逐題統計和檢討連結。");
       } catch (err) {
+        alert("❌ 無法完成送出：" + err.message);
+      } finally {
         hideLoading();
-        alert("❌ 網路連線失敗：" + err.message);
+        button.disabled = false;
       }
     }
 
@@ -2861,6 +2968,8 @@
     }
   </script>
 
+  <section id="examPrintSheet" aria-label="可列印試卷"></section>
+  <script type="module" src="./exam.mjs"></script>
   <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady()"></script>
 </body>
 </html>

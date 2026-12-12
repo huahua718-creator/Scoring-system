@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>逐題答題檢討</title>
+  <style>
+    :root { font: 17px/1.5 system-ui, "Microsoft JhengHei", sans-serif; color: #152532; background: #f3f6f7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    main { max-width: 1150px; margin: auto; padding: clamp(.8rem, 3vw, 2.4rem); }
+    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+    header div, nav label { flex: 1; }
+    h1 { font-size: clamp(1.2rem, 2.6vw, 2rem); margin: 0; overflow-wrap: anywhere; }
+    p { margin: .25rem 0; }
+    button, select { font: inherit; border: 1px solid #a4b6bd; border-radius: .55rem; color: #163847; background: #fff; padding: .4rem .75rem; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .45; cursor: default; }
+    button:focus-visible, select:focus-visible { outline: 3px solid #006c79; }
+    nav { margin-block: 1rem; }
+    article { background: #fff; border: 1px solid #cfdadd; border-radius: .85rem; padding: clamp(.9rem, 3vw, 2rem); }
+    article h2 { margin: 0 0 1rem; font-size: clamp(1.22rem, 3.15vw, 2.5rem); white-space: pre-wrap; overflow-wrap: anywhere; }
+    #figure { display: block; max-width: 100%; max-height: 42vh; object-fit: contain; margin: .75rem auto; }
+    .options { display: grid; gap: .6rem; margin-block: 1rem; }
+    .choice { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: .7rem; padding: .65rem .75rem; border: 2px solid #e0e8ea; border-radius: .6rem; font-size: clamp(1rem, 2.2vw, 1.65rem); }
+    .choice.is-correct { background: #ecf8ee; border-color: #20834a; }
+    .letter { font-weight: 800; color: #005e70; }
+    .choice-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+    .choice-stat { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    .bar { grid-column: 2 / -1; width: 100%; height: .45rem; border: 0; }
+    .meta { color: #435866; }
+    #showCorrect { color: white; background: #005e70; border-color: #005e70; }
+    :fullscreen { background: #f3f6f7; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1 id="title">逐題答題檢討</h1><p id="reportMeta" class="meta"></p></div>
+      <button type="button" id="fullscreen" hidden>全螢幕</button>
+    </header>
+    <p id="loading" role="status">正在載入檢討資料…</p>
+    <section id="reviewContent" hidden>
+      <nav aria-label="切換題目">
+        <button type="button" id="previous">上一題</button>
+        <button type="button" id="next">下一題</button>
+        <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
+        <button type="button" id="showCorrect" aria-pressed="false">顯示正解</button>
+      </nav>
+      <article aria-labelledby="stem">
+        <h2 id="stem" tabindex="-1"></h2>
+        <img id="figure" hidden alt="題目圖表">
+        <div class="options" id="options"></div>
+        <p class="meta" id="answerMeta" role="status"></p>
+      </article>
+    </section>
+  </main>
+  <script type="module" src="./review.mjs"></script>
+</body>
+</html>

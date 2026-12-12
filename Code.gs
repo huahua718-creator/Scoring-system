@@ -173,6 +173,14 @@ const SUBJECT_TYPE_WEIGHTS = {
 // 1. Web App 網頁查詢端進入點
 // ==========================================
 function doGet(e) {
+  if (e && e.parameter && e.parameter.action === "scannerReview") {
+    try {
+      return scannerJson_(readScannerReview_(e.parameter.token));
+    } catch (err) {
+      Logger.log("無法讀取讀卡檢討: " + err.message);
+      return scannerJson_({ success: false, message: "暫時無法讀取檢討資料，請稍後再試。" });
+    }
+  }
   // 0. 外部獨立讀卡頁 (Vercel / GitHub Pages) 跨網域 JSON API：取得班級分頁與名冊清單
   if (e && e.parameter && e.parameter.action === "scannerInit") {
     try {
@@ -8328,7 +8336,7 @@ function doPost(e) {
     const data = JSON.parse(e.postData.contents);
 
     // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) 批次寫入成績 API（須驗證 TEACHER_PIN）
-    if (data && data.action === "batchSaveClassScores") {
+    if (data && ["batchSaveClassScores", "scannerRecognizeExam", "scannerPublishReview"].includes(data.action)) {
       const pinCheck = verifyTeacherPin(data.pin !== undefined ? data.pin : "");
       if (!pinCheck || !pinCheck.success) {
         return ContentService.createTextOutput(JSON.stringify({
@@ -8336,9 +8344,23 @@ function doPost(e) {
           message: (pinCheck && pinCheck.message) ? pinCheck.message : "教師安全 PIN 碼錯誤，拒絕寫入試算表！"
         })).setMimeType(ContentService.MimeType.JSON);
       }
-      const saveResult = batchSaveClassScores(data.payload || data);
-      return ContentService.createTextOutput(JSON.stringify(saveResult))
-        .setMimeType(ContentService.MimeType.JSON);
+      const payload = data.payload || data;
+      if (data.action === "scannerRecognizeExam") return scannerJson_(recognizeScannerExam_(payload));
+      if (data.action === "scannerPublishReview") {
+        const review = buildScannerReview_(payload);
+        return scannerJson_({ success: true, reviewToken: storeScannerReview_(review) });
+      }
+      const review = payload.publishReview ? buildScannerReview_(payload) : null;
+      const saveResult = batchSaveClassScores(payload);
+      if (review && saveResult.success) {
+        saveResult.review = review;
+        try {
+          saveResult.reviewToken = storeScannerReview_(review);
+        } catch (error) {
+          Logger.log("無法建立讀卡檢討連結: " + error.message);
+        }
+      }
+      return scannerJson_(saveResult);
     }
 
     const config = getSystemConfig(true);
