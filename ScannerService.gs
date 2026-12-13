@@ -390,7 +390,7 @@ function buildScannerReview_(payload) {
         !stem || stem.length > 12000 || options.length < 2 || options.length > 5 ||
         options.some(option => !option || option.length > 6000) ||
         correct !== question.correct || correct.length !== 1 || !choices.slice(0, options.length).includes(correct) ||
-        (figure && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(figure)) || figureSize > 2_000_000) {
+        (figure && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(figure)) || figureSize > 2000000) {
       throw new Error("試卷題幹、選項或正解與目前版本不符。請回測驗設定核對已套用的試卷。");
     }
     allowed.set(number, { number, stem, options, correct, figure });
