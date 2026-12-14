@@ -181,6 +181,41 @@
         </div>
       </details>
 
+      <!-- 跨裝置試卷雲端接力（筆電上傳編修 ➔ 產生 QR Code / 6 碼 ➔ 手機直接載入讀卡） -->
+      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-indigo-200 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-bold text-indigo-950 text-sm">☁️ 跨裝置試卷接力（筆電 ➔ 手機）</h2>
+            <p class="text-[11px] text-slate-600">筆電編好試卷與正解後產生 6 碼接力碼／QR Code，手機掃碼即載入讀卡；不同老師各自獨立不互蓋。</p>
+          </div>
+          <button type="button" id="btnRelayPushExam" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg shadow-sm shrink-0">
+            ☁️ 產生手機接力碼 / QR Code
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
+          <label for="relayCodeInput" class="text-xs font-bold text-slate-700 shrink-0">📲 手機接收接力碼：</label>
+          <input type="text" id="relayCodeInput" maxlength="6" placeholder="輸入 6 碼（如 K7M4P9）" class="flex-1 min-w-[140px] text-sm font-mono uppercase tracking-widest border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+          <button type="button" id="btnRelayPullExam" class="text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg shrink-0">
+            📥 載入接力試卷
+          </button>
+        </div>
+
+        <div id="relayStatusText" role="status" class="text-xs text-slate-600"></div>
+
+        <div id="relayShareResultBox" hidden class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3 flex flex-col sm:flex-row items-center gap-3">
+          <img id="relayQrImage" alt="手機接力 QR Code" class="w-36 h-36 rounded-lg border border-indigo-200 bg-white p-1 shrink-0">
+          <div class="flex-1 w-full space-y-2 text-center sm:text-left">
+            <div class="text-xs font-bold text-indigo-900">手機掃描 QR Code 或輸入 6 碼提取碼：</div>
+            <div id="relayGeneratedCode" class="text-2xl font-black font-mono tracking-[0.25em] text-indigo-700 bg-white border border-indigo-200 rounded-lg py-1.5 px-3 inline-block">------</div>
+            <div class="flex gap-1.5">
+              <input type="text" id="relayShareUrlInput" readonly onclick="this.select()" class="flex-1 text-xs border border-indigo-200 rounded-lg px-2 py-1.5 bg-white text-slate-600">
+              <button type="button" id="btnCopyRelayUrl" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg shrink-0">📋 複製</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 成績系統連線設定（選填；未設定即為獨立單機版，可直接匯出 Excel） -->
       <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -500,10 +535,40 @@
     <section id="tab-stats" class="tab-pane space-y-3">
       <section id="examReport" hidden class="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         <h2 id="examReportHeading" class="text-base font-bold text-slate-900"></h2>
-        <div id="examReviewActions" hidden class="space-x-2">
-          <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white">開啟檢討頁</a>
-          <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">複製檢討網址</button>
+        <div id="examReviewActions" hidden class="flex flex-wrap gap-2">
+          <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white">👁️ 本機預覽檢討頁</a>
+          <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">📋 複製檢討網址</button>
         </div>
+
+        <!-- 一鍵推送檢討頁至教室大屏（自動相容 screen-remote 公開版 & screen-pusher 個人版） -->
+        <div id="screenPushPanel" hidden class="rounded-xl border-2 border-indigo-200 bg-indigo-50/70 p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-sm font-extrabold text-indigo-950">📺 一鍵推送檢討頁至教室大屏（Screen Remote / Screen Pusher）</div>
+            <div class="flex flex-wrap gap-1.5 text-xs">
+              <a href="https://screen-remote.vercel.app/screen.html" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-700 bg-white border border-indigo-200 px-2 py-1 rounded-lg hover:bg-indigo-100">🖥️ 大屏開啟 screen-remote</a>
+              <a href="https://screen-pusher.vercel.app/screen.html" target="_blank" rel="noopener noreferrer" class="font-bold text-slate-600 bg-white border border-slate-200 px-2 py-1 rounded-lg hover:bg-slate-100">🖥️ screen-pusher</a>
+            </div>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            步驟：1. 教室大屏開啟 <strong>screen-remote</strong>（或 screen-pusher）取得 6 位數房間碼 → 2. 於下方輸入房間碼並點擊「🚀 推送至大屏」，大屏將立即全螢幕顯示免登入逐題檢討頁！
+          </p>
+          <div class="flex flex-wrap gap-2 items-center">
+            <input type="text" id="screenPushRoomPin" inputmode="numeric" maxlength="16" placeholder="輸入大屏房間碼（例：839201）" class="flex-1 min-w-[160px] text-sm font-mono font-bold border border-indigo-300 rounded-lg px-3 py-2 bg-white">
+            <select id="screenPushTarget" class="text-xs font-bold border border-indigo-300 rounded-lg px-2.5 py-2 bg-white text-slate-700">
+              <option value="auto" selected>⚡ 自動相容兩版（推薦）</option>
+              <option value="remote">🌐 僅 screen-remote (公開版)</option>
+              <option value="pusher">🖥️ 僅 screen-pusher (個人版)</option>
+            </select>
+            <button type="button" id="btnPushToBigScreen" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">
+              🚀 推送至大屏
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div id="screenPushStatus" role="status" class="text-xs text-slate-600">輸入房間碼後即可一鍵投屏，無須重複複製貼上。</div>
+            <a id="openScreenRemoteMobile" href="https://screen-remote.vercel.app/mobile.html" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-indigo-700 hover:underline">✏️ 需手繪標註？開啟手機遙控白板 →</a>
+          </div>
+        </div>
+
         <p id="examReviewStatus" role="status" class="text-sm text-slate-600"></p>
         <button id="examRetryReview" hidden type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">重試建立檢討連結</button>
         <label for="examReportSort" class="text-sm font-semibold text-slate-700">排列方式</label>
@@ -566,7 +631,10 @@
           <span class="text-[11px] text-slate-500">含「成績明細與逐題作答」及「統計與錯題排行」雙工作表</span>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="exportToExcelXlsx()" class="flex-1 min-w-[160px] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow">
+          <button type="button" id="btnPublishCloudReview" class="flex-1 min-w-[175px] py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">
+            📺 產生免登入大屏檢討頁
+          </button>
+          <button type="button" onclick="exportToExcelXlsx()" class="flex-1 min-w-[155px] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow">
             📊 下載 Excel 檔 (.xlsx)
           </button>
           <button type="button" onclick="exportToCsvFile()" class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-sm">
@@ -2947,8 +3015,20 @@
         const res = await postScannerExam("batchSaveClassScores", payload, api);
         switchScannerTab("stats");
         if (res.review && window.scannerExam) {
-          window.scannerExam.showReport(res.review, res.reviewToken, api,
-            () => postScannerExam("scannerPublishReview", payload, api));
+          let publishedCloud = false;
+          if (window.scannerCloudRelay) {
+            try {
+              const { cloudToken } = await window.scannerCloudRelay.publishCloudReview(res.review);
+              window.scannerExam.showCloudReport(res.review, cloudToken);
+              publishedCloud = true;
+            } catch (cloudErr) {
+              console.warn("Vercel Blob 雲端檢討頁建立失敗，退回使用 GAS 檢討連結：", cloudErr);
+            }
+          }
+          if (!publishedCloud) {
+            window.scannerExam.showReport(res.review, res.reviewToken, api,
+              () => postScannerExam("scannerPublishReview", payload, api));
+          }
           document.getElementById("examReport").scrollIntoView({ block: "start" });
         } else alert("成績已寫入。請更新 Google Apps Script 部署以建立逐題統計和檢討連結。");
       } catch (err) {
@@ -2958,6 +3038,66 @@
         button.disabled = false;
       }
     }
+
+    // 跨裝置試卷接力與雲端檢討頁橋接介面
+    window.scannerRelayBridge = {
+      exportSetup() {
+        return {
+          gasApiUrl: gasApiUrl || "",
+          className: getActiveClassName(),
+          examName: document.getElementById("examNameInput")?.value.trim() || "",
+          title: document.getElementById("examNameInput")?.value.trim() || "",
+          evalType: document.getElementById("evalTypeInput")?.value.trim() || "小考",
+          examDate: document.getElementById("examDateInput")?.value.trim() || "",
+          passScore: Number(document.getElementById("passScoreInput")?.value || 60),
+          gradingMode: document.getElementById("gradingModeSelect")?.value || "raw",
+          rawMaxScore: Number(document.getElementById("rawMaxScoreInput")?.value || 100),
+          fillThreshold: Number(document.getElementById("fillThresholdSlider")?.value || 0.35),
+          scoringRules: JSON.parse(JSON.stringify(scoringRules)),
+          answerKey: JSON.parse(JSON.stringify(answerKey)),
+          version: window.scannerExam?.getCurrentVersion ? window.scannerExam.getCurrentVersion() : null
+        };
+      },
+      applyImportedRelay(exam) {
+        if (!exam || typeof exam !== "object") return;
+        const title = (exam.version && exam.version.title) || exam.title || "";
+        if (title) {
+          const examNameEl = document.getElementById("examNameInput");
+          if (examNameEl) examNameEl.value = title;
+          const paperTitleEl = document.getElementById("examPaperTitle");
+          if (paperTitleEl) paperTitleEl.value = title;
+        }
+        if (exam.evalType) document.getElementById("evalTypeInput").value = exam.evalType;
+        if (exam.examDate) document.getElementById("examDateInput").value = exam.examDate;
+        if (exam.passScore !== undefined) document.getElementById("passScoreInput").value = exam.passScore;
+        if (exam.gradingMode && document.getElementById("gradingModeSelect")) {
+          document.getElementById("gradingModeSelect").value = exam.gradingMode;
+        }
+        if (exam.rawMaxScore !== undefined && document.getElementById("rawMaxScoreInput")) {
+          document.getElementById("rawMaxScoreInput").value = exam.rawMaxScore;
+        }
+        if (exam.fillThreshold !== undefined) {
+          document.getElementById("fillThresholdSlider").value = exam.fillThreshold;
+          document.getElementById("fillThresholdVal").innerText = Number(exam.fillThreshold).toFixed(2);
+        }
+        if (Array.isArray(exam.scoringRules) && exam.scoringRules.length > 0) {
+          scoringRules = exam.scoringRules;
+        }
+        if (exam.answerKey && typeof exam.answerKey === "object") {
+          answerKey = exam.answerKey;
+        }
+        if (window.scannerExam?.loadVersion) {
+          window.scannerExam.loadVersion(exam.version || null);
+        }
+        renderScoringRules();
+        renderAnswerKeyGrid();
+        recalcAllRecordsScores();
+        persistSetupState();
+      },
+      getRecords() {
+        return scannedRecords;
+      }
+    };
 
     function escapeHtml(str) {
       return String(str || "")
@@ -2970,6 +3110,7 @@
 
   <section id="examPrintSheet" aria-label="可列印試卷"></section>
   <script type="module" src="./exam.mjs"></script>
+  <script type="module" src="./relay-push.mjs"></script>
   <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady()"></script>
 </body>
 </html>

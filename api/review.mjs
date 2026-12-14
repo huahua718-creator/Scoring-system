@@ -1,0 +1,76 @@
+import crypto from "node:crypto";
+import { checkBlobConfigured, getJsonBlob, jsonResponse, putJsonBlob } from "./_blob.mjs";
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天有效
+
+export async function GET(request) {
+  const configErr = checkBlobConfigured();
+  if (configErr) return jsonResponse({ success: false, message: configErr }, 503);
+
+  try {
+    const url = new URL(request.url);
+    const token = String(url.searchParams.get("token") || "").trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(token)) {
+      return jsonResponse({ success: false, message: "檢討網址代碼格式無效。" }, 400);
+    }
+
+    const doc = await getJsonBlob(`omr/reviews/${token}.json`);
+    if (!doc || !doc.review) {
+      return jsonResponse({ success: false, message: "找不到這份檢討資料，可能已過期或連結不完整。" }, 404);
+    }
+    if (doc.expiresAt && Date.now() > doc.expiresAt) {
+      return jsonResponse({ success: false, message: "這份檢討資料已超過 30 天保存期限。" }, 410);
+    }
+    return jsonResponse({ success: true, review: doc.review });
+  } catch (err) {
+    return jsonResponse({ success: false, message: "讀取雲端檢討資料失敗：" + (err.message || String(err)) }, 500);
+  }
+}
+
+export async function POST(request) {
+  const configErr = checkBlobConfigured();
+  if (configErr) return jsonResponse({ success: false, message: configErr }, 503);
+
+  try {
+    const raw = await request.text();
+    if (!raw || raw.length > MAX_BODY_BYTES) {
+      return jsonResponse({ success: false, message: "檢討資料過大（超過 4MB 上限）。" }, 413);
+    }
+    const body = JSON.parse(raw);
+    const review = body && typeof body === "object" ? (body.review || body) : null;
+    if (!review || !Array.isArray(review.questions)) {
+      return jsonResponse({ success: false, message: "檢討資料缺少題目統計內容。" }, 400);
+    }
+
+    // 僅儲存去識別化的班級題目統計與題幹，絕不包含學生姓名、座號或密碼
+    const sanitized = {
+      title: String(review.title || "逐題答題檢討").trim().slice(0, 120),
+      date: String(review.date || "").trim().slice(0, 20),
+      count: Math.max(0, parseInt(review.count, 10) || 0),
+      questions: review.questions.slice(0, 40).map(q => ({
+        number: parseInt(q.number, 10) || 0,
+        stem: String(q.stem || "").slice(0, 12000),
+        options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
+        correct: /^[A-E]$/.test(String(q.correct || "")) ? String(q.correct) : "",
+        figure: typeof q.figure === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(q.figure) ? q.figure : "",
+        counts: Array.isArray(q.counts) ? q.counts.slice(0, 5).map(n => Math.max(0, parseInt(n, 10) || 0)) : [0, 0, 0, 0, 0],
+        blank: Math.max(0, parseInt(q.blank, 10) || 0),
+        wrong: q.wrong === null || q.wrong === undefined ? null : Math.max(0, parseInt(q.wrong, 10) || 0)
+      }))
+    };
+
+    const token = crypto.randomBytes(16).toString("hex");
+    const now = Date.now();
+    await putJsonBlob(`omr/reviews/${token}.json`, {
+      token,
+      createdAt: now,
+      expiresAt: now + TTL_MS,
+      review: sanitized
+    });
+
+    return jsonResponse({ success: true, token });
+  } catch (err) {
+    return jsonResponse({ success: false, message: "建立雲端檢討頁失敗：" + (err.message || String(err)) }, 500);
+  }
+}

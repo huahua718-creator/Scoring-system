@@ -64,11 +64,22 @@ function move(next) {
 async function start() {
   try {
     const params = new URLSearchParams(location.hash.slice(1));
-    const token = params.get("token");
-    if (!/^[a-f0-9]{32}$/.test(token || "")) throw new Error("請開啟從讀卡頁複製的完整檢討網址。");
-    const api = scannerReviewApi(params.get("api"));
-    api.search = new URLSearchParams({ action: "scannerReview", token }).toString();
-    const response = await fetch(api, { credentials: "omit", referrerPolicy: "no-referrer" });
+    const cloudToken = params.get("cloud");
+    const gasToken = params.get("token");
+    let response;
+
+    if (cloudToken) {
+      if (!/^[a-f0-9]{32}$/.test(cloudToken)) throw new Error("請開啟完整的雲端檢討網址。");
+      const apiUrl = new URL("/api/review", location.origin);
+      apiUrl.search = new URLSearchParams({ token: cloudToken }).toString();
+      response = await fetch(apiUrl, { credentials: "omit", referrerPolicy: "no-referrer" });
+    } else {
+      if (!/^[a-f0-9]{32}$/.test(gasToken || "")) throw new Error("請開啟從讀卡頁複製的完整檢討網址。");
+      const api = scannerReviewApi(params.get("api"));
+      api.search = new URLSearchParams({ action: "scannerReview", token: gasToken }).toString();
+      response = await fetch(api, { credentials: "omit", referrerPolicy: "no-referrer" });
+    }
+
     const data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || "無法取得這份檢討。");
     report = data.review;

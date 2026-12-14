@@ -335,10 +335,21 @@ function renderSubmittedReview(report, token, api, retry) {
     body.append(tr);
   }
   id("examReviewActions").hidden = !token;
+  const pushPanel = id("screenPushPanel");
+  if (pushPanel) pushPanel.hidden = !token;
   id("examRetryReview").hidden = Boolean(token) || !retry;
-  id("examReviewStatus").textContent = token ? "複製後可貼到 Screen Pusher 的網頁推送。"
+  id("examReviewStatus").textContent = token ? "已產生檢討網址！可直接輸入大屏房間碼推送，或複製連結貼到 Screen Remote / Screen Pusher。"
     : "成績已寫入，檢討連結尚未建立。可單獨重試建立連結。";
-  if (token) id("examOpenReview").href = reviewUrl(api, token);
+  if (token) {
+    id("examOpenReview").href = api === "__cloud__" && window.scannerCloudRelay
+      ? window.scannerCloudRelay.buildCloudReviewUrl(token)
+      : reviewUrl(api, token);
+  }
+}
+
+function renderCloudReview(report, cloudToken) {
+  renderSubmittedReview(report, cloudToken, "__cloud__", null);
+  id("examReviewStatus").textContent = "✅ 已建立免登入雲端檢討頁（30 天有效）！直接輸入大屏房間碼即可推送至 screen-remote / screen-pusher。";
 }
 
 export function setupExamWorkflow() {
@@ -386,7 +397,21 @@ export function setupExamWorkflow() {
       }
       return version.questions;
     },
-    showReport: renderSubmittedReview
+    getCurrentVersion() {
+      return version ? JSON.parse(JSON.stringify(version)) : null;
+    },
+    loadVersion(importedVersion) {
+      if (importedVersion && Array.isArray(importedVersion.questions) && importedVersion.questions.length > 0) {
+        version = importedVersion;
+        try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
+      } else {
+        version = null;
+        try { localStorage.removeItem(versionKey); } catch {}
+      }
+      renderVersion();
+    },
+    showReport: renderSubmittedReview,
+    showCloudReport: renderCloudReview
   };
 }
 
