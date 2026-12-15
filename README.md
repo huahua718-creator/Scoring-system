@@ -1,34 +1,53 @@
 # 🏫 智慧學校成績管理與跨班分析系統 (GAS 雙軌整合旗艦版)
 
-> **專為國高中導師與科任教師打造的 Google Apps Script (GAS) 雲端全方位成績管理系統。**  
-> 整合了 **Gemini AI 手寫照片自動辨識與線上校對**、**手機快速打字輸入（2 位數自動跳格）**、**Excel 每日自動排程匯入**、**導師成績總表維護**、**導師班全科學習曲線與微觀診斷**、**科任教師三維度跨班分析儀表板**，以及**家長獨立安全查詢端與 QR Code 分享**。
+> **專為國高中導師與科任教師打造的 Google Apps Script (GAS) ＋ Vercel 雙軌全方位成績管理與 OMR 讀卡系統。**  
+> 整合了 **OMR 極速答案卡讀卡與試卷選項重排（Vercel 獨立網頁）**、**筆電 ➔ 手機跨裝置試卷接力**、**免登入逐題統計與教室大屏一鍵推播 (`screen-remote` / `screen-pusher`)**、**Gemini AI 手寫照片自動辨識與線上校對**、**手機快速打字輸入**、**線上修改已存成績**、**導師／科任多維度視覺化儀表板**，以及**家長獨立安全查詢端與導師唯讀成績分享連結**。
 
 ---
 
-## 📋 線上 Google 試算表範本（點擊連結直接建立副本）
+## 📋 線上入口與範本（立即使用）
 
-* **官方示範試算表範本**：👉 **[新成績系統範本（點擊建立副本）](https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy)**
-  * 💡 點擊上方連結後，將直接進入 Google 試算表「建立副本」頁面，點選 **「建立副本」** 即可立刻將已內建完整程式碼與示範資料的試算表儲存至您的雲端硬碟；若需清除測試資料開學正式使用，點選選單 **「🌟 教師主控台」** $\rightarrow$ **「🧹 清理範本示範資料」** 即可一鍵切換！
+* **⚡ OMR 極速讀卡、試卷處理與大屏檢討網頁（Vercel 獨立版・免登入即可單機使用）**：👉 **[https://scoringsystem-psi.vercel.app/](https://scoringsystem-psi.vercel.app/)**
+  * 支援免安裝開箱即用：下載並列印 v4 答案卡 PDF、匯入試卷重排選項、手機原生後置鏡頭極速讀卡、匯出雙工作表 Excel (`.xlsx`)、以及一鍵推播逐題檢討頁至大屏；若從 `TeacherHub` 開啟則自動帶入 `?api=` 直連您的 Google 試算表。
+* **📄 官方示範試算表範本**：👉 **[新成績系統範本（點擊建立副本）](https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy)**
+  * 💡 點擊上方連結建立副本至您的雲端硬碟；若需清除測試資料開學正式使用，點選選單 **「🌟 教師主控台」** $\rightarrow$ **「🧹 清理範本示範資料」** 即可一鍵切換！
+* **📝 近期版本更新紀錄**：👉 **[CHANGELOG.md](CHANGELOG.md)**
 
 ---
 
 ## 🌟 系統亮點特色
 
-### 1. 🌟 教師全功能主控台 (`TeacherHub`)
-* **多合一整合工作站**：單一現代化網頁介面（支援手機版響應式精簡按鈕），無縫切換核心教學工具：
-  1. 📸 **手寫成績單 AI 辨識與校對匯入**：直接在網頁端批次上傳多張手寫成績單照片，透過前端等比壓縮與 Gemini Vision AI 辨識，產生線上即時校對表格。確認無誤後一鍵寫入導師總表或對應科任分頁。
-  2. ⌨️ **手機打字快速輸入模式**：針對教師手機登分最佳化，支援**預設整數數字鍵盤**、**輸入 2 個數字自動跳下一位學生**、**一鍵 `[100]` 快捷鈕**，範圍強制以純文字儲存（如 `3-1` 不轉成日期），確認前先顯示簡要統計（平均/最高/最低/五標區間人數）後再寫入班級分頁最新欄位。
-  3. 📊 **導師班級主控版**：
-     * **全科學習歷程曲線**：自動載入最前至今日成績區段，繪製多科目平時測驗趨勢折線圖。
-     * **班級統計看板**：即時精算班平均、及格率、最高/最低分、標準差（齊次度）。
-     * **個人微觀深度診斷 (2x2 四大圖表)**：
-       * 📈 學生個人歷次成績趨勢線。
-       * 🪜 0~6 階五標能力階梯圖（精準對位 PR 區間）。
-       * 🎯 跨學科/單元能力雷達圖。
-       * ⚖️ 個人學習穩定度與偏態分佈。
-  4. 🔬 **科任跨班分析主控版**：深度整合 `SubjectDashboard`，提供同年段跨班多維比較分析。
+### 1. ⚡ OMR 極速答案卡讀卡、試卷處理與大屏檢討網頁 (`scanner-web` / Vercel)
+* **雙模式架構（獨立單機版 ＋ 成績系統無縫連線）**：
+  * **🟢 獨立單機版（公開分享給任何老師）**：直接開啟 [https://scoringsystem-psi.vercel.app/](https://scoringsystem-psi.vercel.app/)，免登入、免建立 Google 試算表即可下載 v4 答案卡、讀卡統計，並一鍵匯出含「成績明細與作答」及「班級統計與錯題排行」雙工作表的 **Excel (`.xlsx`)** 或 **CSV** 檔。
+  * **🔗 成績系統連線版（動態 `?api=` 綁定）**：由 `TeacherHub` 點擊「⚡ OMR 答案卡讀卡」自動帶入該教師專屬 GAS 網址（相容一般帳號與學校 Google Workspace 網域），自動載入班級名冊，送出時經 `TEACHER_PIN` 驗證批次寫回 Google 試算表並備份至 `[讀卡統計紀錄]`。
+* **📄 試卷匯入、選項重排與 A4 PDF 輸出**：
+  * 內建 **「試卷處理與答案卡範本」**，可直接預覽列印或下載 `OMR答案卡_40題_A4雙併_v4.pdf`（移除外框防沾黏、留白區 $\ge 9.5\text{mm}$、100% 數學座標對齊）。
+  * 支援匯入 **PDF、JPEG、PNG、WebP**（文字 PDF 直接擷取原文，圖片／掃描 PDF 透過 Gemini Vision 辨識），並提供原卷對照校對題幹、選項、正解與附圖。
+  * 支援 **「隨機平均」** 或 **「自訂正解順序」** 自動調換選項（可鎖定具語意順序之題目），一鍵列印／另存 **A4 PDF** 並將同一版本的正解直接套用至讀卡設定。
+* **☁️ 跨裝置試卷雲端接力（筆電 ➔ 手機，Vercel Blob）**：
+  * 筆電編修完成後點擊 **「☁️ 產生手機接力碼 / QR Code」**，於 Vercel Blob 建立獨立隨機 **6 碼提取碼**（14 天有效，不同使用者完全隔離不互相影響）。
+  * 手機掃描 QR Code 或輸入 6 碼提取碼，立即自動載入整份試卷題幹、題圖、配分與正解（若原本已連線 GAS 亦會一併帶入 `?api=`），直接開鏡頭讀卡。
+* **📷 純前端 OpenCV.js 極速讀卡引擎（零 API 費用）**：
+  * 擺脫 GAS iframe 權限限制，iPhone Safari 與 Android Chrome 皆可直接開啟原生後置鏡頭即時連拍，支援等比例取景對齊、遮住任一定位點快速換卡、以及原廠相機單拍／多張照片批次匯入。
+  * 完整計分與防呆：彈性配分區隔、滿分 100 自動整數配分（支援起始分差額補齊與百分制換算）、重複座號／零分／查無座號暫停確認、辨識照片回看、漏劃座號即時補填與更正座號、複選黃圈標記與最深選項計分。
+* **📺 免登入逐題檢討頁 & 一鍵直推教室大屏（`screen-remote` / `screen-pusher`）**：
+  * 透過 Vercel Blob 產出**去識別化的免登入雲端檢討頁**（`review.html#cloud=<token>`，30 天有效，絕不含學生姓名／座號／密碼），顯示完整題幹、題圖、各選項人數與比例、未作答與答錯率，並支援全螢幕與逐題揭曉正解。
+  * 內建 **「📺 一鍵推送至教室大屏」**，輸入教室大屏顯示的 6 位數房間碼即可自動相容推送至公開版 [`screen-remote`](https://screen-remote.vercel.app/screen.html) 與個人版 [`screen-pusher`](https://screen-pusher.vercel.app/screen.html)（自動尊重房間防搶控鎖定），並提供手機白板標註入口。
 
-### 2. 🔬 科任班級三維度深度跨班分析
+### 2. 🌟 教師全功能主控台 (`TeacherHub`)
+* **多合一整合工作站**：單一現代化網頁介面（支援手機版響應式精簡按鈕），無縫切換核心教學工具：
+  1. 📸 **手寫成績單 AI 辨識與選擇＋非選直接加總**：支援多張不同班級照片自動辨別班級、切換分頁即時重建唯讀學生名單；專屬「選擇＋非選」一次辨識三欄並即時加總，送出後可同步產生導師唯讀分享試算表連結。
+  2. ⌨️ **手機打字快速輸入模式**：針對教師手機登分最佳化，支援**預設整數數字鍵盤**、**輸入 2 個數字自動跳下一位學生**、**一鍵 `[100]` 快捷鈕**，範圍強制以純文字儲存（如 `3-1` 不轉成日期），確認前先顯示簡要統計後再寫入班級分頁最新欄位。
+  3. ✏️ **修改已存成績分頁**：選擇班級分頁與評量項目（項目選單由新到舊排序）即可載入原成績線上修正、留白清除或修改表頭，姓名唯讀保護並即時重算班級統計。
+  4. 📊 **導師班級主控版**：
+     * **全科學習歷程曲線**：自動載入最前至今日成績區段，繪製多科目平時測驗趨勢折線圖與段考專題分析。
+     * **班級統計看板**：即時精算班平均、及格率、最高/最低分、標準差（齊次度）。
+     * **個人微觀深度診斷 (2x2 四大圖表)**：個人趨勢線、0~6 階五標階梯圖、跨學科雷達圖、學習穩定度分佈。
+  5. 🔬 **科任跨班分析主控版**：深度整合 `SubjectDashboard`，提供同年段跨班多維比較分析。
+  6. ⚡ **一鍵啟動 OMR 讀卡**：頂部導覽列直接跳轉 Vercel 獨立讀卡與試卷網頁並自動綁定本試算表。
+
+### 3. 🔬 科任班級三維度深度跨班分析
 * **五碼智慧解析**：支援 `國二愛理化`、`高一忠物理`、`101理化` 自動解析年級、班級與科目。
 * **Macro View (跨班橫向比較)**：
   * **年段母群常模五標堆疊圖**：以**同年段同科目全體學生**為母群計算統一五標標準（頂標 P88、前標 P75、均標 P50、後標 P25、底標 P12），各班依此常模精準統計五標梯隊佔比。
@@ -43,19 +62,18 @@
   * 個人得分 vs 班級均標 vs 年段平均對比線。
   * **90 度直角能力雷達圖**：評量類別僅有 2 項時自動改為直角 90 度扇面，避免 180 度退化為一條線；背景疊加全年段五標基準線。
 
-### 3. 🔒 企業級雙重安全防護與家長端分離
+### 4. 🔒 企業級雙重安全防護、家長查詢端與導師分享連結
 * **教師端 PIN 碼防護**：
-  * 外部瀏覽器存取 `TeacherHub` 時，需輸入教師專屬安全 PIN 碼（預設 `1234`，可於 `System_Settings` 自由自訂），防範家長或學生誤入。
+  * 外部瀏覽器存取 `TeacherHub` 或透過 Vercel 讀卡頁寫回試算表時，均需驗證教師專屬安全 PIN 碼（預設 `1234`，可於 `System_Settings` 自由自訂）。
   * 於 Google 試算表內部開啟主控台對話框時，系統自動識別授權，**免輸 PIN 碼**直接開啟。
 * **家長獨立查詢端 (`?view=student`)**：
-  * 預設 Web App 網址為教師主控台，家長端採用獨立參數路由 `?view=student`，徹底隱藏教師後台與管理功能。
-  * 支援輸入學生座號與密碼，即可安全查閱個人成績與分析圖表。
-* **專屬查詢網址與 QR Code 一鍵分享**：
-  * 系統自動產生家長查詢端專屬網址與 350x350 高解析度 QR Code（不經第三方轉址，無廣告且安全可靠）。
-  * 支援一鍵複製官方專屬網址、下載 QR Code 圖片、列印家長通知單與教室張貼海報。
+  * 預設 Web App 網址為教師主控台，家長端採用獨立參數路由 `?view=student`，徹底隱藏教師後台與管理功能，並支援一鍵產生專屬網址與 350x350 QR Code。
+* **導師唯讀試算表分享連結**：
+  * 支援一鍵產生「目前工作表總成績分享連結」或透過對話框「自由勾選特定成績欄位分享」，自動剔除學生查詢密碼欄並輸出純數值唯讀試算表與 LINE 通知訊息。
 
-### 4. ⚙️ 高度集中化設定 (`System_Settings`)
-* 統一在試算表設定全域參數（Gemini API Key、上傳/備份資料夾 ID、隨機背景圖與校徽、教師 PIN 碼）與班級跨檔對照表，維護時無需修改程式碼。
+### 5. ⚙️ 高度集中化設定 (`System_Settings`) 與舊表搬家升級
+* 統一在試算表設定全域參數（Gemini API Key、上傳/備份資料夾 ID、底圖與校徽、教師 PIN 碼、Vercel 讀卡網址），維護時無需修改程式碼。
+* 支援**「反向資料搬家式」範本升級**：在舊表貼上新版範本網址即可自動建立新版副本並搬移純數值名單、成績與參數，舊表完整保留作為備份。
 
 ---
 
@@ -63,17 +81,34 @@
 
 ```
 成績系統/
-├── Code.gs                        # GAS 後端核心 (REST API、Gemini 視覺辨識、統計常模、路由控制)
-├── TeacherHub.html                # 教師全功能主控台 (AI辨識 / 手機打字快速輸入 / 導師主控 / 科任跨班儀表板)
+├── Code.gs                        # GAS 後端核心 (REST/JSON API、Gemini 視覺辨識、統計常模、導師分享、路由控制)
+├── ScannerService.gs              # GAS OMR 讀卡後端 (班級名冊、整班批次矩陣寫入、試卷辨識與逐題統計)
+├── TeacherHub.html                # 教師全功能主控台 (AI辨識 / 手機打字 / 修改成績 / 導師主控 / 科任跨班儀表板)
+├── Scanner.html                   # GAS 內嵌式 OMR 讀卡備援頁 (?page=scanner)
 ├── SubjectDashboard.html          # 科任教師三維度跨班分析獨立儀表板 (Macro/Micro/Alert)
 ├── SidebarQA.html                 # 教師隨身使用指南與 QA 諮詢側邊欄 (按鈕解說/即時搜尋/排錯)
 ├── Index.html                     # 學生/家長 Web App 成績查詢端 (Chart.js 趨勢圖/階梯五標圖/雷達圖)
 ├── BatchReport.html               # 學生個人成績通知單 (支援批次預覽、自訂樣式、列印與匯出 PDF)
 ├── DateRangeDialog.html           # 導師班指定日期區間歷史成績單結算對話框
 ├── WeightSettingDialog.html       # 科目權重與評量類別權重設定介面 (支援拖曳/上移下移排序)
+├── ShareColumnsDialog.html        # 自由勾選成績欄位產生導師唯讀分享試算表對話框
 ├── ImportOldScoresDialog.html     # 舊成績單連續匯入轉換對話框 (Excel / Google 試算表)
+├── UpgradeTemplateDialog.html     # 舊成績表一鍵資料搬家升級至新版範本對話框
 ├── ClearDemoDataDialog.html       # 示範資料一鍵清理與重置對話框
-├── 成績系統_標準分頁格式範本.xlsx  # 標準分頁格式 Excel 範本檔 (可直接匯入 Google Drive)
+├── api/                           # Vercel Serverless Functions (搭配 Vercel Blob)
+│   ├── _blob.mjs                  # Vercel Blob JSON 儲存共用模組 (自動相容 Public/Private Store)
+│   ├── exam-relay.mjs             # 筆電 ➔ 手機 6 碼試卷接力 API (14 天有效)
+│   └── review.mjs                 # 免登入雲端大屏逐題檢討頁 API (30 天有效、去識別化)
+├── scanner-web/                   # Vercel 獨立讀卡、試卷處理與大屏檢討靜態前端
+│   ├── index.html                 # OMR 極速讀卡、試卷匯入重排、Excel 匯出與大屏推播主頁
+│   ├── exam.mjs / exam-core.mjs   # 試卷 PDF/圖檔匯入、選項重排、A4 列印與逐題統計模組
+│   ├── exam.css                   # 試卷校對與 A4 列印樣式
+│   ├── relay-push.mjs             # Vercel Blob 試卷接力與 screen-remote / screen-pusher 直推模組
+│   ├── review.html / review.mjs   # 教室大屏免登入逐題檢討頁 (支援全螢幕與逐題揭曉正解)
+│   └── answer-card-v4.pdf         # 40 題 A4 雙併 v4.0 標準答案卡 PDF (直接供下載列印)
+├── OMR答案卡_40題_A4雙併_v4.pdf   # 40 題 A4 雙併標準答案卡列印檔 (另有 .html 原始檔)
+├── vercel.json / package.json     # Vercel 部署設定 (Permissions-Policy: camera=(self)) 與相依套件
+├── CHANGELOG.md                   # 詳細版本更新紀錄
 └── README.md                      # 系統完整操作說明與架構手冊
 ```
 
@@ -87,19 +122,13 @@
 * **全域參數設定區 (A:B 欄)**：
   | A 欄：項目 (Key) | B 欄：設定值 (Value) | 說明 |
   | :--- | :--- | :--- |
-  | `TEACHER_PIN` | `1234` | 教師主控台外部登入 PIN 碼 (請自行更改) |
-  | `GEMINI_API_KEY` | `AIzaSy...` | Google Gemini API 金鑰 (用於手寫成績單辨識) |
+  | `TEACHER_PIN` | `1234` | 教師主控台登入與外部 OMR 讀卡寫入驗證 PIN 碼 (請自行更改) |
+  | `GEMINI_API_KEY` | `AIzaSy...` | Google Gemini API 金鑰 (用於手寫成績單與圖片／掃描 PDF 試卷辨識) |
   | `UPLOAD_FOLDER_ID` | `1A2b3C...` | 傳統 Excel / 手寫照片上傳區 Google Drive 資料夾 ID |
   | `BACKUP_FOLDER_ID` | `4D5e6F...` | 已處理檔案自動歸檔備份區資料夾 ID |
   | `BG_FOLDER_ID` | `7G8h9I...` | 查詢端隨機背景底圖與學校 LOGO 資料夾 ID |
   | `LOGO_KEYWORD` | `logo` | 校徽圖片檔名關鍵字 (例如 `school_logo.png`) |
-
-* **班級與跨檔對照表 (D:H 欄)**：
-  | D: Class_Code | E: Homeroom_SS_ID | F: Target_Sheet_Name | G: Key_Column_Name | H: Subject_Column |
-  | :---: | :---: | :---: | :---: | :---: |
-  | `101` | `1A2b3C...` (101導師檔 ID) | `導師成績總表` | `座號` | `理化` |
-  | `102` | `9Z8y7X...` (102導師檔 ID) | `導師成績總表` | `座號` | `理化` |
-  | `103` | `3M4n5O...` (103導師檔 ID) | `導師成績總表` | `座號` | `理化` |
+  | `VERCEL_SCANNER_URL` | `https://scoringsystem-psi.vercel.app` | Vercel 獨立 OMR 讀卡與試卷網頁網址 (TeacherHub 自動帶 `?api=` 跳轉) |
 
 ---
 
@@ -133,7 +162,7 @@
 
 ## 🚀 試算表選單與功能操作指引
 
-在 Google 試算表上方會自動註冊三大功能選單：
+在 Google 試算表上方會自動註冊四大功能選單：
 
 ### 一、 🌟 教師主控台選單
 1. **🚀 開啟教師全功能主控台 (辨識匯入 / 導師主控 / 科任主控)**：
@@ -165,27 +194,33 @@
 9. **🛠️ 建立/檢查 [System_Settings] 基礎設定分頁**：
    * 檢查設定分頁與對照表完整性，自動補齊缺少欄位。
 
-### 三、 🏫 成績管理工具 (專任端)
-1. **📤 同步當前科任成績至導師試算表 (跨檔動態開啟)**：
-   * 任教多班時，自動透過 `System_Settings` 對照表開啟各班導師試算表，比對 A1 後跨檔同步成績。
-2. **📈 開啟科任跨班分析儀表板 (視覺化)**：
+### 三、 🔬 科任成績管理選單
+1. **📈 開啟科任跨班分析儀表板 (視覺化)**：
    * 獨立彈出 `SubjectDashboard` 進行跨班橫向比較、自動預警與個人歷程微觀分析。
-3. **📑 產出科任跨班分析總表分頁**：
+2. **📑 產出科任跨班分析總表分頁**：
    * 將分析儀表板統計成果直接輸出成試算表分頁 **`科任跨班分析總表`** 留存。
-4. **🍎 計算平均與區間人數**：
-   * 針對當前分頁成績，智慧判斷「僅對尚未計算之欄位」進行即時統計補充。
-5. **🔀 按評量類別排序欄位 (當前班級)**：
-   * 依據第 1 列評量類別與日期自動重排成績欄位。
+3. **📊 產生專任班級總成績報表 / 💯 指定欄號換算百分制 / 🍎 計算平均與區間人數 / 🔀 按評量類別排序欄位**：
+   * 完整支援科任班級單科加權結算、百分制換算與自動統計。
+
+### 四、 🔗 分享試算表給導師選單
+1. **📊 產生目前試算表總成績分享連結**：
+   * 依目前所在分頁即時計算各類別／各科平均與班排名（若為報表分頁則自動剔除密碼欄），產出純數值唯讀分享 Google 試算表連結與 LINE 通知訊息。
+2. **☑️ 選擇要分享的欄位產生連結...**：
+   * 彈出對話框自由勾選任意測驗／作業欄位（支援搜尋、一鍵僅選段考欄與附帶選定欄位平均），建立僅含選定成績的唯讀分享試算表。
 
 ---
 
-## 🌐 網頁端 (Web App) 存取與路徑說明
+## 🌐 網頁端 (Web App & Vercel) 存取與路徑說明
 
-| 使用者角色 | 存取網址格式 | 說明 |
+| 使用者角色 / 功能 | 存取網址格式 | 說明 |
 | :--- | :--- | :--- |
-| **教師全功能主控台** | `https://script.google.com/macros/s/.../exec` | 系統預設首頁，外部存取受 PIN 碼保護 |
-| **家長/學生查詢端** | `https://script.google.com/macros/s/.../exec?view=student` | 專屬安全路由，僅能透過座號與密碼查閱個人成績 |
-| **科任儀表板全螢幕** | `https://script.google.com/macros/s/.../exec?page=dashboard` | 直接進入科任三維度分析儀表板全螢幕模式 |
+| **OMR 極速讀卡與試卷處理網頁 (Vercel)** | `https://scoringsystem-psi.vercel.app/` | 獨立單機免費使用（含答案卡下載、試卷重排、跨裝置 6 碼接力、Excel 匯出與大屏推播） |
+| **OMR 讀卡連線成績系統副本** | `https://scoringsystem-psi.vercel.app/?api=<GAS網址>` | 由 `TeacherHub` 自動帶入，連線至各教師自己的 Google 試算表 |
+| **免登入大屏逐題檢討頁** | `https://scoringsystem-psi.vercel.app/review.html#cloud=<token>` | 教室大屏／無痕視窗免登入檢視題幹、選項統計並逐題揭曉正解，支援直推 `screen-remote` |
+| **教師全功能主控台 (GAS)** | `https://script.google.com/macros/s/.../exec` | 系統預設首頁，外部存取受 PIN 碼保護 |
+| **家長/學生查詢端 (GAS)** | `https://script.google.com/macros/s/.../exec?view=student` | 專屬安全路由，僅能透過座號與密碼查閱個人成績 |
+| **科任儀表板全螢幕 (GAS)** | `https://script.google.com/macros/s/.../exec?page=dashboard` | 直接進入科任三維度分析儀表板全螢幕模式 |
+| **OMR 讀卡 GAS 內嵌備援頁** | `https://script.google.com/macros/s/.../exec?page=scanner` | 未設定 Vercel 網址時的內建備援入口 |
 
 ---
 
@@ -193,9 +228,15 @@
 
 ### 方式一：從官方範本建立副本（最快，推薦 🌟）
 1. 點擊 **[新成績系統範本（直接建立副本）](https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy)**，並點選 **「建立副本」** 存至您的 Google 雲端硬碟。
-2. 重新整理後可執行 **「🌟 教師主控台」** $\rightarrow$ **「🧹 清理範本示範資料」**，並在 `System_Settings` 填入您的 Gemini API Key 與自訂 `TEACHER_PIN`，接著部署 Web App 即可開始使用。
+2. 重新整理後可執行 **「🌟 教師主控台」** $\rightarrow$ **「🧹 清理範本示範資料」**，並在 `System_Settings` 填入您的 `GEMINI_API_KEY`、自訂 `TEACHER_PIN` 與 `VERCEL_SCANNER_URL`（預設已指向 `https://scoringsystem-psi.vercel.app`），接著部署 Web App 即可開始使用。
 
-### 方式二：手動建立專案並貼入程式碼
+### 方式二：自行部署 Vercel 獨立讀卡與雲端接力服務（可選）
+若想自行架設獨立的 OMR 讀卡與試卷處理網站：
+1. Fork 本 GitHub 專案，至 [Vercel](https://vercel.com) 匯入該專案並直接部署（已內建 `vercel.json` 與 `package.json`）。
+2. 於 Vercel 專案後台進入 **Storage → Create Database → Blob**，建立並連結一個 Blob Store（Public 或 Private 皆自動相容），再執行一次 **Redeploy**，即可啟用「筆電 ➔ 手機 6 碼試卷接力」與「免登入雲端檢討頁」。
+3. 將您的 Vercel 網址填入 Google 試算表 `System_Settings` 的 `VERCEL_SCANNER_URL` 即可。
+
+### 方式三：手動建立 GAS 專案並貼入程式碼
 1. **建立 Google 試算表**：
    * 開啟 Google 雲端硬碟，建立新的 Google 試算表。
 2. **開啟 Apps Script 編輯器**：
@@ -203,14 +244,18 @@
 3. **貼上專案檔案**：
    * 依序建立並貼入：
      * `Code.gs`
+     * `ScannerService.gs`
      * `TeacherHub.html`
+     * `Scanner.html`
      * `SubjectDashboard.html`
      * `SidebarQA.html`
      * `Index.html`
      * `BatchReport.html`
      * `DateRangeDialog.html`
      * `WeightSettingDialog.html`
+     * `ShareColumnsDialog.html`
      * `ImportOldScoresDialog.html`
+     * `UpgradeTemplateDialog.html`
      * `ClearDemoDataDialog.html`
 4. **初始化系統設定**：
    * 重新整理試算表，點選選單 **「🌟 教師主控台」** $\rightarrow$ **「📖 產生/更新系統操作說明與範本分頁」**。
