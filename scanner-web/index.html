@@ -3,6 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="OMR 讀卡">
+  <link rel="apple-touch-icon" href="./icons/omr-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/omr-192.png">
+  <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./exam.css">
   <title>OMR 極速答案卡讀卡系統 (獨立版 / 成績系統連線版)</title>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -679,6 +686,13 @@
       </div>
     </section>
   </main>
+
+  <footer class="max-w-3xl mx-auto px-3 pt-4 pb-6 text-center text-xs text-slate-500 print:hidden">
+    <a href="https://huahua-tools-portal.vercel.app/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 hover:text-indigo-600 transition-colors">
+      <span>design by</span>
+      <span class="font-bold text-slate-700 hover:text-indigo-600 underline decoration-slate-300 underline-offset-4">華爸的數位魔法</span>
+    </a>
+  </footer>
 
   <!-- 同座號重複掃描防呆彈窗 -->
   <dialog id="recordPhotoDialog" aria-labelledby="recordPhotoTitle" class="m-auto max-h-[90vh] w-[min(94vw,660px)] rounded-xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-900/70">
@@ -3112,5 +3126,12 @@
   <script type="module" src="./exam.mjs"></script>
   <script type="module" src="./relay-push.mjs"></script>
   <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady()"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
