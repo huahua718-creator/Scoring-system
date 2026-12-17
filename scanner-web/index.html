@@ -114,16 +114,19 @@
       </div>
     </div>
 
-    <!-- 3 分頁導航 -->
-    <div class="max-w-3xl mx-auto px-3 pb-2 grid grid-cols-3 gap-1.5">
-      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow">
+    <!-- 4 分頁導航（0.試卷處理｜1.測驗設定｜2.極速讀卡［預設］｜3.統計匯出） -->
+    <div class="max-w-3xl mx-auto px-3 pb-2 grid grid-cols-4 gap-1">
+      <button type="button" id="navBtn-exam" onclick="switchScannerTab('exam')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        📄 0. 試卷處理
+      </button>
+      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
         ⚙️ 1. 測驗設定
       </button>
-      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-blue-600 text-white shadow">
         📷 2. 極速讀卡
       </button>
-      <button type="button" id="navBtn-stats" onclick="switchScannerTab('stats')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
-        📊 3. 統計匯出 <span id="navScannedBadge" class="ml-1 bg-emerald-500 text-white text-[11px] px-1.5 py-0.5 rounded-full">0</span>
+      <button type="button" id="navBtn-stats" onclick="switchScannerTab('stats')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        📊 3. 統計匯出 <span id="navScannedBadge" class="ml-0.5 bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
       </button>
     </div>
   </header>
@@ -131,23 +134,20 @@
   <main class="max-w-3xl mx-auto px-3 pt-3 space-y-3">
 
     <!-- ==========================================================
-         TAB 1: 測驗設定、系統連線、彈性配分與標準答案
+         TAB 0: 試卷處理、選項重排、雙版本考卷輸出與答案卡範本
     ========================================================== -->
-    <section id="tab-setup" class="tab-pane active space-y-3">
-      <details class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-        <summary class="cursor-pointer font-bold text-slate-800">試卷處理與答案卡範本</summary>
-        <div class="mt-3 space-y-3">
-          <div class="flex flex-wrap gap-2">
-            <a href="./answer-card-v4.pdf" target="_blank" rel="noopener" class="rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">開啟答案卡列印</a>
-            <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">下載答案卡 PDF</a>
+    <section id="tab-exam" class="tab-pane space-y-3">
+      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-extrabold text-slate-800 text-sm sm:text-base">📄 試卷處理與答案卡範本</h2>
+          <div class="flex flex-wrap gap-1.5">
+            <a href="./answer-card-v4.pdf" target="_blank" rel="noopener" class="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-800">開啟 40 題答案卡列印</a>
+            <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700">下載 40 題卡 PDF</a>
           </div>
-          <p class="text-xs text-slate-600">答案卡請用 A4、100% 原尺寸列印。</p>
-          <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱（同步至下方測驗名稱／範圍）</label>
-          <input id="examPaperTitle" maxlength="200" type="text" oninput="syncExamTitleToScope(this.value)" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-          <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
-            <label for="teacherNameInput" class="text-xs font-bold text-slate-600 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
-            <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs border border-slate-300 rounded px-2 py-1 bg-white">
-          </div>
+        </div>
+        <p class="text-xs text-slate-600">上傳原卷（.docx／PDF／照片）即可自動辨識題目、答案與圖表，支援雙欄排版與學生卷底部附掛精簡答案卡（A4、100% 原尺寸列印）。</p>
+        <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱（同步至測驗設定之測驗名稱／範圍）</label>
+        <input id="examPaperTitle" maxlength="200" type="text" oninput="syncExamTitleToScope(this.value)" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
           <label for="examFiles" class="block text-sm font-semibold text-slate-700">原卷 Word (.docx)、PDF 或圖檔</label>
           <input id="examFiles" multiple type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="block max-w-full text-sm">
           <label class="flex items-center gap-2 text-sm text-slate-700"><input id="examForceVision" type="checkbox"> PDF 強制使用 Gemini 影像辨識（含 AI 答案判讀與自動裁圖）</label>
@@ -215,8 +215,17 @@
             </div>
             <div id="examPreviewQuestions" class="rounded-lg border border-slate-200 p-3"></div>
           </div>
-        </div>
-      </details>
+      </div>
+    </section>
+
+    <!-- ==========================================================
+         TAB 1: 測驗設定、系統連線、彈性配分與標準答案
+    ========================================================== -->
+    <section id="tab-setup" class="tab-pane space-y-3">
+      <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center gap-2">
+        <label for="teacherNameInput" class="text-xs sm:text-sm font-bold text-slate-700 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
+        <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs sm:text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+      </div>
 
       <!-- 跨裝置試卷雲端接力（筆電上傳編修 ➔ 產生 QR Code / 6 碼 ➔ 手機直接載入讀卡） -->
       <div class="bg-white rounded-xl p-3.5 shadow-sm border border-indigo-200 space-y-2.5">
@@ -446,9 +455,9 @@
     </section>
 
     <!-- ==========================================================
-         TAB 2: 極速讀卡（原生無 iframe WebRTC 即時連拍 + 拍照備援 + AR）
+         TAB 2: 極速讀卡（預設首頁：原生無 iframe WebRTC 即時連拍 + 拍照備援 + AR）
     ========================================================== -->
-    <section id="tab-scan" class="tab-pane space-y-3">
+    <section id="tab-scan" class="tab-pane active space-y-3">
 
       <div id="answerKeyModeBanner" class="hidden bg-amber-500 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow">
         <div class="text-xs sm:text-sm font-bold">🔑 正解卡掃描模式：請將老師畫好的標準答案卡對準鏡頭！</div>
@@ -1174,15 +1183,15 @@
     }
 
     function switchScannerTab(tabId) {
-      ["setup", "scan", "stats"].forEach(id => {
+      ["exam", "setup", "scan", "stats"].forEach(id => {
         const pane = document.getElementById("tab-" + id);
         const btn = document.getElementById("navBtn-" + id);
         const active = id === tabId;
         if (pane) pane.classList.toggle("active", active);
         if (btn) {
           btn.className = active
-            ? "py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow"
-            : "py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700";
+            ? "py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-blue-600 text-white shadow"
+            : "py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700";
         }
       });
       if (tabId !== "scan") stopCamera();

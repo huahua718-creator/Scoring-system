@@ -104,6 +104,7 @@ async function extractDocx(file) {
   }
 
   const imageCache = new Map();
+  const unsupportedVectorIds = new Set();
   async function loadDocxImage(rId, maxDim = 1100) {
     if (!rId || !relMap.has(rId)) return "";
     if (imageCache.has(rId)) return imageCache.get(rId);
@@ -112,6 +113,10 @@ async function extractDocx(file) {
     if (!mediaFile) return "";
     try {
       const ext = (mediaPath.split(".").pop() || "").toLowerCase();
+      if (ext === "wmf" || ext === "emf") {
+        unsupportedVectorIds.add(rId);
+        return "";
+      }
       const mime = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp" }[ext];
       if (!mime) return "";
       const blob = new Blob([await mediaFile.async("arraybuffer")], { type: mime });
@@ -212,8 +217,8 @@ async function extractDocx(file) {
     const allText = Array.from(tblNode.getElementsByTagNameNS("*", "p"))
       .map(p => extractParagraphText(p, false))
       .join(" ");
-    // 含有 (A) 與 (B) 選項，或含有「第 X 至 Y 題」題組標記，或左欄為純題號（如 "9."）皆視為排版表格
-    if (/[（(]\s*A\s*[）)]/.test(allText) && /[（(]\s*B\s*[）)]/.test(allText)) return true;
+    // 須同時含有 (A)(B)(C) 選項序列，或明確含「第 X 至 Y 題」題組標記，避免誤把資料表當排版表
+    if (/[（(]\s*A\s*[）)]/.test(allText) && /[（(]\s*B\s*[）)]/.test(allText) && /[（(]\s*C\s*[）)]/.test(allText)) return true;
     if (/第\s*\d{1,2}\s*[至到~～\-－]\s*\d{1,2}\s*題/.test(allText)) return true;
     return false;
   };
@@ -262,10 +267,15 @@ async function extractDocx(file) {
   const serializeDocxTable = (tblNode) => {
     const trNodes = Array.from(tblNode.childNodes).filter(n => n.nodeType === 1 && n.localName === "tr");
     if (!trNodes.length) return "";
-    const rowsHtml = trNodes.map(tr => {
+    // 先解析每列儲存格，支援 colspan (gridSpan) 與 rowspan (vMerge)
+    const grid = [];
+    trNodes.forEach((tr, rIdx) => {
       const tcNodes = Array.from(tr.childNodes).filter(n => n.nodeType === 1 && n.localName === "tc");
-      const cellsHtml = tcNodes.map(tc => {
+      const rowCells = [];
+      let colCursor = 0;
+      tcNodes.forEach(tc => {
         let colspan = 1;
+        let vMerge = null; // null | "restart" | "continue"
         const tcPr = Array.from(tc.childNodes).find(n => n.nodeType === 1 && n.localName === "tcPr");
         if (tcPr) {
           const gridSpan = Array.from(tcPr.childNodes).find(n => n.nodeType === 1 && n.localName === "gridSpan");
@@ -273,11 +283,33 @@ async function extractDocx(file) {
             const val = parseInt(gridSpan.getAttribute("w:val") || gridSpan.getAttribute("val") || "1", 10);
             if (val > 1) colspan = val;
           }
+          const vmNode = Array.from(tcPr.childNodes).find(n => n.nodeType === 1 && n.localName === "vMerge");
+          if (vmNode) {
+            const vmVal = vmNode.getAttribute("w:val") || vmNode.getAttribute("val") || "";
+            vMerge = vmVal === "restart" ? "restart" : "continue";
+          }
         }
         const ps = Array.from(tc.getElementsByTagNameNS("*", "p"));
-        const cellText = ps.map(p => extractParagraphText(p, false)).filter(Boolean).join("<br>");
-        const spanAttr = colspan > 1 ? ` colspan="${colspan}"` : "";
-        return `<td${spanAttr} style="border:1px solid #334155;padding:4px 8px;text-align:center;">${escapeXmlHtml(cellText).replace(/&lt;br&gt;/g, "<br>")}</td>`;
+        const cellText = ps.map(p => extractParagraphText(p, false)).filter(Boolean).join("\n");
+        if (vMerge === "continue") {
+          // 往上找最近一個同欄位的非 continue 格增加 rowspan
+          for (let up = rIdx - 1; up >= 0; up--) {
+            const target = grid[up]?.find(c => c.col === colCursor && !c.skip);
+            if (target) { target.rowspan = (target.rowspan || 1) + 1; break; }
+          }
+          rowCells.push({ col: colCursor, skip: true });
+        } else {
+          rowCells.push({ col: colCursor, colspan, rowspan: 1, text: cellText, skip: false });
+        }
+        colCursor += colspan;
+      });
+      grid.push(rowCells);
+    });
+
+    const rowsHtml = grid.map(rowCells => {
+      const cellsHtml = rowCells.filter(c => !c.skip).map(c => {
+        const attrs = (c.colspan > 1 ? ` colspan="${c.colspan}"` : "") + (c.rowspan > 1 ? ` rowspan="${c.rowspan}"` : "");
+        return `<td${attrs} style="border:1px solid #334155;padding:4px 8px;text-align:center;">${escapeXmlHtml(c.text)}</td>`;
       }).join("");
       return `<tr>${cellsHtml}</tr>`;
     }).join("");
@@ -343,14 +375,27 @@ async function extractDocx(file) {
     const stemRes = extractTokens(q.stem);
     q.stem = stemRes.cleaned;
     if (stemRes.imgIds.length) {
-      const fig = await loadDocxImage(stemRes.imgIds[0], 1300);
-      if (fig) {
-        q.figure = fig;
-        q.figureRequired = true;
+      for (const rId of stemRes.imgIds) {
+        const fig = await loadDocxImage(rId, 1300);
+        if (fig && !q.figure) {
+          q.figure = fig;
+          q.figureRequired = true;
+        }
+        if (unsupportedVectorIds.has(rId)) {
+          q.hasUnsupportedVector = true;
+          q.figureRequired = true;
+        }
       }
     }
     if (stemRes.tblIndices.length) {
-      q.tableHtml = stemRes.tblIndices.map(i => tables[i] || "").join("");
+      let tblHtml = stemRes.tblIndices.map(i => tables[i] || "").join("");
+      // 若表格儲存格內有內嵌圖片標記 [[IMG:rId]]，一併還原成 <img>
+      const innerImgIds = [...tblHtml.matchAll(/\[\[IMG:([^\]]+)\]\]/g)].map(m => m[1].trim());
+      for (const rId of innerImgIds) {
+        const dataUrl = await loadDocxImage(rId, 600);
+        tblHtml = tblHtml.replaceAll(`[[IMG:${rId}]]`, dataUrl ? `<img src="${dataUrl}" style="max-height:80px;display:inline-block;" />` : "");
+      }
+      q.tableHtml = tblHtml;
       q.figureRequired = false;
     }
 
@@ -641,7 +686,8 @@ async function importExam() {
 
     const answeredCount = draft.filter(q => Boolean(q.correct)).length;
     const aiCount = draft.filter(q => q.answerSource === "ai").length;
-    const figCount = draft.filter(q => Boolean(q.figure) || (q.optionFigures || []).some(Boolean)).length;
+    const figCount = draft.filter(q => Boolean(q.figure) || Boolean(q.tableHtml) || Boolean(q.groupFigure) || (q.optionFigures || []).some(Boolean)).length;
+    const vectorWarnQs = draft.filter(q => q.hasUnsupportedVector && !q.figure).map(q => q.number);
     const allAnswered = answeredCount === draft.length;
 
     // 無論是否調換順序，匯入完成立刻自動同步題數、配分與已辨識答案至讀卡設定
@@ -655,7 +701,8 @@ async function importExam() {
 
     const parts = [`✅ 成功辨識 ${draft.length} 題`];
     parts.push(`已載入 ${answeredCount}/${draft.length} 題答案` + (aiCount ? `（含 ${aiCount} 題 AI 建議答案，請核對）` : ""));
-    if (figCount) parts.push(`已自動擷取 ${figCount} 題附圖`);
+    if (figCount) parts.push(`已自動擷取 ${figCount} 題附圖／表格`);
+    if (vectorWarnQs.length) parts.push(`⚠️ 第 ${vectorWarnQs.join("、")} 題含 Word 舊式向量圖(.wmf/.emf)無法直接轉檔，建議補傳截圖或改存 PDF 上傳`);
     if (synced) parts.push("已自動載入題數、配分與每題答案至下方讀卡設定");
     status(parts.join("｜"), false, true);
   } catch (error) {
@@ -774,6 +821,18 @@ function renderEditor() {
     };
     imageLabel.append(figure);
     card.append(imageLabel);
+    if (question.hasUnsupportedVector && !question.figure) {
+      card.append(element("div", "rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1.5 text-xs font-bold text-amber-800",
+        "⚠️ 本題原檔含 Word 舊式向量圖（.wmf/.emf），瀏覽器無法直接解碼，請於下方補傳截圖，或另存為 PDF 上傳以 AI 自動裁切。"));
+    }
+    if (question.tableHtml) {
+      const tblWrap = element("div", "exam-paper-table-wrap rounded border border-slate-200 bg-slate-50 p-2");
+      tblWrap.innerHTML = question.tableHtml;
+      const removeTbl = element("button", "text-xs text-rose-700 underline mt-1", "移除此表格");
+      removeTbl.type = "button";
+      removeTbl.onclick = () => { delete question.tableHtml; invalidatePreview(); renderEditor(); };
+      card.append(tblWrap, removeTbl);
+    }
     if (question.figure) {
       const image = element("img", "max-h-40 max-w-full rounded border bg-white");
       image.src = question.figure;
@@ -923,6 +982,18 @@ function paperQuestions(questions, includeAnswers = false) {
     heading.append(document.createTextNode(` ${question.stem}`));
     article.append(heading);
 
+    if (question.hasUnsupportedVector && !question.figure) {
+      card.append(element("div", "rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1.5 text-xs font-bold text-amber-800",
+        "⚠️ 本題原檔含 Word 舊式向量圖（.wmf/.emf），瀏覽器無法直接解碼，請於下方補傳截圖，或另存為 PDF 上傳以 AI 自動裁切。"));
+    }
+    if (question.tableHtml) {
+      const tblWrap = element("div", "exam-paper-table-wrap rounded border border-slate-200 bg-slate-50 p-2");
+      tblWrap.innerHTML = question.tableHtml;
+      const removeTbl = element("button", "text-xs text-rose-700 underline mt-1", "移除此表格");
+      removeTbl.type = "button";
+      removeTbl.onclick = () => { delete question.tableHtml; invalidatePreview(); renderEditor(); };
+      card.append(tblWrap, removeTbl);
+    }
     if (question.figure) {
       const image = element("img", "exam-paper-figure");
       image.src = question.figure;
