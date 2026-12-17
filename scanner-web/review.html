@@ -7,80 +7,324 @@
   <meta name="referrer" content="no-referrer">
   <title>逐題答題檢討</title>
   <style>
-    :root { font: 17px/1.5 system-ui, "Microsoft JhengHei", sans-serif; color: #152532; background: #f3f6f7; }
+    :root {
+      --font-scale: 1;
+      font: 16px/1.45 system-ui, "Microsoft JhengHei", sans-serif;
+      color: #152532;
+      background: #f1f5f9;
+    }
     * { box-sizing: border-box; }
     body { margin: 0; }
     [hidden] { display: none !important; }
-    main { max-width: 1150px; margin: auto; padding: clamp(.8rem, 3vw, 2.4rem); }
-    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
-    header div, nav label { flex: 1; }
-    h1 { font-size: clamp(1.2rem, 2.6vw, 2rem); margin: 0; overflow-wrap: anywhere; }
-    p { margin: .25rem 0; }
-    button, select { font: inherit; border: 1px solid #a4b6bd; border-radius: .55rem; color: #163847; background: #fff; padding: .4rem .75rem; }
-    button { cursor: pointer; }
-    button:disabled { opacity: .45; cursor: default; }
-    button:focus-visible, select:focus-visible { outline: 3px solid #006c79; }
-    nav { margin-block: 1rem; }
-    article { background: #fff; border: 1px solid #cfdadd; border-radius: .85rem; padding: clamp(.9rem, 3vw, 2rem); }
-    article h2 { margin: 0 0 1rem; font-size: clamp(1.22rem, 3.15vw, 2.5rem); white-space: pre-wrap; overflow-wrap: anywhere; }
-    #groupBox { background: #f8fafc; border-left: 4px solid #005e70; border-radius: .5rem; padding: .75rem 1rem; margin-bottom: 1rem; }
-    #groupLabel { font-weight: 800; color: #005e70; margin-bottom: .35rem; }
-    #groupStem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: clamp(1rem, 2vw, 1.45rem); }
-    #groupFigure, #figure { display: block; max-width: 100%; max-height: 42vh; object-fit: contain; margin: .75rem auto; }
-    .table-wrap { overflow-x: auto; margin: .75rem 0; }
-    .table-wrap table { border-collapse: collapse; margin: 0 auto; font-size: clamp(.95rem, 1.8vw, 1.35rem); background: #fff; }
-    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .35rem .7rem; text-align: center; }
-    .options { display: grid; gap: .6rem; margin-block: 1rem; }
-    .choice { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: .7rem; padding: .65rem .75rem; border: 2px solid #e0e8ea; border-radius: .6rem; font-size: clamp(1rem, 2.2vw, 1.65rem); }
-    .choice.is-correct { background: #ecf8ee; border-color: #20834a; }
-    .letter { font-weight: 800; color: #005e70; }
+    main { max-width: 1220px; margin: auto; padding: clamp(.6rem, 2vw, 1.4rem); }
+    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+    header { justify-content: space-between; margin-bottom: .65rem; }
+    .head-info { flex: 1; min-width: 220px; }
+    h1 { font-size: clamp(1.1rem, 1.8vw, 1.5rem); margin: 0; overflow-wrap: anywhere; color: #0f172a; }
+    p { margin: .2rem 0; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+    button, select {
+      font: inherit;
+      font-size: .9rem;
+      border: 1px solid #cbd5e1;
+      border-radius: .5rem;
+      color: #1e293b;
+      background: #fff;
+      padding: .36rem .68rem;
+      font-weight: 600;
+    }
+    button { cursor: pointer; transition: background .12s, border-color .12s; }
+    button:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+    button:disabled { opacity: .4; cursor: default; }
+    button:focus-visible, select:focus-visible { outline: 3px solid #0284c7; }
+    .btn-primary { color: #fff; background: #0f766e; border-color: #0f766e; }
+    .btn-primary:hover:not(:disabled) { background: #115e59; }
+    .btn-tab.active { background: #1e293b; color: #fff; border-color: #1e293b; }
+    .btn-pen.active { background: #dc2626; color: #fff; border-color: #b91c1c; }
+
+    /* 快速題號膠囊列 */
+    .q-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .35rem;
+      margin: .6rem 0 .75rem;
+    }
+    .q-pill {
+      min-width: 2.3rem;
+      padding: .24rem .5rem;
+      font-size: .82rem;
+      font-weight: 700;
+      border-radius: 999px;
+      border: 1.5px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+    }
+    .q-pill.err-high { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+    .q-pill.err-mid { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+    .q-pill.active { background: #0284c7; border-color: #0369a1; color: #fff; box-shadow: 0 2px 6px rgba(2,132,199,.35); }
+
+    /* 畫筆工具列 */
+    #penBar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .4rem;
+      background: #1e293b;
+      color: #f8fafc;
+      padding: .45rem .7rem;
+      border-radius: .65rem;
+      margin-bottom: .65rem;
+      font-size: .85rem;
+    }
+    #penBar button { padding: .26rem .6rem; font-size: .82rem; }
+    .pen-swatch.selected { outline: 2.5px solid #38bdf8; }
+
+    /* 逐題卡片與標註畫布層 */
+    .stage-wrap { position: relative; }
+    article {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: .85rem;
+      padding: clamp(.85rem, 2.2vw, 1.5rem);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
+    }
+    article h2 {
+      margin: 0 0 .7rem;
+      font-size: calc(clamp(1.05rem, 1.55vw, 1.48rem) * var(--font-scale));
+      line-height: 1.42;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: #0f172a;
+    }
+    #groupBox {
+      background: #f8fafc;
+      border-left: 4px solid #0f766e;
+      border-radius: .45rem;
+      padding: .6rem .85rem;
+      margin-bottom: .75rem;
+    }
+    #groupLabel { font-weight: 800; color: #0f766e; font-size: calc(.92rem * var(--font-scale)); margin-bottom: .25rem; }
+    #groupStem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(clamp(.92rem, 1.25vw, 1.15rem) * var(--font-scale)); }
+    #groupFigure, #figure {
+      display: block;
+      max-width: 100%;
+      max-height: 30vh;
+      object-fit: contain;
+      margin: .55rem auto;
+      cursor: zoom-in;
+      border-radius: .4rem;
+    }
+    .table-wrap { overflow-x: auto; margin: .55rem 0; }
+    .table-wrap table {
+      border-collapse: collapse;
+      margin: 0 auto;
+      font-size: calc(clamp(.88rem, 1.15vw, 1.05rem) * var(--font-scale));
+      background: #fff;
+    }
+    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .28rem .6rem; text-align: center; }
+
+    .options { display: grid; gap: .45rem; margin-block: .75rem; }
+    .choice {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: start;
+      gap: .6rem;
+      padding: .5rem .7rem;
+      border: 1.5px solid #e2e8f0;
+      border-radius: .55rem;
+      font-size: calc(clamp(.95rem, 1.3vw, 1.22rem) * var(--font-scale));
+    }
+    .choice.is-correct { background: #ecfdf5; border-color: #10b981; }
+    .letter { font-weight: 800; color: #0f766e; }
     .choice-text { overflow-wrap: anywhere; white-space: pre-wrap; }
-    .choice-stat { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-    .bar { grid-column: 2 / -1; width: 100%; height: .45rem; border: 0; }
-    .meta { color: #435866; }
-    #showCorrect { color: white; background: #005e70; border-color: #005e70; }
-    .footer-credit { text-align: center; font-size: .82rem; color: #64748b; padding: 1rem 0 1.5rem; }
-    .footer-credit a { color: #005e70; font-weight: 700; text-decoration: none; }
+    .choice-text img { display: block; max-width: 100%; max-height: 18vh; object-fit: contain; margin-top: .35rem; border-radius: .35rem; cursor: zoom-in; }
+    .choice-stat { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; font-size: .92em; color: #334155; }
+    .bar { grid-column: 2 / -1; width: 100%; height: .38rem; border: 0; accent-color: #0284c7; }
+    .choice.is-correct .bar { accent-color: #10b981; }
+    .meta { color: #475569; font-size: .9rem; }
+
+    #drawCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 20;
+      pointer-events: none;
+      touch-action: none;
+      border-radius: .85rem;
+    }
+    #drawCanvas.drawing-active { pointer-events: auto; cursor: crosshair; }
+
+    /* 全卷統計總表 */
+    .summary-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: .65rem;
+      margin-bottom: .9rem;
+    }
+    .summary-card {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: .75rem;
+      padding: .75rem .9rem;
+    }
+    .summary-card .k { font-size: .78rem; color: #64748b; font-weight: 700; }
+    .summary-card .v { font-size: 1.35rem; font-weight: 800; color: #0f172a; margin-top: .15rem; }
+    .stats-table-box {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: .85rem;
+      overflow-x: auto;
+    }
+    .stats-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+    .stats-table th { background: #f8fafc; color: #334155; font-weight: 800; padding: .55rem .5rem; border-bottom: 2px solid #cbd5e1; white-space: nowrap; }
+    .stats-table td { padding: .48rem .5rem; border-bottom: 1px solid #e2e8f0; text-align: center; font-variant-numeric: tabular-nums; }
+    .stats-table tbody tr { cursor: pointer; }
+    .stats-table tbody tr:hover { background: #f0f9ff; }
+    .cell-correct { background: #ecfdf5; color: #047857; font-weight: 800; }
+    .cell-distractor { background: #fef2f2; color: #b91c1c; font-weight: 700; }
+    .err-badge { display: inline-block; padding: .12rem .45rem; border-radius: 999px; font-weight: 800; font-size: .8rem; }
+    .err-badge.high { background: #fee2e2; color: #b91c1c; }
+    .err-badge.mid { background: #fef3c7; color: #b45309; }
+    .err-badge.low { background: #dcfce7; color: #15803d; }
+
+    /* 圖片點擊放大燈箱 */
+    #imgLightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      background: rgba(15, 23, 42, .88);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      cursor: zoom-out;
+    }
+    #imgLightbox img { max-width: 96vw; max-height: 92vh; object-fit: contain; background: #fff; border-radius: .6rem; padding: .35rem; }
+
+    .footer-credit { text-align: center; font-size: .82rem; color: #64748b; padding: .9rem 0 1.4rem; }
+    .footer-credit a { color: #0f766e; font-weight: 700; text-decoration: none; }
     .footer-credit a:hover { text-decoration: underline; }
-    :fullscreen { background: #f3f6f7; overflow-y: auto; }
+
+    /* 完整檢討＋統計 PDF 匯出專用區 */
+    #printAllSheet { display: none; }
+    @page { size: A4 portrait; margin: 14mm; }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      body > :not(#printAllSheet) { display: none !important; }
+      #printAllSheet { display: block !important; font: 10.5pt/1.45 "Microsoft JhengHei", sans-serif; }
+      #printAllSheet h1 { font-size: 15pt; text-align: center; margin: 0 0 6pt; }
+      #printAllSheet .p-meta { text-align: center; font-size: 9.5pt; color: #334155; margin-bottom: 10pt; }
+      #printAllSheet table.p-stats { width: 100%; border-collapse: collapse; font-size: 9pt; margin-bottom: 12pt; }
+      #printAllSheet table.p-stats th, #printAllSheet table.p-stats td { border: 1px solid #475569; padding: 3pt 4pt; text-align: center; }
+      #printAllSheet .p-q { break-inside: avoid; border: 1px solid #cbd5e1; border-radius: 6pt; padding: 8pt 10pt; margin-bottom: 9pt; }
+      #printAllSheet .p-q h3 { margin: 0 0 4pt; font-size: 11pt; }
+      #printAllSheet .p-q img { max-width: 100%; max-height: 75mm; display: block; margin: 4pt auto; }
+      #printAllSheet .p-opt { margin: 2pt 0 2pt 12pt; font-size: 10pt; }
+      #printAllSheet .p-opt.ok { font-weight: 700; color: #047857; }
+    }
+    :fullscreen { background: #f1f5f9; overflow-y: auto; }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <div><h1 id="title">逐題答題檢討</h1><p id="reportMeta" class="meta"></p></div>
-      <button type="button" id="fullscreen" hidden>全螢幕</button>
+      <div class="head-info">
+        <h1 id="title">逐題答題檢討</h1>
+        <p id="reportMeta" class="meta"></p>
+      </div>
+      <div class="toolbar">
+        <button type="button" id="tabQuestion" class="btn-tab active">📖 逐題檢討</button>
+        <button type="button" id="tabStats" class="btn-tab">📊 全卷統計報表</button>
+        <button type="button" id="fontDown" title="縮小字體">A-</button>
+        <button type="button" id="fontUp" title="放大字體">A+</button>
+        <button type="button" id="togglePen" class="btn-pen">✏️ 畫筆標註</button>
+        <button type="button" id="exportPdf">📄 匯出 PDF</button>
+        <button type="button" id="fullscreen" hidden>⛶ 全螢幕</button>
+      </div>
     </header>
+
     <p id="loading" role="status">正在載入檢討資料…</p>
+
     <section id="reviewContent" hidden>
-      <nav aria-label="切換題目">
-        <button type="button" id="previous">上一題</button>
-        <button type="button" id="next">下一題</button>
-        <label for="sortSelect">排序 <select id="sortSelect">
-          <option value="number">依題號順序</option>
-          <option value="wrong">依錯誤率（高→低）</option>
-        </select></label>
-        <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
-        <button type="button" id="showCorrect" aria-pressed="false">顯示正解</button>
-      </nav>
-      <article aria-labelledby="stem">
-        <div id="groupBox" hidden>
-          <div id="groupLabel"></div>
-          <div id="groupStem"></div>
-          <img id="groupFigure" hidden alt="題組共用圖">
-          <div id="groupTable" class="table-wrap" hidden></div>
+      <!-- 逐題檢討檢視 -->
+      <div id="questionView">
+        <nav aria-label="切換題目">
+          <button type="button" id="previous">◀ 上一題</button>
+          <button type="button" id="next">下一題 ▶</button>
+          <label for="sortSelect">排序 <select id="sortSelect">
+            <option value="number">依題號順序</option>
+            <option value="wrong">依錯誤率（高→低）</option>
+          </select></label>
+          <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
+          <button type="button" id="showCorrect" class="btn-primary" aria-pressed="false">顯示正解</button>
+        </nav>
+
+        <div id="questionPills" class="q-pills" aria-label="快速切換題號"></div>
+
+        <div id="penBar" hidden>
+          <span>✏️ 標註模式：</span>
+          <button type="button" class="pen-swatch selected" data-color="#ef4444" data-width="3.5" data-alpha="1">🔴 紅筆</button>
+          <button type="button" class="pen-swatch" data-color="#2563eb" data-width="3.5" data-alpha="1">🔵 藍筆</button>
+          <button type="button" class="pen-swatch" data-color="#facc15" data-width="16" data-alpha="0.38">🟡 螢光筆</button>
+          <button type="button" id="penClear">🧹 清除標註</button>
+          <button type="button" id="penDone">✕ 結束畫筆</button>
         </div>
-        <h2 id="stem" tabindex="-1"></h2>
-        <img id="figure" hidden alt="題目圖表">
-        <div id="tableBox" class="table-wrap" hidden></div>
-        <div class="options" id="options"></div>
-        <p class="meta" id="answerMeta" role="status"></p>
-      </article>
+
+        <div class="stage-wrap" id="stageWrap">
+          <canvas id="drawCanvas"></canvas>
+          <article aria-labelledby="stem">
+            <div id="groupBox" hidden>
+              <div id="groupLabel"></div>
+              <div id="groupStem"></div>
+              <img id="groupFigure" hidden alt="題組共用圖">
+              <div id="groupTable" class="table-wrap" hidden></div>
+            </div>
+            <h2 id="stem" tabindex="-1"></h2>
+            <img id="figure" hidden alt="題目圖表">
+            <div id="tableBox" class="table-wrap" hidden></div>
+            <div class="options" id="options"></div>
+            <p class="meta" id="answerMeta" role="status"></p>
+          </article>
+        </div>
+      </div>
+
+      <!-- 全卷統計總表檢視 -->
+      <div id="statsView" hidden>
+        <div id="summaryCards" class="summary-cards"></div>
+        <div class="stats-table-box">
+          <table class="stats-table">
+            <thead>
+              <tr>
+                <th>題號</th>
+                <th>正解</th>
+                <th>答對率</th>
+                <th>錯誤率</th>
+                <th>A</th>
+                <th>B</th>
+                <th>C</th>
+                <th>D</th>
+                <th>E</th>
+                <th>未作答</th>
+              </tr>
+            </thead>
+            <tbody id="statsTableBody"></tbody>
+          </table>
+        </div>
+        <p class="meta" style="margin-top:.5rem;">💡 提示：點擊表格任一題即可直接跳轉至該題「逐題檢討」畫面（綠底為正解、紅底為最多人誤選項目）。</p>
+      </div>
     </section>
   </main>
+
+  <div id="imgLightbox" hidden>
+    <img id="imgLightboxTarget" alt="放大檢視圖片">
+  </div>
+
   <footer class="footer-credit">
     <a href="https://huahua-tools-portal.vercel.app/" target="_blank" rel="noopener noreferrer">design by 華爸的數位魔法</a>
   </footer>
+
+  <section id="printAllSheet" aria-label="完整檢討與統計列印版"></section>
   <script type="module" src="./review.mjs"></script>
 </body>
 </html>

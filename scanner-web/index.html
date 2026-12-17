@@ -1300,10 +1300,11 @@
 
     function updateScannedCounters() {
       const cnt = scannedRecords.length;
+      const total = getSelectedSheetObj()?.students?.length || 0;
       const b1 = document.getElementById("navScannedBadge");
       const b2 = document.getElementById("scanCountPill");
-      if (b1) b1.innerText = cnt;
-      if (b2) b2.innerText = `已掃 ${cnt} 張`;
+      if (b1) b1.innerText = total > 0 ? `${cnt}/${total}` : String(cnt);
+      if (b2) b2.innerText = total > 0 ? `已讀 ${cnt} / ${total} 人` : `已讀 ${cnt} 張`;
       const finish = document.getElementById("finishScanButton");
       const reviewCount = scannedRecords.filter(needsScanReview).length;
       finish.textContent = reviewCount ? `結束掃描並檢查（${reviewCount} 張待確認）` : "結束掃描，查看結果";
