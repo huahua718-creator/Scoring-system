@@ -167,13 +167,15 @@
               </details>
               <div id="examQuestionEditor" class="grid gap-3"></div>
             </div>
+            <div id="examDraftAnswerSummary" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5"></div>
             <div class="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3">
-              <button id="examBalance" type="button" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white">隨機平均</button>
+              <button id="examKeepOrder" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-sm font-bold text-white">✅ 不調換直接使用</button>
+              <button id="examBalance" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-2 text-sm font-bold text-white">🎲 隨機平均調換</button>
               <label class="flex-1 text-sm font-semibold text-slate-700" for="examTargetKey">
                 自訂新正解順序
                 <input id="examTargetKey" type="text" placeholder="例如 ABACD" class="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2 font-normal">
               </label>
-              <button id="examApplyCustom" type="button" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-bold text-white">按指定正解調換</button>
+              <button id="examApplyCustom" type="button" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-sm font-bold text-white">按指定正解調換</button>
             </div>
           </div>
           <div id="examPreview" class="space-y-3" hidden>
@@ -2982,11 +2984,7 @@
 
     function syncPaperToSetupFields_(paper) {
       const count = paper.questions.length;
-      const currentPoints = getQuestionPointsMap().map;
-      if (!validateScoringRules().valid || Object.keys(currentPoints).length !== count ||
-          paper.questions.some(question => currentPoints[question.number] === undefined)) {
-        scoringRules = buildBalancedScoringRules_(count);
-      }
+      scoringRules = buildBalancedScoringRules_(count);
       answerKey = {};
       paper.questions.forEach(question => {
         if (question.correct && /^[A-E]$/.test(question.correct)) {

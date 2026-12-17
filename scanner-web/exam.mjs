@@ -620,14 +620,19 @@ async function importExam() {
     const figCount = draft.filter(q => Boolean(q.figure) || (q.optionFigures || []).some(Boolean)).length;
     const allAnswered = answeredCount === draft.length;
 
-    // 自動載入題目數量、配分與已辨識出的每題答案到讀卡設定！
+    // 無論是否調換順序，匯入完成立刻自動同步題數、配分與已辨識答案至讀卡設定
     const synced = syncDraftToScannerSetup(title, draft, allAnswered);
+    updateDraftAnswerSummary();
+
+    // 若全部題目都已有答案，直接自動產生原順序預覽（不需強迫調換順序就能直接確認答案並下載學生卷／教師卷）
+    if (allAnswered) {
+      buildDirectPreview(false);
+    }
 
     const parts = [`✅ 成功辨識 ${draft.length} 題`];
     parts.push(`已載入 ${answeredCount}/${draft.length} 題答案` + (aiCount ? `（含 ${aiCount} 題 AI 建議答案，請核對）` : ""));
     if (figCount) parts.push(`已自動擷取 ${figCount} 題附圖`);
-    if (synced) parts.push("已自動同步題數、配分與答案至讀卡設定");
-    parts.push("可點下方「隨機平均」或「按指定正解調換」產生新版考卷，或直接開始讀卡！");
+    if (synced) parts.push("已自動載入題數、配分與每題答案至下方讀卡設定");
     status(parts.join("｜"), false, true);
   } catch (error) {
     status(error.message || "試卷匯入失敗。", true);
@@ -711,7 +716,13 @@ function renderEditor() {
     const select = element("select", "ml-2 rounded-lg border border-slate-300 p-1");
     select.append(new Option("待選", ""), ...[...LETTERS].map(letter => new Option(letter, letter)));
     select.value = question.correct || "";
-    select.onchange = () => { question.correct = select.value; invalidatePreview(); };
+    select.onchange = () => {
+      question.correct = select.value;
+      invalidatePreview();
+      updateDraftAnswerSummary();
+      const title = id("examPaperTitle").value.trim() || id("examNameInput")?.value.trim() || "未命名試卷";
+      syncDraftToScannerSetup(title, draft, draft.every(q => Boolean(q.correct)));
+    };
     key.append(select);
     card.append(
       key,
@@ -755,23 +766,69 @@ function renderEditor() {
 /* =========================================================================
    5. 產生新版考卷 + 自動套用到讀卡設定 + 列印 PDF / 下載 Word (.doc)
    ========================================================================= */
+function updateDraftAnswerSummary() {
+  const box = id("examDraftAnswerSummary");
+  if (!box) return;
+  if (!draft.length) {
+    box.hidden = true;
+    return;
+  }
+  const answered = draft.filter(q => Boolean(q.correct)).length;
+  const listText = draft.map((q, i) => `${q.number || i + 1}.${q.correct || "？"}`).join("　");
+  box.hidden = false;
+  box.innerHTML = `<div class="text-xs font-extrabold text-slate-700 mb-1">📋 目前試卷答案一覽（共 ${draft.length} 題，已載入 ${answered}/${draft.length} 題答案至讀卡設定）：</div>` +
+    `<div class="font-mono text-sm font-bold text-indigo-700 leading-relaxed">${escapeXmlHtml(listText)}</div>`;
+}
+
+function normalizeDraftQuestions() {
+  return draft.map(question => {
+    const rawOpts = Array.from({ length: 5 }, (_, i) => (question.options[i] || "").trim());
+    const rawFigs = Array.from({ length: 5 }, (_, i) => (question.optionFigures && question.optionFigures[i]) || "");
+    let lastIdx = 4;
+    while (lastIdx >= 0 && !rawOpts[lastIdx] && !rawFigs[lastIdx]) lastIdx--;
+    const len = lastIdx + 1;
+    return {
+      ...question,
+      stem: question.stem.trim(),
+      options: rawOpts.slice(0, len),
+      optionFigures: rawFigs.slice(0, len)
+    };
+  });
+}
+
+function buildDirectPreview(announce = true) {
+  try {
+    const title = id("examPaperTitle").value.trim() || id("examNameInput")?.value.trim() || "未命名試卷";
+    if (!id("examPaperTitle").value.trim()) id("examPaperTitle").value = title;
+    const questions = normalizeDraftQuestions();
+    if (!questions.length) throw new Error("尚未匯入題目。");
+    if (questions.some(q => !q.correct)) {
+      throw new Error("尚有題目未設定正解，請先補選每題答案後再確認。");
+    }
+    preview = { title, questions };
+    id("examPreview").hidden = false;
+    id("examNewKey").textContent = preview.questions.map((q, i) => `${i + 1}.${q.correct}`).join("　");
+    id("examPreviewQuestions").replaceChildren(...paperQuestions(preview.questions, true));
+    const synced = syncDraftToScannerSetup(title, preview.questions, true);
+    const msg = synced
+      ? `✅ 已套用原順序試卷（共 ${preview.questions.length} 題）！題數、配分與每題答案均已自動載入讀卡設定，下方可直接下載學生卷／教師卷。`
+      : `✅ 已產生原順序試卷預覽（共 ${preview.questions.length} 題）。`;
+    const banner = id("examSuccessBanner");
+    if (banner) {
+      banner.hidden = false;
+      banner.textContent = msg;
+    }
+    if (announce) status(msg, false, true);
+  } catch (error) {
+    if (announce) status(error.message, true);
+  }
+}
+
 function createPreview(target) {
   try {
     const title = id("examPaperTitle").value.trim();
     if (!title || title.length > 200) throw new Error("請填寫 200 字以內的試卷名稱。");
-    const questions = draft.map(question => {
-      const rawOpts = Array.from({ length: 5 }, (_, i) => (question.options[i] || "").trim());
-      const rawFigs = Array.from({ length: 5 }, (_, i) => (question.optionFigures && question.optionFigures[i]) || "");
-      let lastIdx = 4;
-      while (lastIdx >= 0 && !rawOpts[lastIdx] && !rawFigs[lastIdx]) lastIdx--;
-      const len = lastIdx + 1;
-      return {
-        ...question,
-        stem: question.stem.trim(),
-        options: rawOpts.slice(0, len),
-        optionFigures: rawFigs.slice(0, len)
-      };
-    });
+    const questions = normalizeDraftQuestions();
     const totalImgBytes = questions.reduce(
       (sum, q) => sum + (q.figure?.length || 0) + (q.optionFigures || []).reduce((s, f) => s + (f?.length || 0), 0),
       0
@@ -1067,6 +1124,8 @@ export function setupExamWorkflow() {
   id("examPaperTitle").oninput = invalidatePreview;
   id("examBalance").onclick = () => createPreview(null);
   id("examApplyCustom").onclick = () => createPreview(id("examTargetKey").value);
+  const keepOrderBtn = id("examKeepOrder");
+  if (keepOrderBtn) keepOrderBtn.onclick = () => buildDirectPreview(true);
   id("examPrint").onclick = () => printExam(false).catch(error => status(error.message, true));
   const printWithAnsBtn = id("examPrintWithAnswers");
   if (printWithAnsBtn) printWithAnsBtn.onclick = () => printExam(true).catch(error => status(error.message, true));
