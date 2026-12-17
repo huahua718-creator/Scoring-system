@@ -128,7 +128,55 @@ async function extractDocx(file) {
   const lines = [];
   const tables = [];
 
-  const extractParagraphText = (pNode) => {
+  // 讀取 word/numbering.xml，還原 Word 自動編號（<w:numPr>）的起始題號
+  const numStartMap = new Map();
+  const numCounterMap = new Map();
+  const numFile = zip.file("word/numbering.xml");
+  if (numFile) {
+    try {
+      const numXml = parser.parseFromString(await numFile.async("text"), "application/xml");
+      const absStart = new Map();
+      Array.from(numXml.getElementsByTagNameNS("*", "abstractNum")).forEach(an => {
+        const aid = an.getAttribute("w:abstractNumId") || an.getAttribute("abstractNumId");
+        const lvls = Array.from(an.getElementsByTagNameNS("*", "lvl"));
+        const lvl0 = lvls.find(l => (l.getAttribute("w:ilvl") || l.getAttribute("ilvl")) === "0") || lvls[0];
+        if (aid && lvl0) {
+          const st = lvl0.getElementsByTagNameNS("*", "start")[0];
+          const val = parseInt(st?.getAttribute("w:val") || st?.getAttribute("val") || "1", 10);
+          absStart.set(aid, Number.isFinite(val) ? val : 1);
+        }
+      });
+      Array.from(numXml.getElementsByTagNameNS("*", "num")).forEach(n => {
+        const nid = n.getAttribute("w:numId") || n.getAttribute("numId");
+        const absRef = n.getElementsByTagNameNS("*", "abstractNumId")[0];
+        const aid = absRef?.getAttribute("w:val") || absRef?.getAttribute("val");
+        let startVal = absStart.get(aid) ?? 1;
+        const lvlOverride = n.getElementsByTagNameNS("*", "startOverride")[0];
+        if (lvlOverride) {
+          const ov = parseInt(lvlOverride.getAttribute("w:val") || lvlOverride.getAttribute("val") || "", 10);
+          if (Number.isFinite(ov)) startVal = ov;
+        }
+        if (nid) numStartMap.set(nid, startVal);
+      });
+    } catch (e) { console.warn("numbering.xml 解析略過:", e); }
+  }
+
+  const getParagraphNumberPrefix = (pNode) => {
+    const pPr = Array.from(pNode.childNodes).find(n => n.nodeType === 1 && n.localName === "pPr");
+    if (!pPr) return "";
+    const numPr = Array.from(pPr.childNodes).find(n => n.nodeType === 1 && n.localName === "numPr");
+    if (!numPr) return "";
+    const numIdNode = Array.from(numPr.childNodes).find(n => n.nodeType === 1 && n.localName === "numId");
+    const ilvlNode = Array.from(numPr.childNodes).find(n => n.nodeType === 1 && n.localName === "ilvl");
+    const numId = numIdNode?.getAttribute("w:val") || numIdNode?.getAttribute("val");
+    const ilvl = ilvlNode?.getAttribute("w:val") || ilvlNode?.getAttribute("val") || "0";
+    if (!numId || numId === "0" || ilvl !== "0") return "";
+    const next = numCounterMap.has(numId) ? numCounterMap.get(numId) + 1 : (numStartMap.get(numId) ?? 1);
+    numCounterMap.set(numId, next);
+    return `${next}. `;
+  };
+
+  const extractParagraphText = (pNode, withAutoNum = false) => {
     let line = "";
     const walk = node => {
       if (!node || node.nodeType !== 1) return;
@@ -149,7 +197,48 @@ async function extractDocx(file) {
       for (const child of node.childNodes) walk(child);
     };
     walk(pNode);
-    return line.trim();
+    const trimmed = line.trim();
+    if (!trimmed) return "";
+    if (withAutoNum && !/^(?:[（(\[【]\s*[A-E]?\s*[）)\]】]\s*)?(?:第\s*)?\d{1,2}\s*[.、:：)）題]/.test(trimmed)) {
+      const prefix = getParagraphNumberPrefix(pNode);
+      if (prefix) return prefix + trimmed;
+    }
+    return trimmed;
+  };
+
+  // 判斷是否為「排版用表格」（例如台灣題庫常把題號與題幹／選項放進無框線表格）
+  const isLayoutQuestionTable = (tblNode) => {
+    const allText = Array.from(tblNode.getElementsByTagNameNS("*", "p"))
+      .map(p => extractParagraphText(p, false))
+      .join(" ");
+    // 含有 (A) 與 (B) 選項，或含有「第 X 至 Y 題」題組標記，或左欄為純題號（如 "9."）皆視為排版表格
+    if (/[（(]\s*A\s*[）)]/.test(allText) && /[（(]\s*B\s*[）)]/.test(allText)) return true;
+    if (/第\s*\d{1,2}\s*[至到~～\-－]\s*\d{1,2}\s*題/.test(allText)) return true;
+    return false;
+  };
+
+  const flattenLayoutTable = (tblNode) => {
+    const trNodes = Array.from(tblNode.childNodes).filter(n => n.nodeType === 1 && n.localName === "tr");
+    const out = [];
+    for (const tr of trNodes) {
+      const tcNodes = Array.from(tr.childNodes).filter(n => n.nodeType === 1 && n.localName === "tc");
+      const cellTexts = tcNodes.map(tc =>
+        Array.from(tc.getElementsByTagNameNS("*", "p"))
+          .map(p => extractParagraphText(p, true))
+          .filter(Boolean)
+          .join("\n")
+      ).filter(Boolean);
+      if (cellTexts.length) {
+        // 若第一欄是純題號（如 "9."），與下一欄合併成同一行「9. ( D ) ...」
+        if (cellTexts.length >= 2 && /^\d{1,2}\.?$/.test(cellTexts[0].trim())) {
+          const num = cellTexts[0].trim().replace(/\.?$/, ".");
+          out.push(`${num} ${cellTexts.slice(1).join(" ")}`);
+        } else {
+          out.push(cellTexts.join("\n"));
+        }
+      }
+    }
+    return out;
   };
 
   const serializeDocxTable = (tblNode) => {
@@ -168,7 +257,7 @@ async function extractDocx(file) {
           }
         }
         const ps = Array.from(tc.getElementsByTagNameNS("*", "p"));
-        const cellText = ps.map(extractParagraphText).filter(Boolean).join("<br>");
+        const cellText = ps.map(p => extractParagraphText(p, false)).filter(Boolean).join("<br>");
         const spanAttr = colspan > 1 ? ` colspan="${colspan}"` : "";
         return `<td${spanAttr} style="border:1px solid #334155;padding:4px 8px;text-align:center;">${escapeXmlHtml(cellText).replace(/&lt;br&gt;/g, "<br>")}</td>`;
       }).join("");
@@ -180,14 +269,18 @@ async function extractDocx(file) {
   for (const child of Array.from(bodyNode.childNodes)) {
     if (child.nodeType !== 1) continue;
     if (child.localName === "p") {
-      const text = extractParagraphText(child);
+      const text = extractParagraphText(child, true);
       if (text) lines.push(text);
     } else if (child.localName === "tbl") {
-      const tblHtml = serializeDocxTable(child);
-      if (tblHtml) {
-        const tblIdx = tables.length;
-        tables.push(tblHtml);
-        lines.push(`[[TBL:${tblIdx}]]`);
+      if (isLayoutQuestionTable(child)) {
+        lines.push(...flattenLayoutTable(child));
+      } else {
+        const tblHtml = serializeDocxTable(child);
+        if (tblHtml) {
+          const tblIdx = tables.length;
+          tables.push(tblHtml);
+          lines.push(`[[TBL:${tblIdx}]]`);
+        }
       }
     }
   }

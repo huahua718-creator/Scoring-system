@@ -2,7 +2,10 @@ export const LETTERS = "ABCDE";
 export const ORDER_DEPENDENT = /以上\s*(皆|均|全)|下列\s*(皆|均)|[A-E]\s*[、與和及]\s*[A-E]|(?:選項|選擇)\s*[A-E]\s*(?:、|與|和|及)/i;
 
 function normalizeText(text) {
-  return String(text || "").replace(/[０-９Ａ-Ｅａ-ｅ．]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
+  return String(text || "")
+    .replace(/\u3000/g, " ")
+    .replace(/\u00a0/g, " ")
+    .replace(/[０-９Ａ-Ｅａ-ｅ．]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
 }
 
 // 清除孤立頁碼行（例如分頁底部的單獨數字 1、2）與最上方滿分／姓名欄
@@ -54,7 +57,19 @@ export function parseTextExam(text) {
   const key = keyIndex < 0 ? "" : normalized.slice(keyIndex);
 
   // 支援：「1. ( B ) ...」、「1. (   ) ...」、「(B) 1. ...」、「[B] 1. ...」、「第1題 ...」
-  const markers = [...source.matchAll(/(?:^|\n)[ \t]*(?:[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]*)?(?:第[ \t]*)?(\d{1,2})[ \t]*(?:[.、:：)）]|題)[ \t]*/g)];
+  let markers = [...source.matchAll(/(?:^|\n)[ \t]*(?:[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]*)?(?:第[ \t]*)?(\d{1,2})[ \t]*(?:[.、:：)）]|題)[ \t]*/g)];
+
+  // 備援：若 Word 自動編號完全沒輸出數字，改以每題開頭的「( B ) ...」或「(   ) ...」切題
+  if (!markers.length) {
+    const bracketMarkers = [...source.matchAll(/(?:^|\n)[ \t]*[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]+(?![（(]?[A-E][）)])/g)];
+    if (bracketMarkers.length >= 1) {
+      markers = bracketMarkers.map((m, i) => {
+        const fake = [m[0], m[1] || "", String(i + 1)];
+        fake.index = m.index;
+        return fake;
+      });
+    }
+  }
   if (!markers.length) return [];
 
   // 記錄下一題可能繼承的題組共用敘述
@@ -91,10 +106,31 @@ export function parseTextExam(text) {
       block = block.slice(0, trailingAnsMatch.index).trimEnd();
     }
 
-    const starts = [...block.matchAll(/(?:^|\s)(?:[（(]\s*([A-E])\s*[）)]|([A-E])\s*[.、:：)）])\s*/g)];
-    if (starts.length < 2 || starts.length > 5 || starts.some((start, i) => (start[1] || start[2]) !== LETTERS[i])) return null;
-    const stem = block.slice(0, starts[0].index).trim();
-    const options = starts.map((start, i) => block.slice(start.index + start[0].length, starts[i + 1]?.index).trim());
+    // 支援 (A) / （A） / A. 等選項標記（允許緊接中文標點或換行，不再強制前面必須有空白）
+    const starts = [...block.matchAll(/(?:^|[\s。？?！!：:，,；;\)）\]】])(?:[（(]\s*([A-E])\s*[）)]|([A-E])\s*[.、:：)）])\s*/g)];
+    // 若同一題內出現干擾（例如題幹含 (A)），挑出從 A 開始連續遞增 A,B,C... 的最後一組有效選項序列
+    let chosenStarts = starts;
+    if (starts.length >= 2) {
+      const aIndices = starts.map((s, i) => ((s[1] || s[2]) === "A" ? i : -1)).filter(i => i >= 0);
+      for (let k = aIndices.length - 1; k >= 0; k--) {
+        const seq = starts.slice(aIndices[k]);
+        if (seq.length >= 2 && seq.length <= 5 && seq.every((s, i) => (s[1] || s[2]) === LETTERS[i])) {
+          chosenStarts = seq;
+          break;
+        }
+      }
+    }
+    if (chosenStarts.length < 2 || chosenStarts.length > 5 || chosenStarts.some((start, i) => (start[1] || start[2]) !== LETTERS[i])) return null;
+
+    // 計算選項標記真正開始的位置（跳過前導分隔字元如「？」或空白）
+    const optPos = chosenStarts.map(s => {
+      const mStr = s[0];
+      const leadLen = /^[\s。？?！!：:，,；;\)）\]】]/.test(mStr) ? 1 : 0;
+      return { startIdx: s.index + leadLen, endIdx: s.index + mStr.length };
+    });
+
+    const stem = block.slice(0, optPos[0].startIdx).trim();
+    const options = optPos.map((pos, i) => block.slice(pos.endIdx, optPos[i + 1]?.startIdx).trim());
     if (!stem || options.some(value => !value)) return null;
 
     const validInline = inlineAns && LETTERS.slice(0, options.length).includes(inlineAns) ? inlineAns : "";
@@ -117,15 +153,18 @@ export function parseTextExam(text) {
     return q;
   });
 
-  if (!questions.length || questions.some((question, idx) => question?.number !== idx + 1) || questions.length > 40) return [];
+  const validQuestions = questions.filter(Boolean);
+  if (!validQuestions.length || validQuestions.length > 40) return [];
+  // 自動整理為連續題號 1..N（相容大題重新編號或題組子題編號）
+  validQuestions.forEach((q, idx) => { q.number = idx + 1; });
 
   const answers = new Map([...key.matchAll(/(?:^|[\s:：,，、])(\d{1,2})\s*[.、:：)）]?\s*([A-E])(?=[\s,，、]|$)/g)]
     .map(match => [Number(match[1]), match[2]]));
-  for (const question of questions) {
+  for (const question of validQuestions) {
     const correct = answers.get(question.number);
     if (correct && LETTERS.slice(0, question.options.length).includes(correct)) question.correct = correct;
   }
-  return questions;
+  return validQuestions;
 }
 
 function shuffled(items, random) {
