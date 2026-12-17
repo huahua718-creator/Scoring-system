@@ -1067,14 +1067,7 @@ function importScoresFromHandwrittenImage(fileId) {
   - 嚴格僅輸出純文字 JSON，絕對不要包裝任何 Markdown 標籤。`;
 
   // 💡 整合後的模型呼叫順序 (優先 Lite -> 動態抓取 -> 真實可用的備援清單)
-  const dynamicModel = getLatestFlashModelName();
-  const candidateModels = Array.from(new Set([
-    "gemini-flash-lite-latest",  // 1. 強制優先選用 Lite（速度快、省額度）
-    dynamicModel,                // 2. 動態偵測到的最新版 Flash 模型
-    "gemini-flash-latest",       // 3. Standard Flash 最新版 (高辨識率)
-    "gemini-3.6-flash",          // 4. 新世代強大模型備援
-    "gemini-2.5-flash"           // 5. 保底備援
-  ].filter(Boolean)));
+  const candidateModels = getOcrCandidateModels_("ocr");
 
   let lastError = null;
 
@@ -2188,44 +2181,104 @@ function archiveAndResetSemester() {
 }
 
 /**
- * 動態取得最新且適用的 Flash 模型名稱 (已修正過濾與預設值)
+ * 取得可選的系統自訂 Gemini 模型覆寫（在 System_Settings 設定 GEMINI_MODEL 即可免改程式秒切換）
  */
-function getLatestFlashModelName() {
-  const defaultModel = "gemini-flash-lite-latest"; // 💡 修正預設值為目前有效的模型
-  if (!GEMINI_API_KEY) return defaultModel;
-
-  const apiKey = getActiveGeminiApiKey();
-  const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`;
-  
+function getConfiguredGeminiModelOverride_() {
   try {
-    const response = UrlFetchApp.fetch(listUrl, { "muteHttpExceptions": true });
-    const result = JSON.parse(response.getContentText());
-    
-    if (result.models && Array.isArray(result.models)) {
-      const flashModels = result.models
-        .filter(m => {
-          const name = m.name.toLowerCase();
-          const hasGen = m.supportedGenerationMethods && m.supportedGenerationMethods.includes("generateContent");
-          const isFlash = name.includes("flash");
-          
-          // 💡 排除 TTS(語音)、Image(生圖)、Computer-Use 等不適合純 OCR 辨識的模型
-          const isExcluded = name.includes("tts") || name.includes("image") || name.includes("computer-use") || name.includes("omni") || name.includes("exp");
-          return hasGen && isFlash && !isExcluded;
-        })
-        .map(m => m.name.replace("models/", ""));
-
-      if (flashModels.length > 0) {
-        // 自然排序：版號新、數字大的排在最前面
-        flashModels.sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }));
-        Logger.log(`🤖 自動選擇的最佳 Flash 模型: [${flashModels[0]}]`);
-        return flashModels[0];
-      }
+    const sys = getSystemConfig(true);
+    if (sys && sys.GEMINI_MODEL && String(sys.GEMINI_MODEL).trim() !== "") {
+      return String(sys.GEMINI_MODEL).trim().replace(/^models\//i, "");
     }
-  } catch (err) {
-    Logger.log("⚠️ 取得模型清單失敗，使用預設值: " + err.toString());
+  } catch (e) {}
+  return "";
+}
+
+/**
+ * 動態探索此 API Key 當下真正可用、適合免費層級（Free Tier）且支援 generateContent 的最新模型清單
+ * - 自動涵蓋各世代輕量／高速模型（flash-lite、hydrogen、flash），不再寫死單一關鍵字
+ * - 使用 CacheService 快取 6 小時以減少延遲，且不消耗生成額度
+ * @param {boolean} forceRefresh 是否強制略過快取重新向 Google 查詢
+ * @returns {Array<string>} 依「免費額度友善度＋版本新舊」排序後的模型名稱清單
+ */
+function discoverFreeTierGeminiModels_(forceRefresh) {
+  const cacheKey = "GEMINI_FREE_TIER_MODELS_V1";
+  let cache = null;
+  try { cache = CacheService.getScriptCache(); } catch (e) {}
+
+  if (!forceRefresh && cache) {
+    try {
+      const cached = cache.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
   }
 
-  return defaultModel;
+  const apiKey = getActiveGeminiApiKey();
+  if (!apiKey) return [];
+
+  const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}&pageSize=200`;
+  try {
+    const response = UrlFetchApp.fetch(listUrl, { "muteHttpExceptions": true });
+    if (response.getResponseCode() !== 200) return [];
+    const result = JSON.parse(response.getContentText());
+    if (!result.models || !Array.isArray(result.models)) return [];
+
+    // 排除語音、生圖、影片、音樂、純向量、即時語音、實驗版與高耗額度旗艦重型模型
+    const excludedPattern = /(tts|image|imagen|veo|lyria|embedding|aqa|live|transcribe|computer-use|omni|robotics|gemma|learnlm|deep-research|exp|thinking-exp|vision|carbon|argon|neon|ultra|pro)/i;
+    // 只保留免費額度最充裕的高速／輕量世代（flash-lite / hydrogen / flash）
+    const preferredFamilyPattern = /(flash-lite|hydrogen|flash)/i;
+
+    const extractVersionScore = (name) => {
+      const m = name.match(/gemini-(\d+)(?:\.(\d+))?/i);
+      if (!m) return 0;
+      return parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2], 10) : 0);
+    };
+
+    const models = result.models
+      .filter(m => {
+        const shortName = String(m.name || "").replace(/^models\//i, "");
+        const hasGen = Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent");
+        return hasGen &&
+          /^gemini-/i.test(shortName) &&
+          preferredFamilyPattern.test(shortName) &&
+          !excludedPattern.test(shortName) &&
+          !/-\d{3}$/.test(shortName); // 排除舊版固定數字快照（如 -001 / -002）
+      })
+      .map(m => String(m.name || "").replace(/^models\//i, ""));
+
+    // 依版本號由新到舊排序（同世代內 Lite 優先於標準 Flash 以保護免費額度）
+    models.sort((a, b) => {
+      const va = extractVersionScore(a);
+      const vb = extractVersionScore(b);
+      if (vb !== va) return vb - va;
+      const aLite = /flash-lite/i.test(a) ? 1 : 0;
+      const bLite = /flash-lite/i.test(b) ? 1 : 0;
+      if (bLite !== aLite) return bLite - aLite;
+      return b.localeCompare(a, undefined, { numeric: true, sensitivity: "base" });
+    });
+
+    const unique = Array.from(new Set(models)).slice(0, 8);
+    if (unique.length > 0 && cache) {
+      try { cache.put(cacheKey, JSON.stringify(unique), 21600); } catch (e) {} // 快取 6 小時
+    }
+    if (unique.length > 0) {
+      Logger.log(`🤖 動態探索可用免費層級 Gemini 模型: [${unique.join(", ")}]`);
+    }
+    return unique;
+  } catch (err) {
+    Logger.log("⚠️ 取得 Gemini 模型清單失敗，將改用備援清單: " + err.toString());
+    return [];
+  }
+}
+
+/**
+ * 動態取得最新且適用的輕量／高速模型名稱（相容舊呼叫點）
+ */
+function getLatestFlashModelName() {
+  const discovered = discoverFreeTierGeminiModels_(false);
+  return discovered.length > 0 ? discovered[0] : "gemini-flash-lite-latest";
 }
 // ==========================================
 // 8. 個人區間報表彈窗與全班資料打包
@@ -4412,9 +4465,12 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
       const result = JSON.parse(response.getContentText());
 
       if (result.error) {
-        const errMsg = result.error.message || "";
-        if (errMsg.toLowerCase().includes("quota") || errMsg.toLowerCase().includes("not found") || result.error.code === 429) {
-          lastError = new Error(`[${activeModel}] 額度不足或失效: ${errMsg}`);
+        const errCode = Number(result.error.code || response.getResponseCode() || 0);
+        const errMsg = String(result.error.message || "");
+        const retryable = errCode === 404 || errCode === 429 || errCode === 500 || errCode === 503 || errCode === 403 ||
+          /(quota|not found|deprecated|overloaded|unavailable|limit|not supported|permission)/i.test(errMsg);
+        if (retryable) {
+          lastError = new Error(`[${activeModel}] 額度不足、繁忙或已改版 (${errCode}): ${errMsg}`);
           continue;
         }
         throw new Error(`Gemini API 錯誤: ${errMsg}`);
@@ -4432,6 +4488,8 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
   }
 
   if (!recognizedText) {
+    // 若整輪候選模型皆失敗，主動清除模型清單快取，讓下一次請求即時重新探索最新可用模型
+    try { CacheService.getScriptCache().remove("GEMINI_FREE_TIER_MODELS_V1"); } catch (e) {}
     return { parsedData: null, rawBase64: rawBase64, error: lastError ? lastError.message : "無法取得辨識內容" };
   }
 
@@ -4452,17 +4510,36 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
 }
 
 /**
- * 取得 Gemini Vision OCR 候選模型優先清單
+ * 取得 Gemini Vision 免費額度友善＋防改版候選模型優先清單
+ * @param {string} mode "ocr"（手寫成績單：最省額度優先 Lite）| "exam"（試卷題目＋答案＋裁圖：優先高準確高速款，額度滿自動降級 Lite）
  */
-function getOcrCandidateModels_() {
-  const dynamicModel = getLatestFlashModelName();
-  return Array.from(new Set([
-    "gemini-flash-lite-latest",
-    dynamicModel,
-    "gemini-flash-latest",
-    "gemini-3.6-flash",
-    "gemini-2.5-flash"
-  ].filter(Boolean)));
+function getOcrCandidateModels_(mode) {
+  const override = getConfiguredGeminiModelOverride_();
+  const discovered = discoverFreeTierGeminiModels_(false);
+  const liteDiscovered = discovered.filter(m => /flash-lite/i.test(m));
+  const fastDiscovered = discovered.filter(m => !/flash-lite/i.test(m));
+
+  const ordered = mode === "exam"
+    ? [
+        override,
+        ...fastDiscovered.slice(0, 3),     // 最新高速模型（如 gemini-4-hydrogen / gemini-3.8-flash / gemini-3.6-flash）
+        "gemini-flash-latest",             // 官方滾動最新標準 Flash 別名
+        ...liteDiscovered.slice(0, 2),     // 免費額度滿時無縫降級至最新 Lite
+        "gemini-flash-lite-latest",        // 官方滾動最新 Lite 別名
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash"
+      ]
+    : [
+        override,
+        ...liteDiscovered.slice(0, 2),     // 手寫 OCR 首選最新 Lite（免費額度最高、速度最快）
+        "gemini-flash-lite-latest",        // 官方滾動最新 Lite 別名
+        ...fastDiscovered.slice(0, 3),     // Lite 額度用盡或改版時無縫切換最新高速模型（含 Gemini 4 Hydrogen）
+        "gemini-flash-latest",             // 官方滾動最新標準 Flash 別名
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash"
+      ];
+
+  return Array.from(new Set(ordered.filter(Boolean)));
 }
 
 /**

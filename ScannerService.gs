@@ -361,7 +361,7 @@ function recognizeScannerExam_(file) {
   ].join("\n");
   const suffix = mimeType === "application/pdf" ? "pdf" : mimeType.split("/")[1];
   const result = callGeminiVisionJson_(prompt, { name: "exam." + suffix, mimeType, base64 },
-    getOcrCandidateModels_(), "試卷");
+    getOcrCandidateModels_("exam"), "試卷");
   const questions = result.parsedData && result.parsedData.questions;
   if (!Array.isArray(questions) || questions.length === 0) {
     throw new Error("Gemini 未能辨識選擇題。請檢查金鑰、使用額度或上傳更清晰的原卷。");
