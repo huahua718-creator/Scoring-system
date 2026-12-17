@@ -119,10 +119,10 @@
       <button type="button" id="navBtn-exam" onclick="switchScannerTab('exam')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
         📄 0. 試卷處理
       </button>
-      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-blue-600 text-white shadow">
         ⚙️ 1. 測驗設定
       </button>
-      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-blue-600 text-white shadow">
+      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
         📷 2. 極速讀卡
       </button>
       <button type="button" id="navBtn-stats" onclick="switchScannerTab('stats')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
@@ -219,9 +219,9 @@
     </section>
 
     <!-- ==========================================================
-         TAB 1: 測驗設定、系統連線、彈性配分與標準答案
+         TAB 1: 測驗設定、系統連線、彈性配分與標準答案（預設首頁）
     ========================================================== -->
-    <section id="tab-setup" class="tab-pane space-y-3">
+    <section id="tab-setup" class="tab-pane active space-y-3">
       <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center gap-2">
         <label for="teacherNameInput" class="text-xs sm:text-sm font-bold text-slate-700 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
         <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs sm:text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
@@ -455,9 +455,9 @@
     </section>
 
     <!-- ==========================================================
-         TAB 2: 極速讀卡（預設首頁：原生無 iframe WebRTC 即時連拍 + 拍照備援 + AR）
+         TAB 2: 極速讀卡（原生無 iframe WebRTC 即時連拍 + 拍照備援 + AR）
     ========================================================== -->
-    <section id="tab-scan" class="tab-pane active space-y-3">
+    <section id="tab-scan" class="tab-pane space-y-3">
 
       <div id="answerKeyModeBanner" class="hidden bg-amber-500 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow">
         <div class="text-xs sm:text-sm font-bold">🔑 正解卡掃描模式：請將老師畫好的標準答案卡對準鏡頭！</div>
