@@ -2,8 +2,9 @@ import { arrangeExam, LETTERS, ORDER_DEPENDENT, parseTextExam, scannerReviewApi 
 
 const id = name => document.getElementById(name);
 const versionKey = "omr_vercel_exam_version";
-const maxFileSize = 9 * 1024 * 1024;
+const maxFileSize = 12 * 1024 * 1024;
 const pdfLibrary = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
+const jszipUrl = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
 let draft = [];
 let preview = null;
 let sources = [];
@@ -11,14 +12,19 @@ let version = null;
 let latestReport = null;
 let importing = false;
 
-function status(message, error = false) {
-  id("examStatus").textContent = message;
-  id("examStatus").classList.toggle("text-rose-700", error);
+function status(message, error = false, success = false) {
+  const el = id("examStatus");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("text-rose-700", Boolean(error));
+  el.classList.toggle("text-emerald-700", Boolean(success && !error));
+  el.classList.toggle("font-bold", Boolean(error || success));
+  el.classList.toggle("text-slate-700", !error && !success);
 }
 
 function element(tag, css, text) {
   const node = document.createElement(tag);
-  node.className = css;
+  if (css) node.className = css;
   if (text !== undefined) node.textContent = text;
   return node;
 }
@@ -33,11 +39,169 @@ function fileData(file) {
 }
 
 function examFileType(file) {
-  const extension = file.name.split(".").pop().toLowerCase();
-  return { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg",
-    png: "image/png", webp: "image/webp" }[extension];
+  const extension = (file.name.split(".").pop() || "").toLowerCase();
+  return {
+    pdf: "application/pdf",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp"
+  }[extension];
 }
 
+async function compressBlobToDataUrl(blob, maxDim = 1200) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, maxDim / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext("2d");
+    context.fillStyle = "white";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function compressFigure(file) {
+  if (!file || !["image/jpeg", "image/png", "image/webp"].includes(examFileType(file))) {
+    throw new Error("題圖請使用 JPEG、PNG 或 WebP。");
+  }
+  return compressBlobToDataUrl(file, 1400);
+}
+
+/* =========================================================================
+   1. Word (.docx) 前端原生解析（自動擷取文字、答案、題幹附圖與選項附圖）
+   ========================================================================= */
+async function extractDocx(file) {
+  const mod = await import(jszipUrl);
+  const JSZip = mod.default || mod;
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const docFile = zip.file("word/document.xml");
+  if (!docFile) throw new Error("無法讀取此 .docx 檔案內容，請確認為標準 Word (.docx) 格式。");
+
+  const parser = new DOMParser();
+  const relMap = new Map();
+  const relsFile = zip.file("word/_rels/document.xml.rels");
+  if (relsFile) {
+    const relsXml = parser.parseFromString(await relsFile.async("text"), "application/xml");
+    relsXml.querySelectorAll("Relationship").forEach(rel => {
+      const rId = rel.getAttribute("Id");
+      const target = rel.getAttribute("Target") || "";
+      if (rId && target) {
+        const clean = target.replace(/^\/+/, "");
+        relMap.set(rId, clean.startsWith("word/") ? clean : "word/" + clean);
+      }
+    });
+  }
+
+  const imageCache = new Map();
+  async function loadDocxImage(rId, maxDim = 1100) {
+    if (!rId || !relMap.has(rId)) return "";
+    if (imageCache.has(rId)) return imageCache.get(rId);
+    const mediaPath = relMap.get(rId);
+    const mediaFile = zip.file(mediaPath);
+    if (!mediaFile) return "";
+    try {
+      const ext = (mediaPath.split(".").pop() || "").toLowerCase();
+      const mime = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp" }[ext];
+      if (!mime) return "";
+      const blob = new Blob([await mediaFile.async("arraybuffer")], { type: mime });
+      const dataUrl = await compressBlobToDataUrl(blob, maxDim);
+      imageCache.set(rId, dataUrl);
+      return dataUrl;
+    } catch (err) {
+      console.warn("略過無法解碼的 Word 內嵌圖片:", mediaPath, err);
+      return "";
+    }
+  }
+
+  const docXml = parser.parseFromString(await docFile.async("text"), "application/xml");
+  const paragraphs = Array.from(docXml.getElementsByTagNameNS("*", "p"));
+  const lines = [];
+
+  for (const p of paragraphs) {
+    let line = "";
+    const walk = node => {
+      if (!node || node.nodeType !== 1) return;
+      const local = node.localName;
+      if (local === "t") {
+        line += node.textContent || "";
+        return;
+      }
+      if (local === "tab") {
+        line += " ";
+        return;
+      }
+      if (local === "br") {
+        line += "\n";
+        return;
+      }
+      if (local === "blip") {
+        const rId = node.getAttribute("r:embed") || node.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
+        if (rId) line += ` [[IMG:${rId}]] `;
+        return;
+      }
+      if (local === "imagedata") {
+        const rId = node.getAttribute("r:id") || node.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+        if (rId) line += ` [[IMG:${rId}]] `;
+        return;
+      }
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(p);
+    if (line.trim()) lines.push(line.trim());
+  }
+
+  const rawText = lines.join("\n");
+  const parsed = parseTextExam(rawText);
+  if (!parsed.length) return [];
+
+  const imgTokenRe = /\[\[IMG:([^\]]+)\]\]/g;
+  const extractTokens = str => {
+    const ids = [];
+    const cleaned = String(str || "").replace(imgTokenRe, (_, rId) => {
+      ids.push(rId.trim());
+      return "";
+    }).replace(/[ \t]{2,}/g, " ").trim();
+    return { cleaned, ids };
+  };
+
+  for (const q of parsed) {
+    const stemRes = extractTokens(q.stem);
+    q.stem = stemRes.cleaned;
+    if (stemRes.ids.length) {
+      const fig = await loadDocxImage(stemRes.ids[0], 1300);
+      if (fig) {
+        q.figure = fig;
+        q.figureRequired = true;
+      }
+    }
+    q.optionFigures = [];
+    for (let i = 0; i < q.options.length; i++) {
+      const optRes = extractTokens(q.options[i]);
+      q.options[i] = optRes.cleaned;
+      let optFig = "";
+      if (optRes.ids.length) {
+        optFig = await loadDocxImage(optRes.ids[0], 700);
+      }
+      q.optionFigures.push(optFig);
+    }
+    if (q.correct) q.answerSource = "paper";
+  }
+  return parsed;
+}
+
+/* =========================================================================
+   2. PDF 文字擷取 + PDF / 圖檔 AI 座標自動裁切附圖（題幹圖 & 選項圖）
+   ========================================================================= */
 async function extractPdf(file) {
   const pdfjs = await import(pdfLibrary + "pdf.min.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = pdfLibrary + "pdf.worker.min.mjs";
@@ -62,12 +226,121 @@ async function extractPdf(file) {
       if (!text.trim()) return [];
       pages.push(text);
     }
-    return parseTextExam(pages.join("\n"));
+    const questions = parseTextExam(pages.join("\n"));
+    questions.forEach(q => { if (q.correct) q.answerSource = "paper"; });
+    return questions;
   } finally {
     await task.destroy();
   }
 }
 
+function cropCanvasByNormBox(sourceCanvas, box, maxDim = 1100) {
+  if (!sourceCanvas || !Array.isArray(box) || box.length !== 4) return "";
+  const [ymin, xmin, ymax, xmax] = box;
+  if (ymax <= ymin + 5 || xmax <= xmin + 5) return "";
+  const pad = 12; // 1.2% 安全留白
+  const sx = Math.max(0, Math.floor(((xmin - pad) / 1000) * sourceCanvas.width));
+  const sy = Math.max(0, Math.floor(((ymin - pad) / 1000) * sourceCanvas.height));
+  const ex = Math.min(sourceCanvas.width, Math.ceil(((xmax + pad) / 1000) * sourceCanvas.width));
+  const ey = Math.min(sourceCanvas.height, Math.ceil(((ymax + pad) / 1000) * sourceCanvas.height));
+  const sw = ex - sx;
+  const sh = ey - sy;
+  if (sw < 16 || sh < 16) return "";
+
+  const scale = Math.min(1, maxDim / Math.max(sw, sh));
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, Math.round(sw * scale));
+  out.height = Math.max(1, Math.round(sh * scale));
+  const ctx = out.getContext("2d");
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+  return out.toDataURL("image/jpeg", 0.84);
+}
+
+async function autoCropFiguresFromSource(file, fileType, questions) {
+  const needsCrop = questions.some(q =>
+    (Array.isArray(q.figureBox) && q.figureBox.length === 4) ||
+    (Array.isArray(q.optionFigureBoxes) && q.optionFigureBoxes.some(b => Array.isArray(b) && b.length === 4))
+  );
+  if (!needsCrop) return;
+
+  const pageCanvases = new Map();
+  let pdfTask = null;
+  let pdfDoc = null;
+
+  async function getPageCanvas(pageNum) {
+    const key = Math.max(1, Number(pageNum) || 1);
+    if (pageCanvases.has(key)) return pageCanvases.get(key);
+    if (fileType === "application/pdf") {
+      if (!pdfDoc) {
+        const pdfjs = await import(pdfLibrary + "pdf.min.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfLibrary + "pdf.worker.min.mjs";
+        pdfTask = pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false });
+        pdfDoc = await pdfTask.promise;
+      }
+      const safePage = Math.min(pdfDoc.numPages, key);
+      const page = await pdfDoc.getPage(safePage);
+      const viewport = page.getViewport({ scale: 2.0 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      pageCanvases.set(key, canvas);
+      return canvas;
+    } else if (fileType.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        canvas.getContext("2d").drawImage(img, 0, 0);
+        pageCanvases.set(1, canvas);
+        return canvas;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    return null;
+  }
+
+  try {
+    for (const q of questions) {
+      const pageNum = q.figurePage || 1;
+      if (q.figureBox && !q.figure) {
+        const canvas = await getPageCanvas(pageNum);
+        const cropped = cropCanvasByNormBox(canvas, q.figureBox, 1200);
+        if (cropped) {
+          q.figure = cropped;
+          q.figureRequired = true;
+        }
+      }
+      if (Array.isArray(q.optionFigureBoxes) && q.optionFigureBoxes.some(Boolean)) {
+        const canvas = await getPageCanvas(pageNum);
+        q.optionFigures = q.options.map((_, i) => {
+          const existing = (q.optionFigures && q.optionFigures[i]) || "";
+          if (existing) return existing;
+          const box = q.optionFigureBoxes[i];
+          return box ? cropCanvasByNormBox(canvas, box, 700) : "";
+        });
+      }
+    }
+  } catch (err) {
+    console.warn("自動裁切附圖過程發生例外:", err);
+  } finally {
+    if (pdfTask) await pdfTask.destroy().catch(() => {});
+  }
+}
+
+/* =========================================================================
+   3. 原卷預覽與匯入流程
+   ========================================================================= */
 function setSources(files) {
   sources.forEach(source => URL.revokeObjectURL(source.url));
   sources = files.map(file => {
@@ -81,16 +354,18 @@ function setSources(files) {
     link.rel = "noopener";
     return link;
   }));
+  const previewable = sources.filter(s => s.type === "application/pdf" || s.type.startsWith("image/"));
   const select = id("examSourceSelect");
-  select.replaceChildren(...sources.map(({ file }, i) => new Option(file.name, i)));
+  select.replaceChildren(...previewable.map(({ file }, i) => new Option(file.name, i)));
   const panel = id("examSourcePreview");
-  panel.hidden = !sources.length;
-  panel.open = Boolean(sources.length) && matchMedia("(min-width: 1024px)").matches;
-  if (sources.length) showSource(0);
+  panel.hidden = !previewable.length;
+  panel.open = Boolean(previewable.length) && matchMedia("(min-width: 1024px)").matches;
+  if (previewable.length) showSource(0, previewable);
 }
 
-function showSource(index) {
-  const source = sources[index];
+function showSource(index, list) {
+  const previewable = list || sources.filter(s => s.type === "application/pdf" || s.type.startsWith("image/"));
+  const source = previewable[index];
   if (!source) return;
   const view = id("examSourceCanvas");
   const isPdf = source.type === "application/pdf";
@@ -106,11 +381,29 @@ function invalidatePreview() {
   id("examPreview").hidden = true;
 }
 
+function syncDraftToScannerSetup(title, questions, autoApplyVersion = false) {
+  if (!questions.length || !window.scannerExamBridge) return false;
+  if (window.scannerExamBridge.hasRecords && window.scannerExamBridge.hasRecords()) return false;
+  const paper = { title, questions };
+  if (autoApplyVersion) {
+    window.scannerExamBridge.applyVersion(paper, () => localStorage.setItem(versionKey, JSON.stringify(paper)));
+    version = paper;
+    renderVersion();
+    return true;
+  }
+  // 即使尚未全部填完正解，也先同步題數、配分與已辨識出的答案
+  if (window.scannerExamBridge.syncDraftSetup) {
+    window.scannerExamBridge.syncDraftSetup(paper);
+    return true;
+  }
+  return false;
+}
+
 async function importExam() {
   const files = Array.from(id("examFiles").files);
   if (!files.length || importing) return;
   if (files.some(file => !examFileType(file) || !file.size || file.size > maxFileSize)) {
-    status("請選擇每個 9 MB 以內的 PDF、JPEG、PNG 或 WebP 檔案。", true);
+    status("請選擇每個 12 MB 以內的 Word (.docx)、PDF、JPEG、PNG 或 WebP 檔案。", true);
     return;
   }
   importing = true;
@@ -119,38 +412,88 @@ async function importExam() {
     const next = [];
     for (const [index, file] of files.entries()) {
       const fileType = examFileType(file);
-      status(`正在擷取第 ${index + 1} / ${files.length} 個檔案…`);
+      status(`正在解析第 ${index + 1} / ${files.length} 個檔案（${file.name}）…`);
       let questions = [];
-      if (fileType === "application/pdf" && !id("examForceVision").checked) {
-        try { questions = await extractPdf(file); } catch (error) { console.warn("PDF 文字擷取失敗", error); }
-      }
-      if (!questions.length) {
-        status(`Gemini 正在辨識第 ${index + 1} / ${files.length} 個檔案…`);
-        const result = await window.scannerExamBridge.post("scannerRecognizeExam", {
-          mimeType: fileType, base64: await fileData(file)
-        });
-        questions = result.questions;
+
+      if (fileType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+        questions = await extractDocx(file);
+        if (!questions.length) {
+          throw new Error(`無法從「${file.name}」自動切分出選擇題，請確認題號格式為「1. … (A)…(B)…」，或另存為 PDF 後勾選「使用 Gemini 影像辨識」。`);
+        }
+      } else {
+        const forceVision = Boolean(id("examForceVision")?.checked);
+        if (fileType === "application/pdf" && !forceVision) {
+          try {
+            const textQuestions = await extractPdf(file);
+            // 若純文字擷取結果缺少答案或標記需要附圖，優先交給 Gemini Vision 一併抓答案＋自動裁圖
+            const needsVisionHelp = textQuestions.some(q => !q.correct || q.figureRequired);
+            if (textQuestions.length && !needsVisionHelp) {
+              questions = textQuestions;
+            }
+          } catch (error) {
+            console.warn("PDF 文字擷取失敗", error);
+          }
+        }
+        if (!questions.length) {
+          status(`🤖 Gemini 正在一併辨識第 ${index + 1} / ${files.length} 個檔案的題目、答案與附圖…`);
+          const result = await window.scannerExamBridge.post("scannerRecognizeExam", {
+            mimeType: fileType, base64: await fileData(file)
+          });
+          questions = result.questions || [];
+          if (questions.length) {
+            status(`✂️ 正在自動裁切第 ${index + 1} / ${files.length} 個檔案的題幹與選項附圖…`);
+            await autoCropFiguresFromSource(file, fileType, questions);
+          }
+        }
       }
       next.push(...questions);
     }
+
     if (!next.length || next.length > 40) throw new Error("請匯入含 1–40 道選擇題的試卷。");
-    draft = next.map(question => ({
-      ...question, locked: question.locked || ORDER_DEPENDENT.test(question.options.join(" "))
+    draft = next.map((question, idx) => ({
+      ...question,
+      number: question.number || idx + 1,
+      optionFigures: Array.isArray(question.optionFigures)
+        ? question.options.map((_, i) => question.optionFigures[i] || "")
+        : question.options.map(() => ""),
+      locked: Boolean(question.locked) || ORDER_DEPENDENT.test((question.options || []).join(" "))
     }));
-    if (!id("examPaperTitle").value.trim()) id("examPaperTitle").value =
-      id("examNameInput").value.trim() || files[0].name.replace(/\.[^.]+$/, "").slice(0, 200);
+
+    if (!id("examPaperTitle").value.trim()) {
+      id("examPaperTitle").value =
+        id("examNameInput").value.trim() || files[0].name.replace(/\.[^.]+$/, "").slice(0, 200);
+    }
+    const title = id("examPaperTitle").value.trim();
+
     setSources(files);
     invalidatePreview();
     renderEditor();
-    status(`已匯入 ${draft.length} 題，請對照原卷校對題幹、選項與原始正解。`);
+
+    const answeredCount = draft.filter(q => Boolean(q.correct)).length;
+    const aiCount = draft.filter(q => q.answerSource === "ai").length;
+    const figCount = draft.filter(q => Boolean(q.figure) || (q.optionFigures || []).some(Boolean)).length;
+    const allAnswered = answeredCount === draft.length;
+
+    // 自動載入題目數量、配分與已辨識出的每題答案到讀卡設定！
+    const synced = syncDraftToScannerSetup(title, draft, allAnswered);
+
+    const parts = [`✅ 成功辨識 ${draft.length} 題`];
+    parts.push(`已載入 ${answeredCount}/${draft.length} 題答案` + (aiCount ? `（含 ${aiCount} 題 AI 建議答案，請核對）` : ""));
+    if (figCount) parts.push(`已自動擷取 ${figCount} 題附圖`);
+    if (synced) parts.push("已自動同步題數、配分與答案至讀卡設定");
+    parts.push("可點下方「隨機平均」或「按指定正解調換」產生新版考卷，或直接開始讀卡！");
+    status(parts.join("｜"), false, true);
   } catch (error) {
-    status(error.message, true);
+    status(error.message || "試卷匯入失敗。", true);
   } finally {
     importing = false;
     id("examImportButton").disabled = false;
   }
 }
 
+/* =========================================================================
+   4. 試卷題目編輯器（支援題幹附圖＋各選項附圖）
+   ========================================================================= */
 function editField(label, value, update, rows = 0) {
   const wrapper = element("label", "block text-sm font-semibold text-slate-700", label);
   const input = element(rows ? "textarea" : "input", "mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1.5 font-normal");
@@ -171,54 +514,70 @@ function checkField(label, checked, update) {
   return wrapper;
 }
 
-async function compressFigure(file) {
-  if (!file || !["image/jpeg", "image/png", "image/webp"].includes(examFileType(file))) {
-    throw new Error("題圖請使用 JPEG、PNG 或 WebP。");
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const context = canvas.getContext("2d");
-    context.fillStyle = "white";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.83);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 function renderEditor() {
   id("examEditor").hidden = !draft.length;
   const list = id("examQuestionEditor");
   list.replaceChildren();
   draft.forEach((question, index) => {
-    const card = element("fieldset", "space-y-2 rounded-xl border border-slate-200 p-3");
-    card.append(element("legend", "px-1 text-sm font-bold text-slate-800", `第 ${index + 1} 筆題目`));
+    if (!Array.isArray(question.optionFigures)) question.optionFigures = [];
+    const card = element("fieldset", "space-y-2 rounded-xl border border-slate-200 p-3 bg-white");
+    const badgeText = question.answerSource === "ai"
+      ? "（🤖 AI 建議答案，請核對）"
+      : (question.answerSource === "paper" ? "（📄 已從原卷辨識答案）" : "");
+    card.append(element("legend", "px-1 text-sm font-bold text-slate-800", `第 ${index + 1} 筆題目 ${badgeText}`));
     card.append(editField("原卷題號", question.number || "", value => { question.number = Number(value); }));
     card.append(editField("完整題幹與題組文字", question.stem, value => { question.stem = value; }, 3));
+
     for (let i = 0; i < 5; i++) {
-      card.append(editField(`${LETTERS[i]} 選項`, question.options[i] || "", value => { question.options[i] = value; }, 2));
+      const optBox = element("div", "rounded-lg border border-slate-100 bg-slate-50/70 p-2 space-y-1.5");
+      optBox.append(editField(`${LETTERS[i]} 選項`, question.options[i] || "", value => { question.options[i] = value; }, 2));
+      const optFigRow = element("div", "flex flex-wrap items-center gap-2 text-xs text-slate-600");
+      const optFigLabel = element("label", "inline-flex items-center gap-1 cursor-pointer text-indigo-700 font-semibold", `🖼️ ${LETTERS[i]} 選項附圖`);
+      const optFigInput = document.createElement("input");
+      optFigInput.type = "file";
+      optFigInput.accept = "image/jpeg,image/png,image/webp";
+      optFigInput.className = "text-xs max-w-[180px]";
+      optFigInput.onchange = async () => {
+        if (!optFigInput.files[0]) return;
+        try {
+          question.optionFigures[i] = await compressBlobToDataUrl(optFigInput.files[0], 700);
+          invalidatePreview();
+          renderEditor();
+        } catch (error) { status(error.message, true); }
+      };
+      optFigLabel.append(optFigInput);
+      optFigRow.append(optFigLabel);
+
+      if (question.optionFigures[i]) {
+        const img = element("img", "max-h-24 rounded border bg-white");
+        img.src = question.optionFigures[i];
+        img.alt = `${LETTERS[i]} 選項圖`;
+        const delBtn = element("button", "text-xs text-rose-700 underline", "移除此選項圖");
+        delBtn.type = "button";
+        delBtn.onclick = () => { question.optionFigures[i] = ""; invalidatePreview(); renderEditor(); };
+        optFigRow.append(img, delBtn);
+      }
+      optBox.append(optFigRow);
+      card.append(optBox);
     }
+
     const key = element("label", "block text-sm font-semibold text-slate-700", "原始正解");
     const select = element("select", "ml-2 rounded-lg border border-slate-300 p-1");
     select.append(new Option("待選", ""), ...[...LETTERS].map(letter => new Option(letter, letter)));
-    select.value = question.correct;
+    select.value = question.correct || "";
     select.onchange = () => { question.correct = select.value; invalidatePreview(); };
     key.append(select);
-    card.append(key, checkField("鎖定原選項順序", question.locked, value => { question.locked = value; }),
-      checkField("本題有圖表", question.figureRequired, value => { question.figureRequired = value; }));
-    const imageLabel = element("label", "block text-sm text-slate-700", "附上原卷題圖");
+    card.append(
+      key,
+      checkField("鎖定原選項順序", question.locked, value => { question.locked = value; }),
+      checkField("本題有題幹圖表", question.figureRequired, value => { question.figureRequired = value; })
+    );
+
+    const imageLabel = element("label", "block text-sm text-slate-700", "🖼️ 題幹附圖（已自動擷取或可手動更換）");
     const figure = document.createElement("input");
     figure.type = "file";
     figure.accept = "image/jpeg,image/png,image/webp";
-    figure.className = "ml-2 max-w-full";
+    figure.className = "ml-2 max-w-full text-xs";
     figure.onchange = async () => {
       if (!figure.files[0]) return;
       try {
@@ -231,10 +590,10 @@ function renderEditor() {
     imageLabel.append(figure);
     card.append(imageLabel);
     if (question.figure) {
-      const image = element("img", "max-h-40 max-w-full rounded border");
+      const image = element("img", "max-h-40 max-w-full rounded border bg-white");
       image.src = question.figure;
-      image.alt = "題圖";
-      const removeFigure = element("button", "text-xs text-rose-700 underline", "移除題圖");
+      image.alt = "題幹附圖";
+      const removeFigure = element("button", "text-xs text-rose-700 underline", "移除題幹附圖");
       removeFigure.type = "button";
       removeFigure.onclick = () => { delete question.figure; invalidatePreview(); renderEditor(); };
       card.append(image, removeFigure);
@@ -247,23 +606,55 @@ function renderEditor() {
   });
 }
 
+/* =========================================================================
+   5. 產生新版考卷 + 自動套用到讀卡設定 + 列印 PDF / 下載 Word (.doc)
+   ========================================================================= */
 function createPreview(target) {
   try {
     const title = id("examPaperTitle").value.trim();
     if (!title || title.length > 200) throw new Error("請填寫 200 字以內的試卷名稱。");
     const questions = draft.map(question => {
-      const options = Array.from({ length: 5 }, (_, i) => (question.options[i] || "").trim());
-      while (options.at(-1) === "") options.pop();
-      return { ...question, stem: question.stem.trim(), options };
+      const rawOpts = Array.from({ length: 5 }, (_, i) => (question.options[i] || "").trim());
+      const rawFigs = Array.from({ length: 5 }, (_, i) => (question.optionFigures && question.optionFigures[i]) || "");
+      let lastIdx = 4;
+      while (lastIdx >= 0 && !rawOpts[lastIdx] && !rawFigs[lastIdx]) lastIdx--;
+      const len = lastIdx + 1;
+      return {
+        ...question,
+        stem: question.stem.trim(),
+        options: rawOpts.slice(0, len),
+        optionFigures: rawFigs.slice(0, len)
+      };
     });
-    if (questions.reduce((sum, question) => sum + (question.figure?.length || 0), 0) > 2_000_000) {
-      throw new Error("題圖合計過大，請裁切或縮小圖片後再試。");
+    const totalImgBytes = questions.reduce(
+      (sum, q) => sum + (q.figure?.length || 0) + (q.optionFigures || []).reduce((s, f) => s + (f?.length || 0), 0),
+      0
+    );
+    if (totalImgBytes > 3_000_000) {
+      throw new Error("試卷附圖合計過大（超過 3 MB），請縮小或移除部分圖片後再試。");
     }
+
     preview = { title, questions: arrangeExam(questions, target) };
     id("examPreview").hidden = false;
-    id("examNewKey").textContent = preview.questions.map(question => question.correct).join(" ");
+    id("examNewKey").textContent = preview.questions.map((q, i) => `${i + 1}.${q.correct}`).join("　");
     id("examPreviewQuestions").replaceChildren(...paperQuestions(preview.questions));
-    status("已產生新版，請核對後列印，並將同一版本套用到讀卡設定。");
+
+    // 自動套用新版題數、配分與每題正解到讀卡設定！
+    let autoMsg = "";
+    try {
+      const synced = syncDraftToScannerSetup(title, preview.questions, true);
+      autoMsg = synced
+        ? `✅ 試卷處理成功！已自動載入 ${preview.questions.length} 題與每題新版正解至讀卡設定，您可直接下載新考卷列印，或立即產生 6 碼接力碼給手機讀卡！`
+        : "✅ 新版試卷已產生！（目前已有已掃描的讀卡紀錄，請先完成該批讀卡後再按「重新套用到讀卡設定」）";
+    } catch (syncErr) {
+      autoMsg = `✅ 新版試卷已產生！（自動套用提醒：${syncErr.message}）`;
+    }
+    const banner = id("examSuccessBanner");
+    if (banner) {
+      banner.hidden = false;
+      banner.textContent = autoMsg;
+    }
+    status(autoMsg, false, true);
   } catch (error) {
     invalidatePreview();
     status(error.message, true);
@@ -282,18 +673,112 @@ function paperQuestions(questions) {
     }
     const options = element("ol", "exam-paper-options");
     options.type = "A";
-    question.options.forEach(option => options.append(element("li", "", option)));
+    question.options.forEach((option, idx) => {
+      const li = element("li", "");
+      if (option) li.append(element("span", "", option));
+      const optFig = question.optionFigures && question.optionFigures[idx];
+      if (optFig) {
+        const img = element("img", "exam-paper-option-figure");
+        img.src = optFig;
+        img.alt = `第 ${question.number} 題選項 ${LETTERS[idx]} 圖`;
+        li.append(img);
+      }
+      options.append(li);
+    });
     article.append(options);
     return article;
   });
 }
 
 async function printExam() {
-  if (!preview) return;
+  const activePaper = preview || version;
+  if (!activePaper) return;
   const sheet = id("examPrintSheet");
-  sheet.replaceChildren(element("h1", "", preview.title), ...paperQuestions(preview.questions));
-  await Promise.all([...sheet.querySelectorAll("img")].map(image => image.decode()));
+  sheet.replaceChildren(element("h1", "", activePaper.title), ...paperQuestions(activePaper.questions));
+  await Promise.all([...sheet.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
   window.print();
+}
+
+function escapeXmlHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/\n/g, "<br>");
+}
+
+function downloadWordExam() {
+  const activePaper = preview || version;
+  if (!activePaper) {
+    status("請先匯入並產生新版試卷再下載。", true);
+    return;
+  }
+  const questionsHtml = activePaper.questions.map(q => {
+    const figHtml = q.figure
+      ? `<div style="margin:6pt 0;"><img src="${q.figure}" style="max-width:14cm;max-height:9cm;" /></div>`
+      : "";
+    const optsHtml = q.options.map((opt, idx) => {
+      const optFig = q.optionFigures && q.optionFigures[idx]
+        ? `<div style="margin-top:3pt;"><img src="${q.optionFigures[idx]}" style="max-width:7cm;max-height:4.5cm;" /></div>`
+        : "";
+      return `<div style="margin:2pt 0 3pt 18pt;">(${LETTERS[idx]}) ${escapeXmlHtml(opt)}${optFig}</div>`;
+    }).join("");
+    return `<div style="margin-bottom:10pt;page-break-inside:avoid;">
+      <div style="font-weight:bold;margin-bottom:3pt;">${q.number}. ${escapeXmlHtml(q.stem)}</div>
+      ${figHtml}
+      ${optsHtml}
+    </div>`;
+  }).join("");
+
+  const answerRows = activePaper.questions
+    .map(q => `<td style="border:1px solid #999;padding:4pt 6pt;text-align:center;"><b>${q.number}</b><br>${q.correct}</td>`)
+    .reduce((acc, cell, i) => {
+      const rowIdx = Math.floor(i / 10);
+      if (!acc[rowIdx]) acc[rowIdx] = [];
+      acc[rowIdx].push(cell);
+      return acc;
+    }, [])
+    .map(cells => `<tr>${cells.join("")}</tr>`)
+    .join("");
+
+  const docHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8">
+  <title>${escapeXmlHtml(activePaper.title)}</title>
+  <style>
+    @page Section1 { size: 21cm 29.7cm; margin: 1.8cm 1.8cm 1.8cm 1.8cm; }
+    div.Section1 { page: Section1; font-family: "Microsoft JhengHei", "PMingLiU", sans-serif; font-size: 11pt; line-height: 1.5; color: #000; }
+    h1 { text-align: center; font-size: 16pt; margin: 0 0 8pt 0; }
+    .meta { text-align: center; font-size: 10.5pt; margin-bottom: 14pt; color: #333; }
+  </style>
+</head>
+<body>
+  <div class="Section1">
+    <h1>${escapeXmlHtml(activePaper.title)}</h1>
+    <div class="meta">班級：________　座號：______　姓名：____________　分數：________</div>
+    ${questionsHtml}
+    <br clear="all" style="page-break-before:always" />
+    <h2 style="font-size:13pt;">教師用標準答案表（${escapeXmlHtml(activePaper.title)}｜共 ${activePaper.questions.length} 題）</h2>
+    <table style="border-collapse:collapse;margin-top:8pt;">${answerRows}</table>
+  </div>
+</body>
+</html>`;
+
+  const blob = new Blob(["\ufeff", docHtml], { type: "application/msword;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const safeName = activePaper.title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60) || "新版試卷";
+  a.href = url;
+  a.download = `${safeName}_新版試卷.doc`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+  status(`✅ 已下載「${safeName}_新版試卷.doc」（內含學生卷與最後一頁教師解答表，可用 Word 直接開啟編輯列印）。`, false, true);
 }
 
 function renderVersion() {
@@ -307,7 +792,7 @@ function applyVersion() {
     window.scannerExamBridge.applyVersion(preview, () => localStorage.setItem(versionKey, JSON.stringify(preview)));
     version = preview;
     renderVersion();
-    status("已套用新版名稱與正解，可開始讀卡。");
+    status(`✅ 已同步新版試卷「${version.title}」（共 ${version.questions.length} 題與每題正解）至讀卡設定！`, false, true);
   } catch (error) { status(error.message, true); }
 }
 
@@ -359,7 +844,7 @@ export function setupExamWorkflow() {
   id("examSourceSelect").onchange = event => showSource(Number(event.target.value));
   id("examAddQuestion").onclick = () => {
     if (draft.length >= 40) return status("一份試卷最多 40 題。", true);
-    draft.push({ number: draft.length + 1, stem: "", options: [], correct: "", locked: false });
+    draft.push({ number: draft.length + 1, stem: "", options: [], optionFigures: [], correct: "", locked: false });
     invalidatePreview();
     renderEditor();
   };
@@ -367,6 +852,8 @@ export function setupExamWorkflow() {
   id("examBalance").onclick = () => createPreview(null);
   id("examApplyCustom").onclick = () => createPreview(id("examTargetKey").value);
   id("examPrint").onclick = () => printExam().catch(error => status(error.message, true));
+  const dlWordBtn = id("examDownloadWord");
+  if (dlWordBtn) dlWordBtn.onclick = downloadWordExam;
   id("examApplyVersion").onclick = applyVersion;
   id("examDetachVersion").onclick = () => {
     if (window.scannerExamBridge.hasRecords()) return status("請先完成目前這批讀卡，再解除試卷版本。", true);
@@ -398,20 +885,16 @@ export function setupExamWorkflow() {
       return version.questions;
     },
     getCurrentVersion() {
-      return version ? JSON.parse(JSON.stringify(version)) : null;
+      return version;
     },
-    loadVersion(importedVersion) {
-      if (importedVersion && Array.isArray(importedVersion.questions) && importedVersion.questions.length > 0) {
-        version = importedVersion;
-        try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
-      } else {
-        version = null;
-        try { localStorage.removeItem(versionKey); } catch {}
-      }
+    loadVersion(newVersion) {
+      if (!newVersion || !Array.isArray(newVersion.questions) || !newVersion.questions.length) return;
+      version = newVersion;
+      try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
       renderVersion();
     },
-    showReport: renderSubmittedReview,
-    showCloudReport: renderCloudReview
+    renderSubmittedReview,
+    renderCloudReview
   };
 }
 

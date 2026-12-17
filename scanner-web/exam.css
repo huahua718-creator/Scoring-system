@@ -4,6 +4,7 @@
 .exam-paper-options { list-style: upper-alpha; padding-inline-start: 2rem; }
 .exam-paper-options li { margin-block: .18rem; white-space: pre-wrap; }
 .exam-paper-figure { display: block; max-width: 100%; max-height: 110mm; object-fit: contain; margin-block: .5rem; }
+.exam-paper-option-figure { display: block; max-width: 100%; max-height: 55mm; object-fit: contain; margin-top: .35rem; border-radius: .35rem; }
 #examReport { scroll-margin-top: 8rem; }
 
 @page { size: A4 portrait; margin: 17mm 17mm 18mm; }

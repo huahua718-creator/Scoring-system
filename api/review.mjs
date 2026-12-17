@@ -52,6 +52,9 @@ export async function POST(request) {
         number: parseInt(q.number, 10) || 0,
         stem: String(q.stem || "").slice(0, 12000),
         options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
+        optionFigures: Array.isArray(q.optionFigures)
+          ? q.optionFigures.slice(0, 5).map(f => (typeof f === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(f) ? f : ""))
+          : [],
         correct: /^[A-E]$/.test(String(q.correct || "")) ? String(q.correct) : "",
         figure: typeof q.figure === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(q.figure) ? q.figure : "",
         counts: Array.isArray(q.counts) ? q.counts.slice(0, 5).map(n => Math.max(0, parseInt(n, 10) || 0)) : [0, 0, 0, 0, 0],

@@ -40,11 +40,22 @@ function render() {
     const isCorrect = reveal && question.correct === letter;
     const row = node("div", "choice" + (isCorrect ? " is-correct" : ""));
     const choice = question.options[i] || (question.stem ? "原卷無此選項" : "");
+    const optFig = Array.isArray(question.optionFigures) ? question.optionFigures[i] : "";
+    const choiceBody = node("span", "choice-text");
+    const textPart = choice + (isCorrect ? " ✓ 正解" : "");
+    if (textPart) choiceBody.append(document.createTextNode(textPart));
+    if (optFig) {
+      const img = node("img", "");
+      img.src = optFig;
+      img.alt = `選項 ${letter} 圖`;
+      img.style.cssText = "display:block;max-width:100%;max-height:24vh;object-fit:contain;margin-top:.4rem;border-radius:.4rem;";
+      choiceBody.append(img);
+    }
     const bar = node("progress", "bar");
     bar.max = report.count || 1;
     bar.value = count;
     bar.setAttribute("aria-label", `選擇 ${letter} 的人數`);
-    row.append(node("span", "letter", letter), node("span", "choice-text", choice + (isCorrect ? " ✓ 正解" : "")),
+    row.append(node("span", "letter", letter), choiceBody,
       node("span", "choice-stat", `${count} 人（${percent(count)}%）`), bar);
     options.append(row);
   });
