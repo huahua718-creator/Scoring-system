@@ -2088,7 +2088,10 @@
     <div class="brand">
       <div class="brand-icon">🏫</div>
       <div>
-        <div class="brand-title">教師全功能主控台</div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <div class="brand-title" id="hubBrandTitle">教師全功能主控台</div>
+          <button type="button" onclick="editTeacherNamePrompt()" title="設定顯示於標題的教師名稱" style="background:rgba(255,255,255,0.12); color:#e2e8f0; border:1px solid rgba(255,255,255,0.2); border-radius:6px; padding:1px 6px; font-size:11px; cursor:pointer;">✏️</button>
+        </div>
         <div class="brand-subtitle">AI 手寫成績單辨識 ‧ 導師班學業診斷 ‧ 科任跨班分析</div>
       </div>
     </div>
@@ -3326,6 +3329,7 @@
           hideLoading();
           if (meta) {
             systemMeta = meta;
+            applyHubTeacherName(meta.teacherName || "");
             if (meta.mainClassName) {
               document.getElementById('tutorClassNameLabel').innerText = `導師班：${meta.mainClassName}`;
             }
@@ -6842,6 +6846,35 @@ let currentAnalyticsData = null;
           alert("產出失敗: " + err.message);
         })
         .generateSubjectClassCrossAnalyticsSheet(groupKey);
+    }
+
+    function applyHubTeacherName(name) {
+      const clean = String(name || "").trim();
+      const titleEl = document.getElementById("hubBrandTitle");
+      if (titleEl) {
+        titleEl.innerText = clean ? `${clean}｜教師全功能主控台` : "教師全功能主控台";
+      }
+      document.title = clean ? `${clean}｜教師全功能主控台` : "教師全功能主控台";
+    }
+
+    function editTeacherNamePrompt() {
+      const current = (systemMeta && systemMeta.teacherName) || "";
+      const next = prompt("請輸入要顯示於 TeacherHub 與 OMR 標題的「教師名稱」（留空則恢復預設標題）：", current);
+      if (next === null) return;
+      const clean = next.trim();
+      applyHubTeacherName(clean);
+      if (systemMeta) systemMeta.teacherName = clean;
+      if (typeof google !== "undefined" && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (res && res.success) {
+              applyHubTeacherName(res.teacherName || "");
+              if (systemMeta) systemMeta.teacherName = res.teacherName || "";
+            }
+          })
+          .withFailureHandler(err => alert("⚠️ 儲存教師名稱失敗：" + err.message))
+          .saveTeacherNameSetting(clean);
+      }
     }
 
     function initSubjectTab() {

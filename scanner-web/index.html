@@ -98,7 +98,7 @@
         <span class="text-xl bg-white/10 px-2 py-1 rounded-lg">⚡</span>
         <div class="min-w-0">
           <div class="font-extrabold text-sm sm:text-base truncate flex items-center gap-1.5">
-            <span>OMR 極速答案卡讀卡</span>
+            <span id="omrBrandTitle">OMR 極速答案卡讀卡</span>
             <span id="modeHeaderBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600/90 text-white font-bold shrink-0">單機版</span>
           </div>
           <div id="cvStatusBadge" class="text-[11px] text-amber-300 font-semibold">⏳ 載入 OpenCV 引擎中...</div>
@@ -144,6 +144,10 @@
           <p class="text-xs text-slate-600">答案卡請用 A4、100% 原尺寸列印。</p>
           <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱</label>
           <input id="examPaperTitle" maxlength="200" type="text" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <label for="teacherNameInput" class="text-xs font-bold text-slate-600 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
+            <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs border border-slate-300 rounded px-2 py-1 bg-white">
+          </div>
           <label for="examFiles" class="block text-sm font-semibold text-slate-700">原卷 Word (.docx)、PDF 或圖檔</label>
           <input id="examFiles" multiple type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="block max-w-full text-sm">
           <label class="flex items-center gap-2 text-sm text-slate-700"><input id="examForceVision" type="checkbox"> PDF 強制使用 Gemini 影像辨識（含 AI 答案判讀與自動裁圖）</label>
@@ -158,15 +162,13 @@
             <button id="examDetachVersion" hidden type="button" class="rounded-lg bg-slate-100 px-3 py-1.5 font-bold text-slate-700">解除試卷版本</button>
           </div>
           <div id="examEditor" class="space-y-3" hidden>
-            <div class="grid items-start gap-3 lg:grid-cols-2">
-              <details id="examSourcePreview" hidden class="rounded-lg border border-slate-200 p-2 lg:sticky lg:top-28">
-                <summary class="cursor-pointer text-sm font-bold text-slate-800">原卷預覽</summary>
-                <label for="examSourceSelect" class="mt-2 block text-sm text-slate-700">原卷檔案</label>
-                <select id="examSourceSelect" class="mt-1 block w-full rounded border border-slate-300 p-1 text-sm"></select>
-                <div id="examSourceCanvas" class="mt-2"></div>
-              </details>
-              <div id="examQuestionEditor" class="grid gap-3"></div>
-            </div>
+            <details id="examSourcePreview" hidden class="rounded-lg border border-slate-200 p-2">
+              <summary class="cursor-pointer text-sm font-bold text-slate-800">📄 原卷預覽（點擊展開／收合）</summary>
+              <label for="examSourceSelect" class="mt-2 block text-sm text-slate-700">原卷檔案</label>
+              <select id="examSourceSelect" class="mt-1 block w-full rounded border border-slate-300 p-1 text-sm"></select>
+              <div id="examSourceCanvas" class="mt-2"></div>
+            </details>
+            <div id="examQuestionEditor" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
             <div id="examDraftAnswerSummary" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5"></div>
             <div class="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3">
               <button id="examKeepOrder" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-sm font-bold text-white">✅ 不調換直接使用</button>
@@ -182,6 +184,16 @@
             <div id="examSuccessBanner" hidden class="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-800"></div>
             <h2 class="font-bold text-slate-800">新版試卷預覽</h2>
             <p class="text-sm text-slate-700">新版正解：<strong id="examNewKey" class="font-mono text-indigo-700"></strong></p>
+            <div class="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="examTwoColumnPrint" type="checkbox" checked class="w-4 h-4 accent-indigo-600">
+                <span>📰 雙欄省紙排版（Word / PDF）</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input id="examAttachCard" type="checkbox" checked class="w-4 h-4 accent-emerald-600">
+                <span>✂️ 學生卷底部附上依題數精簡答案卡（含虛線切割線）</span>
+              </label>
+            </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div class="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1.5">
                 <div class="text-xs font-extrabold text-slate-700">📝 學生用試卷（不含答案）</div>
@@ -829,6 +841,64 @@
       rightChoicesX: [0.620, 0.705, 0.790, 0.875, 0.960]
     };
 
+    const CARD_PROFILES = {
+      standard40: {
+        id: "standard40",
+        warpW: WARP_W,
+        warpH: WARP_H,
+        maxQ: 40,
+        perCol: 20,
+        hasGradeClass: true,
+        layout: CARD_LAYOUT
+      },
+      compact10: {
+        id: "compact10",
+        warpW: 840,
+        warpH: 320,
+        maxQ: 10,
+        perCol: 5,
+        hasGradeClass: false,
+        layout: {
+          bubbleRx: 0.0145,
+          bubbleRy: 0.029,
+          grade: [],
+          classNo: [],
+          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.34 })),
+          seatOnes: [
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.60 })),
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i + 5), x: 0.085 + i * 0.044, y: 0.78 }))
+          ],
+          questionsStartY: 0.24,
+          questionsStepY: 0.155,
+          leftChoicesX: [0.420, 0.470, 0.520, 0.570, 0.620],
+          rightChoicesX: [0.735, 0.785, 0.835, 0.885, 0.935]
+        }
+      },
+      compact20: {
+        id: "compact20",
+        warpW: 840,
+        warpH: 460,
+        maxQ: 20,
+        perCol: 10,
+        hasGradeClass: false,
+        layout: {
+          bubbleRx: 0.014,
+          bubbleRy: 0.020,
+          grade: [],
+          classNo: [],
+          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.30 })),
+          seatOnes: [
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.52 })),
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i + 5), x: 0.085 + i * 0.044, y: 0.66 }))
+          ],
+          questionsStartY: 0.16,
+          questionsStepY: 0.083,
+          leftChoicesX: [0.420, 0.470, 0.520, 0.570, 0.620],
+          rightChoicesX: [0.735, 0.785, 0.835, 0.885, 0.935]
+        }
+      }
+    };
+
     const LS_KEYS = {
       STATE: "omr_vercel_v4_state",
       RECORDS: "omr_vercel_v4_records",
@@ -1009,6 +1079,7 @@
           const dateEl = document.getElementById("examDateInput");
           if (dateEl && !dateEl.value && res.defaultDate) dateEl.value = res.defaultDate;
           populateTargetTabSelect();
+          if (res.teacherName) applyOmrTeacherName(res.teacherName, true);
           const pill = document.getElementById("connStatusPill");
           if (pill) {
             pill.innerText = `🔗 已連線成績系統（載入 ${initSheetsData.length} 個班級）`;
@@ -1990,23 +2061,32 @@
         const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
         const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
         const avgW = (topW + botW) / 2, avgH = (leftH + rightH) / 2;
-        if (avgW < W * 0.25 || avgH < H * 0.30) return null;
-        const cardRatio = avgW / avgH;
-        if (cardRatio < 0.45 || cardRatio > 0.95) return null;
         if (Math.abs(topW - botW) / avgW > 0.25 || Math.abs(leftH - rightH) / avgH > 0.25) return null;
-        return { tl, tr, bl, br };
+        const cardRatio = avgW / avgH;
+        let cardType = "";
+        if (cardRatio >= 0.45 && cardRatio <= 0.95 && avgW >= W * 0.25 && avgH >= H * 0.30) {
+          cardType = "standard40";
+        } else if (cardRatio >= 1.45 && cardRatio <= 2.15 && avgW >= W * 0.32 && avgH >= H * 0.15) {
+          cardType = "compact20";
+        } else if (cardRatio > 2.15 && cardRatio <= 3.35 && avgW >= W * 0.32 && avgH >= H * 0.11) {
+          cardType = "compact10";
+        } else {
+          return null;
+        }
+        return { tl, tr, bl, br, cardType };
       } finally {
         gray.delete(); blurred.delete(); bin.delete(); opened.delete();
         kernel.delete(); contours.delete(); hierarchy.delete();
       }
     }
 
-    function getBubbleBounds(nx, ny, offsetX, offsetY) {
+    function getBubbleBounds(nx, ny, offsetX, offsetY, profile = CARD_PROFILES.standard40) {
+      const w = profile.warpW, h = profile.warpH, layout = profile.layout;
       return {
-        cx: Math.round((nx + offsetX) * WARP_W),
-        cy: Math.round((ny + offsetY) * WARP_H),
-        rx: Math.max(4, Math.round(CARD_LAYOUT.bubbleRx * WARP_W)),
-        ry: Math.max(3, Math.round(CARD_LAYOUT.bubbleRy * WARP_H))
+        cx: Math.round((nx + offsetX) * w),
+        cy: Math.round((ny + offsetY) * h),
+        rx: Math.max(4, Math.round(layout.bubbleRx * w)),
+        ry: Math.max(3, Math.round(layout.bubbleRy * h))
       };
     }
 
@@ -2077,16 +2157,18 @@
     }
 
     function evaluateAndHandleCard(srcMat, corners) {
+      const profile = CARD_PROFILES[corners.cardType] || CARD_PROFILES.standard40;
+      const wW = profile.warpW, wH = profile.warpH, layout = profile.layout;
       const srcTri = cv.matFromArray(4, 1, cv.CV_32FC2, [
         corners.tl.x, corners.tl.y, corners.tr.x, corners.tr.y,
         corners.br.x, corners.br.y, corners.bl.x, corners.bl.y
       ]);
-      const dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, WARP_W, 0, WARP_W, WARP_H, 0, WARP_H]);
+      const dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, wW, 0, wW, wH, 0, wH]);
       const M = cv.getPerspectiveTransform(srcTri, dstTri);
       const warped = new cv.Mat(), gray = new cv.Mat(), bin = new cv.Mat();
 
       try {
-        cv.warpPerspective(srcMat, warped, M, new cv.Size(WARP_W, WARP_H));
+        cv.warpPerspective(srcMat, warped, M, new cv.Size(wW, wH));
         cv.cvtColor(warped, gray, cv.COLOR_RGBA2GRAY);
         cv.adaptiveThreshold(gray, bin, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 25, 11);
 
@@ -2094,11 +2176,11 @@
         const ox = calibration.offsetX || 0, oy = calibration.offsetY || 0;
 
         const measureBubble = (nx, ny) => {
-          const { cx, cy, rx, ry } = getBubbleBounds(nx, ny, ox, oy);
-          const x0 = Math.max(0, Math.min(WARP_W - 2, cx - rx));
-          const y0 = Math.max(0, Math.min(WARP_H - 2, cy - ry));
-          const rw = Math.min(WARP_W - x0, rx * 2);
-          const rh = Math.min(WARP_H - y0, ry * 2);
+          const { cx, cy, rx, ry } = getBubbleBounds(nx, ny, ox, oy, profile);
+          const x0 = Math.max(0, Math.min(wW - 2, cx - rx));
+          const y0 = Math.max(0, Math.min(wH - 2, cy - ry));
+          const rw = Math.min(wW - x0, rx * 2);
+          const rh = Math.min(wH - y0, ry * 2);
           const roi = bin.roi(new cv.Rect(x0, y0, rw, rh));
           const dark = cv.countNonZero(roi);
           roi.delete();
@@ -2106,6 +2188,7 @@
         };
 
         const pickSingleFromGroup = (items, groupThreshold) => {
+          if (!items || !items.length) return { val: "", status: "BLANK", scored: [] };
           const scored = items.map(it => Object.assign({}, it, measureBubble(it.x, it.y)));
           const marked = scored.filter(s => s.ratio >= groupThreshold).sort((a, b) => b.ratio - a.ratio);
           if (marked.length === 0) return { val: "", status: "BLANK", scored };
@@ -2115,22 +2198,22 @@
           return { val: marked[0].val, status: "OK", scored, marked };
         };
 
-        const gradeRes = pickSingleFromGroup(CARD_LAYOUT.grade, threshold);
-        const classRes = pickSingleFromGroup(CARD_LAYOUT.classNo, threshold);
-        const tensRes = pickSingleFromGroup(CARD_LAYOUT.seatTens, threshold);
-        const onesRes = pickSingleFromGroup(CARD_LAYOUT.seatOnes, threshold);
+        const gradeRes = pickSingleFromGroup(layout.grade, threshold);
+        const classRes = pickSingleFromGroup(layout.classNo, threshold);
+        const tensRes = pickSingleFromGroup(layout.seatTens, threshold);
+        const onesRes = pickSingleFromGroup(layout.seatOnes, threshold);
         const seatNumStr = (tensRes.val !== "" || onesRes.val !== "")
           ? String(parseInt((tensRes.val || "0") + (onesRes.val || "0"), 10)).padStart(2, "0")
           : "";
 
         const answers = {}, questionRoiResults = {}, warnings = [];
-        for (let q = 1; q <= 40; q++) {
-          const isLeft = q <= 20;
-          const rowIdx = isLeft ? (q - 1) : (q - 21);
-          const ny = CARD_LAYOUT.questionsStartY + rowIdx * CARD_LAYOUT.questionsStepY;
-          const xs = isLeft ? CARD_LAYOUT.leftChoicesX : CARD_LAYOUT.rightChoicesX;
+        for (let q = 1; q <= profile.maxQ; q++) {
+          const isLeft = q <= profile.perCol;
+          const rowIdx = isLeft ? (q - 1) : (q - profile.perCol - 1);
+          const ny = layout.questionsStartY + rowIdx * layout.questionsStepY;
+          const xs = isLeft ? layout.leftChoicesX : layout.rightChoicesX;
           const scored = CHOICES.map((val, idx) => {
-            const bounds = getBubbleBounds(xs[idx], ny, ox, oy);
+            const bounds = getBubbleBounds(xs[idx], ny, ox, oy, profile);
             return { val, ...bounds, ...measureAnswerInk(gray, bounds) };
           });
           const res = classifyAnswerMarks(scored, threshold);
@@ -2142,7 +2225,7 @@
         if (isAnswerKeyScanMode) {
           answerKey = {};
           let detectedCnt = 0;
-          for (let q = 1; q <= 40; q++) {
+          for (let q = 1; q <= profile.maxQ; q++) {
             if (answers[String(q)]) { answerKey[String(q)] = answers[String(q)]; detectedCnt++; }
           }
           playBeep(1318, 120, 2);
@@ -2176,7 +2259,7 @@
         };
 
         const photo = {
-          src: renderCardPhoto(warped, questionRoiResults, [gradeRes, classRes, tensRes, onesRes]),
+          src: renderCardPhoto(warped, questionRoiResults, [gradeRes, classRes, tensRes, onesRes], profile),
           warnings: scanReviewDetails(record)
         };
 
@@ -2352,11 +2435,11 @@
       if (latestRecordIndex >= 0 && scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
     }
 
-    function renderCardPhoto(warpedMat, questionRoiResults, headerGroups) {
+    function renderCardPhoto(warpedMat, questionRoiResults, headerGroups, profile = CARD_PROFILES.standard40) {
       const canvas = document.createElement("canvas");
       cv.imshow(canvas, warpedMat);
       const ctx = canvas.getContext("2d");
-      const sx = canvas.width / WARP_W, sy = canvas.height / WARP_H;
+      const sx = canvas.width / profile.warpW, sy = canvas.height / profile.warpH;
       const { map: ptsMap } = getQuestionPointsMap();
 
       if (calibration.showRoiDebug) {
@@ -2365,7 +2448,7 @@
         ctx.restore();
       }
 
-      for (let q = 1; q <= 40; q++) {
+      for (let q = 1; q <= profile.maxQ; q++) {
         const res = questionRoiResults[q];
         if (!res) continue;
         const isScored = ptsMap[q] !== undefined;
@@ -3152,6 +3235,28 @@
         return scannedRecords;
       }
     };
+
+    const TEACHER_NAME_LS_KEY = "omr_vercel_teacher_name";
+    function applyOmrTeacherName(name, saveToStorage = false) {
+      const clean = String(name || "").trim().slice(0, 40);
+      const titleEl = document.getElementById("omrBrandTitle");
+      if (titleEl) titleEl.innerText = clean ? `${clean} · OMR 極速答案卡讀卡` : "OMR 極速答案卡讀卡";
+      document.title = clean ? `${clean} · OMR 極速答案卡讀卡` : "OMR 極速答案卡讀卡系統 (獨立版 / 成績系統連線版)";
+      const inputEl = document.getElementById("teacherNameInput");
+      if (inputEl && document.activeElement !== inputEl) inputEl.value = clean;
+      if (saveToStorage) {
+        try { localStorage.setItem(TEACHER_NAME_LS_KEY, clean); } catch (e) {}
+      }
+    }
+    function onTeacherNameInputChange(val) {
+      applyOmrTeacherName(val, true);
+    }
+    window.addEventListener("DOMContentLoaded", () => {
+      try {
+        const savedName = localStorage.getItem(TEACHER_NAME_LS_KEY) || "";
+        if (savedName) applyOmrTeacherName(savedName, false);
+      } catch (e) {}
+    });
 
     function escapeHtml(str) {
       return String(str || "")

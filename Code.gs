@@ -30,6 +30,7 @@ function getSystemConfig(suppressError = false) {
     BG_FOLDER_ID: "",
     LOGO_KEYWORD: "logo",
     TEACHER_PIN: "1234",
+    TEACHER_NAME: "",
     VERCEL_SCANNER_URL: ""
   };
 
@@ -3183,6 +3184,7 @@ function initSystemSettingsSheet() {
     ["BACKUP_FOLDER_ID", ""],
     ["BG_FOLDER_ID", ""],
     ["LOGO_KEYWORD", "logo"],
+    ["TEACHER_NAME", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"]
   ];
 
@@ -3410,6 +3412,7 @@ function generateSystemManualSheet() {
     ["BACKUP_FOLDER_ID", "4D5e6F... (資料夾ID)", "匯入完成封存備份資料夾 ID", "", "", "", "", ""],
     ["BG_FOLDER_ID", "7G8h9I... (資料夾ID)", "批次 PDF 報表浮水印底圖資料夾 ID", "", "", "", "", ""],
     ["LOGO_KEYWORD", "logo", "底圖檔名關鍵字", "", "", "", "", ""],
+    ["TEACHER_NAME", "王小明老師", "教師名稱（選填，自動顯示於 TeacherHub 與 OMR 標題）", "", "", "", "", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app", "獨立 Vercel OMR 極速讀卡網頁網址（支援免 iframe 即時後置鏡頭）", "", "", "", "", ""]
   ];
 
@@ -4254,8 +4257,12 @@ function getAvailableClassesAndSubjects() {
     // 略過
   }
 
+  let teacherName = "";
+  try { teacherName = String(getSystemConfig(true).TEACHER_NAME || "").trim(); } catch (e) {}
+
   return {
     mainClassName: mainClassName,
+    teacherName: teacherName,
     classes: Array.from(classesSet).filter(Boolean),
     subjects: Array.from(subjectsSet).filter(Boolean),
     evalTypes: collectSpreadsheetEvalTypes_(ss, sheets),
@@ -4263,6 +4270,31 @@ function getAvailableClassesAndSubjects() {
     manualSheets: getManualEntrySheetsList(),
     earliestDate: getEarliestDateInMainSheet()
   };
+}
+
+/**
+ * 網頁端快速更新 System_Settings 中的教師名稱 (TEACHER_NAME)
+ */
+function saveTeacherNameSetting(name) {
+  const cleanName = String(name || "").trim().slice(0, 40);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName("System_Settings");
+  if (!sheet) {
+    sheet = ss.insertSheet("System_Settings");
+    sheet.getRange(1, 1, 1, 2).setValues([["設定項目", "設定值"]]);
+  }
+  const lastRow = Math.max(sheet.getLastRow(), 1);
+  if (lastRow >= 2) {
+    const keys = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+    for (let i = 0; i < keys.length; i++) {
+      if (String(keys[i][0] || "").trim() === "TEACHER_NAME") {
+        sheet.getRange(i + 2, 2).setValue(cleanName);
+        return { success: true, teacherName: cleanName };
+      }
+    }
+  }
+  sheet.getRange(lastRow + 1, 1, 1, 2).setValues([["TEACHER_NAME", cleanName]]);
+  return { success: true, teacherName: cleanName };
 }
 
 /**

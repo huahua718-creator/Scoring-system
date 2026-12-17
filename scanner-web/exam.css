@@ -15,6 +15,11 @@
 .exam-ans-blank { color: #334155; font-weight: 600; }
 .exam-print-meta { text-align: center; font-size: 10.5pt; margin: 0 0 12pt; }
 .exam-print-key-box { margin-top: 14pt; padding-top: 8pt; border-top: 1px dashed #64748b; font-size: 10.5pt; break-inside: avoid; }
+.exam-columns-2 { column-count: 2; column-gap: 8mm; column-rule: 0.5pt solid #cbd5e1; }
+.exam-columns-2 .exam-paper-question { break-inside: avoid; margin-block: 0 .85rem; }
+.exam-attached-card-section { margin-top: 12pt; break-inside: avoid; text-align: center; }
+.exam-cut-line { border-top: 1.5pt dashed #64748b; padding: 5pt 0 7pt; font-size: 9.5pt; color: #475569; letter-spacing: .04em; }
+.exam-attached-card-img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 #examReport { scroll-margin-top: 8rem; }
 
 @page { size: A4 portrait; margin: 17mm 17mm 18mm; }

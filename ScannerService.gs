@@ -110,11 +110,15 @@ function getScannerInitData() {
     webAppUrl = ScriptApp.getService().getUrl() || "";
   } catch (e) {}
 
+  let teacherName = "";
+  try { teacherName = String(getSystemConfig(true).TEACHER_NAME || "").trim(); } catch (e) {}
+
   return {
     success: true,
     sheets: sheetList,
     defaultDate: Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd"),
-    webAppUrl: webAppUrl
+    webAppUrl: webAppUrl,
+    teacherName: teacherName
   };
 }
 

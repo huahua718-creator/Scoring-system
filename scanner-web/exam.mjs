@@ -1,4 +1,5 @@
 import { arrangeExam, LETTERS, ORDER_DEPENDENT, parseTextExam, scannerReviewApi } from "./exam-core.mjs";
+import { renderDynamicAnswerCard } from "./card-generator.mjs";
 
 const id = name => document.getElementById(name);
 const versionKey = "omr_vercel_exam_version";
@@ -679,15 +680,18 @@ function renderEditor() {
     card.append(editField("原卷題號", question.number || "", value => { question.number = Number(value); }));
     card.append(editField("完整題幹與題組文字", question.stem, value => { question.stem = value; }, 3));
 
+    const optsGrid = element("div", "grid grid-cols-1 sm:grid-cols-2 gap-1.5");
     for (let i = 0; i < 5; i++) {
-      const optBox = element("div", "rounded-lg border border-slate-100 bg-slate-50/70 p-2 space-y-1.5");
-      optBox.append(editField(`${LETTERS[i]} 選項`, question.options[i] || "", value => { question.options[i] = value; }, 2));
-      const optFigRow = element("div", "flex flex-wrap items-center gap-2 text-xs text-slate-600");
-      const optFigLabel = element("label", "inline-flex items-center gap-1 cursor-pointer text-indigo-700 font-semibold", `🖼️ ${LETTERS[i]} 選項附圖`);
+      // 第 5 個選項 (E) 僅在已有文字或圖片時才顯示，省去大量空白
+      if (i === 4 && !question.options[4] && !question.optionFigures[4]) continue;
+      const optBox = element("div", "rounded-lg border border-slate-100 bg-slate-50/70 p-1.5 space-y-1");
+      optBox.append(editField(`${LETTERS[i]} 選項`, question.options[i] || "", value => { question.options[i] = value; }, 1));
+      const optFigRow = element("div", "flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600");
+      const optFigLabel = element("label", "inline-flex items-center gap-1 cursor-pointer text-indigo-700 font-semibold", `🖼️ ${LETTERS[i]}圖`);
       const optFigInput = document.createElement("input");
       optFigInput.type = "file";
       optFigInput.accept = "image/jpeg,image/png,image/webp";
-      optFigInput.className = "text-xs max-w-[180px]";
+      optFigInput.className = "text-[11px] max-w-[130px]";
       optFigInput.onchange = async () => {
         if (!optFigInput.files[0]) return;
         try {
@@ -700,17 +704,18 @@ function renderEditor() {
       optFigRow.append(optFigLabel);
 
       if (question.optionFigures[i]) {
-        const img = element("img", "max-h-24 rounded border bg-white");
+        const img = element("img", "max-h-20 rounded border bg-white");
         img.src = question.optionFigures[i];
         img.alt = `${LETTERS[i]} 選項圖`;
-        const delBtn = element("button", "text-xs text-rose-700 underline", "移除此選項圖");
+        const delBtn = element("button", "text-[11px] text-rose-700 underline", "移除");
         delBtn.type = "button";
         delBtn.onclick = () => { question.optionFigures[i] = ""; invalidatePreview(); renderEditor(); };
         optFigRow.append(img, delBtn);
       }
       optBox.append(optFigRow);
-      card.append(optBox);
+      optsGrid.append(optBox);
     }
+    card.append(optsGrid);
 
     const key = element("label", "block text-sm font-semibold text-slate-700", "原始正解");
     const select = element("select", "ml-2 rounded-lg border border-slate-300 p-1");
@@ -929,18 +934,34 @@ function paperQuestions(questions, includeAnswers = false) {
 async function printExam(includeAnswers = false) {
   const activePaper = preview || version;
   if (!activePaper) return;
+  const twoCol = Boolean(id("examTwoColumnPrint")?.checked);
+  const attachCard = !includeAnswers && Boolean(id("examAttachCard")?.checked);
   const sheet = id("examPrintSheet");
   const titleSuffix = includeAnswers ? "（教師解答卷）" : "";
+  const bodyWrap = element("div", twoCol ? "exam-columns-2" : "");
+  bodyWrap.append(...paperQuestions(activePaper.questions, includeAnswers));
+
   const nodes = [
     element("h1", "", `${activePaper.title}${titleSuffix}`),
     element("p", "exam-print-meta", "班級：________　座號：______　姓名：____________　分數：________"),
-    ...paperQuestions(activePaper.questions, includeAnswers)
+    bodyWrap
   ];
   if (includeAnswers) {
     const keyBox = element("div", "exam-print-key-box");
     keyBox.append(element("strong", "", "【標準答案一覽】 "));
     keyBox.append(document.createTextNode(activePaper.questions.map(q => `${q.number}.${q.correct}`).join("　")));
     nodes.push(keyBox);
+  }
+  if (attachCard) {
+    const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title);
+    const cardSection = element("div", "exam-attached-card-section");
+    cardSection.append(element("div", "exam-cut-line", "✂️ - - - - - - - 沿此虛線撕下交回（或整張直接對準黑框掃描） - - - - - - -"));
+    const cardImg = element("img", "exam-attached-card-img");
+    cardImg.src = card.dataUrl;
+    cardImg.alt = card.label;
+    cardImg.style.width = `${card.widthMm}mm`;
+    cardSection.append(cardImg);
+    nodes.push(cardSection);
   }
   sheet.replaceChildren(...nodes);
   await Promise.all([...sheet.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
@@ -1016,6 +1037,23 @@ function downloadWordExam(includeAnswers = false) {
       </div>`;
   }
 
+  const twoCol = Boolean(id("examTwoColumnPrint")?.checked);
+  const attachCard = !includeAnswers && Boolean(id("examAttachCard")?.checked);
+  let attachedCardSectionHtml = "";
+  if (attachCard) {
+    const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title);
+    attachedCardSectionHtml = `
+      <br clear="all" style="page-break-before:auto;mso-break-type:section-break" />
+      <div class="SectionCard">
+        <div style="border-top:1.5pt dashed #64748b;margin:10pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9.5pt;color:#475569;">
+          ✂️ 沿此虛線撕下交回（或整張直接對準四角黑框掃描讀卡）
+        </div>
+        <div style="text-align:center;">
+          <img src="${card.dataUrl}" width="${Math.round(card.widthMm * 3.78)}" style="width:${card.widthMm}mm;height:auto;" />
+        </div>
+      </div>`;
+  }
+
   const suffixLabel = includeAnswers ? "教師卷_含答案" : "學生卷_不含答案";
   const docHtml = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
@@ -1025,19 +1063,28 @@ function downloadWordExam(includeAnswers = false) {
   <meta charset="utf-8">
   <title>${escapeXmlHtml(activePaper.title)}_${suffixLabel}</title>
   <style>
-    @page Section1 { size: 21cm 29.7cm; margin: 1.7cm 1.7cm 1.7cm 1.7cm; }
-    div.Section1 { page: Section1; font-family: "Microsoft JhengHei", "PMingLiU", sans-serif; font-size: 11pt; line-height: 1.55; color: #000; }
-    h1 { text-align: center; font-size: 15pt; margin: 0 0 6pt 0; }
-    .meta { text-align: center; font-size: 10.5pt; margin-bottom: 12pt; color: #111; }
+    @page SectionHeader { size: 21cm 29.7cm; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
+    @page SectionBody { size: 21cm 29.7cm; margin: 1.5cm 1.5cm 1.5cm 1.5cm; ${twoCol ? "mso-columns: 2 even 0.7cm;" : ""} }
+    @page SectionCard { size: 21cm 29.7cm; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
+    body { font-family: "Microsoft JhengHei", "PMingLiU", sans-serif; font-size: 10.5pt; line-height: 1.48; color: #000; }
+    div.SectionHeader { page: SectionHeader; }
+    div.SectionBody { page: SectionBody; ${twoCol ? "column-count: 2; column-gap: 0.7cm;" : ""} }
+    div.SectionCard { page: SectionCard; }
+    h1 { text-align: center; font-size: 15pt; margin: 0 0 4pt 0; }
+    .meta { text-align: center; font-size: 10pt; margin-bottom: 10pt; color: #111; }
   </style>
 </head>
 <body>
-  <div class="Section1">
+  <div class="SectionHeader">
     <h1>${escapeXmlHtml(activePaper.title)}${includeAnswers ? "（教師解答卷）" : ""}</h1>
     <div class="meta">班級：________　座號：______　姓名：____________　分數：________</div>
+  </div>
+  <br clear="all" style="page-break-before:auto;mso-break-type:section-break" />
+  <div class="SectionBody">
     ${questionsHtml}
     ${answerSectionHtml}
   </div>
+  ${attachedCardSectionHtml}
 </body>
 </html>`;
 
