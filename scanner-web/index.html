@@ -180,10 +180,24 @@
             <div id="examSuccessBanner" hidden class="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-800"></div>
             <h2 class="font-bold text-slate-800">新版試卷預覽</h2>
             <p class="text-sm text-slate-700">新版正解：<strong id="examNewKey" class="font-mono text-indigo-700"></strong></p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1.5">
+                <div class="text-xs font-extrabold text-slate-700">📝 學生用試卷（不含答案）</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button id="examDownloadWord" type="button" class="rounded-lg bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">📄 下載學生卷 (.doc)</button>
+                  <button id="examPrint" type="button" class="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-800">🖨️ 列印／存 PDF</button>
+                </div>
+              </div>
+              <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5 space-y-1.5">
+                <div class="text-xs font-extrabold text-blue-800">✅ 教師用解答卷（含藍色答案＋解答表）</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button id="examDownloadWordWithAnswers" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">📄 下載教師卷 (.doc)</button>
+                  <button id="examPrintWithAnswers" type="button" class="rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">🖨️ 列印／存 PDF</button>
+                </div>
+              </div>
+            </div>
             <div class="flex flex-wrap gap-2">
-              <button id="examDownloadWord" type="button" class="rounded-lg bg-indigo-700 hover:bg-indigo-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm">📄 下載新考卷（Word .doc）</button>
-              <button id="examPrint" type="button" class="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-sm font-bold text-slate-800">🖨️ 列印／另存 A4 PDF</button>
-              <button id="examApplyVersion" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-sm font-bold text-white">🔄 重新同步至讀卡設定</button>
+              <button id="examApplyVersion" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">🔄 重新同步至讀卡設定</button>
             </div>
             <div id="examPreviewQuestions" class="rounded-lg border border-slate-200 p-3"></div>
           </div>

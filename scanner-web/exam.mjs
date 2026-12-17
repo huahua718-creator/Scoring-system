@@ -124,26 +124,18 @@ async function extractDocx(file) {
   }
 
   const docXml = parser.parseFromString(await docFile.async("text"), "application/xml");
-  const paragraphs = Array.from(docXml.getElementsByTagNameNS("*", "p"));
+  const bodyNode = docXml.getElementsByTagNameNS("*", "body")[0] || docXml.documentElement;
   const lines = [];
+  const tables = [];
 
-  for (const p of paragraphs) {
+  const extractParagraphText = (pNode) => {
     let line = "";
     const walk = node => {
       if (!node || node.nodeType !== 1) return;
       const local = node.localName;
-      if (local === "t") {
-        line += node.textContent || "";
-        return;
-      }
-      if (local === "tab") {
-        line += " ";
-        return;
-      }
-      if (local === "br") {
-        line += "\n";
-        return;
-      }
+      if (local === "t") { line += node.textContent || ""; return; }
+      if (local === "tab") { line += " "; return; }
+      if (local === "br") { line += "\n"; return; }
       if (local === "blip") {
         const rId = node.getAttribute("r:embed") || node.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
         if (rId) line += ` [[IMG:${rId}]] `;
@@ -156,8 +148,48 @@ async function extractDocx(file) {
       }
       for (const child of node.childNodes) walk(child);
     };
-    walk(p);
-    if (line.trim()) lines.push(line.trim());
+    walk(pNode);
+    return line.trim();
+  };
+
+  const serializeDocxTable = (tblNode) => {
+    const trNodes = Array.from(tblNode.childNodes).filter(n => n.nodeType === 1 && n.localName === "tr");
+    if (!trNodes.length) return "";
+    const rowsHtml = trNodes.map(tr => {
+      const tcNodes = Array.from(tr.childNodes).filter(n => n.nodeType === 1 && n.localName === "tc");
+      const cellsHtml = tcNodes.map(tc => {
+        let colspan = 1;
+        const tcPr = Array.from(tc.childNodes).find(n => n.nodeType === 1 && n.localName === "tcPr");
+        if (tcPr) {
+          const gridSpan = Array.from(tcPr.childNodes).find(n => n.nodeType === 1 && n.localName === "gridSpan");
+          if (gridSpan) {
+            const val = parseInt(gridSpan.getAttribute("w:val") || gridSpan.getAttribute("val") || "1", 10);
+            if (val > 1) colspan = val;
+          }
+        }
+        const ps = Array.from(tc.getElementsByTagNameNS("*", "p"));
+        const cellText = ps.map(extractParagraphText).filter(Boolean).join("<br>");
+        const spanAttr = colspan > 1 ? ` colspan="${colspan}"` : "";
+        return `<td${spanAttr} style="border:1px solid #334155;padding:4px 8px;text-align:center;">${escapeXmlHtml(cellText).replace(/&lt;br&gt;/g, "<br>")}</td>`;
+      }).join("");
+      return `<tr>${cellsHtml}</tr>`;
+    }).join("");
+    return `<table class="exam-paper-table" style="border-collapse:collapse;margin:6pt auto;">${rowsHtml}</table>`;
+  };
+
+  for (const child of Array.from(bodyNode.childNodes)) {
+    if (child.nodeType !== 1) continue;
+    if (child.localName === "p") {
+      const text = extractParagraphText(child);
+      if (text) lines.push(text);
+    } else if (child.localName === "tbl") {
+      const tblHtml = serializeDocxTable(child);
+      if (tblHtml) {
+        const tblIdx = tables.length;
+        tables.push(tblHtml);
+        lines.push(`[[TBL:${tblIdx}]]`);
+      }
+    }
   }
 
   const rawText = lines.join("\n");
@@ -165,32 +197,53 @@ async function extractDocx(file) {
   if (!parsed.length) return [];
 
   const imgTokenRe = /\[\[IMG:([^\]]+)\]\]/g;
+  const tblTokenRe = /\[\[TBL:(\d+)\]\]/g;
   const extractTokens = str => {
-    const ids = [];
-    const cleaned = String(str || "").replace(imgTokenRe, (_, rId) => {
-      ids.push(rId.trim());
-      return "";
-    }).replace(/[ \t]{2,}/g, " ").trim();
-    return { cleaned, ids };
+    const imgIds = [];
+    const tblIndices = [];
+    const cleaned = String(str || "")
+      .replace(imgTokenRe, (_, rId) => { imgIds.push(rId.trim()); return ""; })
+      .replace(tblTokenRe, (_, idx) => { tblIndices.push(Number(idx)); return ""; })
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return { cleaned, imgIds, tblIndices };
   };
 
   for (const q of parsed) {
+    if (q.groupStem) {
+      const grpRes = extractTokens(q.groupStem);
+      q.groupStem = grpRes.cleaned;
+      if (grpRes.imgIds.length) {
+        const fig = await loadDocxImage(grpRes.imgIds[0], 1300);
+        if (fig) q.groupFigure = fig;
+      }
+      if (grpRes.tblIndices.length) {
+        q.groupTableHtml = grpRes.tblIndices.map(i => tables[i] || "").join("");
+      }
+    }
+
     const stemRes = extractTokens(q.stem);
     q.stem = stemRes.cleaned;
-    if (stemRes.ids.length) {
-      const fig = await loadDocxImage(stemRes.ids[0], 1300);
+    if (stemRes.imgIds.length) {
+      const fig = await loadDocxImage(stemRes.imgIds[0], 1300);
       if (fig) {
         q.figure = fig;
         q.figureRequired = true;
       }
     }
+    if (stemRes.tblIndices.length) {
+      q.tableHtml = stemRes.tblIndices.map(i => tables[i] || "").join("");
+      q.figureRequired = false;
+    }
+
     q.optionFigures = [];
     for (let i = 0; i < q.options.length; i++) {
       const optRes = extractTokens(q.options[i]);
       q.options[i] = optRes.cleaned;
       let optFig = "";
-      if (optRes.ids.length) {
-        optFig = await loadDocxImage(optRes.ids[0], 700);
+      if (optRes.imgIds.length) {
+        optFig = await loadDocxImage(optRes.imgIds[0], 700);
       }
       q.optionFigures.push(optFig);
     }
@@ -637,15 +690,15 @@ function createPreview(target) {
     preview = { title, questions: arrangeExam(questions, target) };
     id("examPreview").hidden = false;
     id("examNewKey").textContent = preview.questions.map((q, i) => `${i + 1}.${q.correct}`).join("　");
-    id("examPreviewQuestions").replaceChildren(...paperQuestions(preview.questions));
+    id("examPreviewQuestions").replaceChildren(...paperQuestions(preview.questions, true));
 
     // 自動套用新版題數、配分與每題正解到讀卡設定！
     let autoMsg = "";
     try {
       const synced = syncDraftToScannerSetup(title, preview.questions, true);
       autoMsg = synced
-        ? `✅ 試卷處理成功！已自動載入 ${preview.questions.length} 題與每題新版正解至讀卡設定，您可直接下載新考卷列印，或立即產生 6 碼接力碼給手機讀卡！`
-        : "✅ 新版試卷已產生！（目前已有已掃描的讀卡紀錄，請先完成該批讀卡後再按「重新套用到讀卡設定」）";
+        ? `✅ 試卷處理成功！已自動載入 ${preview.questions.length} 題與每題新版正解至讀卡設定，下方可分別下載／列印「學生卷（不含答案）」與「教師卷（含答案）」，或立即產生 6 碼接力碼給手機讀卡！`
+        : "✅ 新版試卷已產生！（目前已有已掃描的讀卡紀錄，請先完成該批讀卡後再按「重新同步至讀卡設定」）";
     } catch (syncErr) {
       autoMsg = `✅ 新版試卷已產生！（自動套用提醒：${syncErr.message}）`;
     }
@@ -661,16 +714,49 @@ function createPreview(target) {
   }
 }
 
-function paperQuestions(questions) {
+function paperQuestions(questions, includeAnswers = false) {
   return questions.map(question => {
     const article = element("article", "exam-paper-question");
-    article.append(element("h2", "", `${question.number}. ${question.stem}`));
+    if (question.groupLabel || question.groupStem || question.groupFigure || question.groupTableHtml) {
+      const grp = element("div", "exam-paper-group");
+      if (question.groupLabel) grp.append(element("div", "exam-paper-group-label", question.groupLabel));
+      if (question.groupStem) grp.append(element("div", "exam-paper-group-stem", question.groupStem));
+      if (question.groupFigure) {
+        const gImg = element("img", "exam-paper-figure");
+        gImg.src = question.groupFigure;
+        gImg.alt = "題組共用圖";
+        grp.append(gImg);
+      }
+      if (question.groupTableHtml) {
+        const gTbl = element("div", "exam-paper-table-wrap");
+        gTbl.innerHTML = question.groupTableHtml;
+        grp.append(gTbl);
+      }
+      article.append(grp);
+    }
+
+    const heading = element("h2", "");
+    heading.append(document.createTextNode(`${question.number}. `));
+    if (includeAnswers) {
+      heading.append(element("span", "exam-ans-mark", `(${question.correct || " "})`));
+    } else {
+      heading.append(element("span", "exam-ans-blank", "(　　)"));
+    }
+    heading.append(document.createTextNode(` ${question.stem}`));
+    article.append(heading);
+
     if (question.figure) {
       const image = element("img", "exam-paper-figure");
       image.src = question.figure;
       image.alt = `第 ${question.number} 題圖表`;
       article.append(image);
     }
+    if (question.tableHtml) {
+      const tblWrap = element("div", "exam-paper-table-wrap");
+      tblWrap.innerHTML = question.tableHtml;
+      article.append(tblWrap);
+    }
+
     const options = element("ol", "exam-paper-options");
     options.type = "A";
     question.options.forEach((option, idx) => {
@@ -690,11 +776,23 @@ function paperQuestions(questions) {
   });
 }
 
-async function printExam() {
+async function printExam(includeAnswers = false) {
   const activePaper = preview || version;
   if (!activePaper) return;
   const sheet = id("examPrintSheet");
-  sheet.replaceChildren(element("h1", "", activePaper.title), ...paperQuestions(activePaper.questions));
+  const titleSuffix = includeAnswers ? "（教師解答卷）" : "";
+  const nodes = [
+    element("h1", "", `${activePaper.title}${titleSuffix}`),
+    element("p", "exam-print-meta", "班級：________　座號：______　姓名：____________　分數：________"),
+    ...paperQuestions(activePaper.questions, includeAnswers)
+  ];
+  if (includeAnswers) {
+    const keyBox = element("div", "exam-print-key-box");
+    keyBox.append(element("strong", "", "【標準答案一覽】 "));
+    keyBox.append(document.createTextNode(activePaper.questions.map(q => `${q.number}.${q.correct}`).join("　")));
+    nodes.push(keyBox);
+  }
+  sheet.replaceChildren(...nodes);
   await Promise.all([...sheet.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
   window.print();
 }
@@ -708,62 +806,87 @@ function escapeXmlHtml(str) {
     .replace(/\n/g, "<br>");
 }
 
-function downloadWordExam() {
+function downloadWordExam(includeAnswers = false) {
   const activePaper = preview || version;
   if (!activePaper) {
     status("請先匯入並產生新版試卷再下載。", true);
     return;
   }
   const questionsHtml = activePaper.questions.map(q => {
+    let grpHtml = "";
+    if (q.groupLabel || q.groupStem || q.groupFigure || q.groupTableHtml) {
+      grpHtml = `<div style="margin:10pt 0 6pt 0;padding:6pt 8pt;border-left:3px solid #334155;background:#f8fafc;">
+        ${q.groupLabel ? `<div style="font-weight:bold;margin-bottom:3pt;">${escapeXmlHtml(q.groupLabel)}</div>` : ""}
+        ${q.groupStem ? `<div style="margin-bottom:4pt;">${escapeXmlHtml(q.groupStem)}</div>` : ""}
+        ${q.groupFigure ? `<div style="text-align:center;margin:4pt 0;"><img src="${q.groupFigure}" style="max-width:14cm;max-height:8cm;" /></div>` : ""}
+        ${q.groupTableHtml || ""}
+      </div>`;
+    }
+    const ansBracket = includeAnswers
+      ? `<span style="color:#1d4ed8;font-weight:bold;">( ${escapeXmlHtml(q.correct || " ")} )</span>`
+      : `(　　)`;
     const figHtml = q.figure
-      ? `<div style="margin:6pt 0;"><img src="${q.figure}" style="max-width:14cm;max-height:9cm;" /></div>`
+      ? `<div style="text-align:center;margin:6pt 0;"><img src="${q.figure}" style="max-width:14cm;max-height:9cm;" /></div>`
       : "";
-    const optsHtml = q.options.map((opt, idx) => {
-      const optFig = q.optionFigures && q.optionFigures[idx]
-        ? `<div style="margin-top:3pt;"><img src="${q.optionFigures[idx]}" style="max-width:7cm;max-height:4.5cm;" /></div>`
-        : "";
-      return `<div style="margin:2pt 0 3pt 18pt;">(${LETTERS[idx]}) ${escapeXmlHtml(opt)}${optFig}</div>`;
-    }).join("");
-    return `<div style="margin-bottom:10pt;page-break-inside:avoid;">
-      <div style="font-weight:bold;margin-bottom:3pt;">${q.number}. ${escapeXmlHtml(q.stem)}</div>
+    const tblHtml = q.tableHtml ? `<div style="margin:6pt 0;">${q.tableHtml}</div>` : "";
+    const hasOptFigs = Array.isArray(q.optionFigures) && q.optionFigures.some(Boolean);
+    const allShort = !hasOptFigs && q.options.every(o => String(o || "").length <= 16);
+    const optsHtml = allShort
+      ? `<div style="margin:3pt 0 2pt 22pt;">${q.options.map((opt, idx) => `(${LETTERS[idx]})${escapeXmlHtml(opt)}`).join("　　")}</div>`
+      : q.options.map((opt, idx) => {
+          const optFig = q.optionFigures && q.optionFigures[idx]
+            ? `<div style="margin-top:3pt;"><img src="${q.optionFigures[idx]}" style="max-width:7cm;max-height:4.5cm;" /></div>`
+            : "";
+          return `<div style="margin:2pt 0 3pt 22pt;">(${LETTERS[idx]}) ${escapeXmlHtml(opt)}${optFig}</div>`;
+        }).join("");
+    return `${grpHtml}<div style="margin-bottom:9pt;page-break-inside:avoid;">
+      <div style="margin-bottom:3pt;"><b>${q.number}.</b> ${ansBracket} ${escapeXmlHtml(q.stem)}</div>
       ${figHtml}
+      ${tblHtml}
       ${optsHtml}
     </div>`;
   }).join("");
 
-  const answerRows = activePaper.questions
-    .map(q => `<td style="border:1px solid #999;padding:4pt 6pt;text-align:center;"><b>${q.number}</b><br>${q.correct}</td>`)
-    .reduce((acc, cell, i) => {
-      const rowIdx = Math.floor(i / 10);
-      if (!acc[rowIdx]) acc[rowIdx] = [];
-      acc[rowIdx].push(cell);
-      return acc;
-    }, [])
-    .map(cells => `<tr>${cells.join("")}</tr>`)
-    .join("");
+  let answerSectionHtml = "";
+  if (includeAnswers) {
+    const answerRows = activePaper.questions
+      .map(q => `<td style="border:1px solid #999;padding:4pt 6pt;text-align:center;"><b>${q.number}</b><br><span style="color:#1d4ed8;font-weight:bold;">${q.correct}</span></td>`)
+      .reduce((acc, cell, i) => {
+        const rowIdx = Math.floor(i / 10);
+        if (!acc[rowIdx]) acc[rowIdx] = [];
+        acc[rowIdx].push(cell);
+        return acc;
+      }, [])
+      .map(cells => `<tr>${cells.join("")}</tr>`)
+      .join("");
+    answerSectionHtml = `
+      <div style="margin-top:16pt;padding-top:10pt;border-top:1px dashed #94a3b8;page-break-inside:avoid;">
+        <h2 style="font-size:12pt;margin:0 0 6pt 0;">教師用標準答案總表（共 ${activePaper.questions.length} 題）</h2>
+        <table style="border-collapse:collapse;">${answerRows}</table>
+      </div>`;
+  }
 
+  const suffixLabel = includeAnswers ? "教師卷_含答案" : "學生卷_不含答案";
   const docHtml = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
       xmlns="http://www.w3.org/TR/REC-html40">
 <head>
   <meta charset="utf-8">
-  <title>${escapeXmlHtml(activePaper.title)}</title>
+  <title>${escapeXmlHtml(activePaper.title)}_${suffixLabel}</title>
   <style>
-    @page Section1 { size: 21cm 29.7cm; margin: 1.8cm 1.8cm 1.8cm 1.8cm; }
-    div.Section1 { page: Section1; font-family: "Microsoft JhengHei", "PMingLiU", sans-serif; font-size: 11pt; line-height: 1.5; color: #000; }
-    h1 { text-align: center; font-size: 16pt; margin: 0 0 8pt 0; }
-    .meta { text-align: center; font-size: 10.5pt; margin-bottom: 14pt; color: #333; }
+    @page Section1 { size: 21cm 29.7cm; margin: 1.7cm 1.7cm 1.7cm 1.7cm; }
+    div.Section1 { page: Section1; font-family: "Microsoft JhengHei", "PMingLiU", sans-serif; font-size: 11pt; line-height: 1.55; color: #000; }
+    h1 { text-align: center; font-size: 15pt; margin: 0 0 6pt 0; }
+    .meta { text-align: center; font-size: 10.5pt; margin-bottom: 12pt; color: #111; }
   </style>
 </head>
 <body>
   <div class="Section1">
-    <h1>${escapeXmlHtml(activePaper.title)}</h1>
+    <h1>${escapeXmlHtml(activePaper.title)}${includeAnswers ? "（教師解答卷）" : ""}</h1>
     <div class="meta">班級：________　座號：______　姓名：____________　分數：________</div>
     ${questionsHtml}
-    <br clear="all" style="page-break-before:always" />
-    <h2 style="font-size:13pt;">教師用標準答案表（${escapeXmlHtml(activePaper.title)}｜共 ${activePaper.questions.length} 題）</h2>
-    <table style="border-collapse:collapse;margin-top:8pt;">${answerRows}</table>
+    ${answerSectionHtml}
   </div>
 </body>
 </html>`;
@@ -773,12 +896,12 @@ function downloadWordExam() {
   const a = document.createElement("a");
   const safeName = activePaper.title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60) || "新版試卷";
   a.href = url;
-  a.download = `${safeName}_新版試卷.doc`;
+  a.download = `${safeName}_${suffixLabel}.doc`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 3000);
-  status(`✅ 已下載「${safeName}_新版試卷.doc」（內含學生卷與最後一頁教師解答表，可用 Word 直接開啟編輯列印）。`, false, true);
+  status(`✅ 已下載「${safeName}_${suffixLabel}.doc」，可直接用 Word 開啟編輯列印！`, false, true);
 }
 
 function renderVersion() {
@@ -851,9 +974,13 @@ export function setupExamWorkflow() {
   id("examPaperTitle").oninput = invalidatePreview;
   id("examBalance").onclick = () => createPreview(null);
   id("examApplyCustom").onclick = () => createPreview(id("examTargetKey").value);
-  id("examPrint").onclick = () => printExam().catch(error => status(error.message, true));
+  id("examPrint").onclick = () => printExam(false).catch(error => status(error.message, true));
+  const printWithAnsBtn = id("examPrintWithAnswers");
+  if (printWithAnsBtn) printWithAnsBtn.onclick = () => printExam(true).catch(error => status(error.message, true));
   const dlWordBtn = id("examDownloadWord");
-  if (dlWordBtn) dlWordBtn.onclick = downloadWordExam;
+  if (dlWordBtn) dlWordBtn.onclick = () => downloadWordExam(false);
+  const dlWordAnsBtn = id("examDownloadWordWithAnswers");
+  if (dlWordAnsBtn) dlWordAnsBtn.onclick = () => downloadWordExam(true);
   id("examApplyVersion").onclick = applyVersion;
   id("examDetachVersion").onclick = () => {
     if (window.scannerExamBridge.hasRecords()) return status("請先完成目前這批讀卡，再解除試卷版本。", true);

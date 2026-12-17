@@ -5,6 +5,16 @@
 .exam-paper-options li { margin-block: .18rem; white-space: pre-wrap; }
 .exam-paper-figure { display: block; max-width: 100%; max-height: 110mm; object-fit: contain; margin-block: .5rem; }
 .exam-paper-option-figure { display: block; max-width: 100%; max-height: 55mm; object-fit: contain; margin-top: .35rem; border-radius: .35rem; }
+.exam-paper-group { margin: .8rem 0 .6rem; padding: .6rem .8rem; border-left: 3px solid #334155; background: #f8fafc; border-radius: .35rem; }
+.exam-paper-group-label { font-weight: 700; margin-bottom: .25rem; color: #0f172a; }
+.exam-paper-group-stem { white-space: pre-wrap; margin-bottom: .35rem; }
+.exam-paper-table-wrap { overflow-x: auto; margin-block: .5rem; }
+.exam-paper-table { border-collapse: collapse; margin-inline: auto; font-size: .92em; }
+.exam-paper-table td, .exam-paper-table th { border: 1px solid #334155; padding: .28rem .55rem; text-align: center; }
+.exam-ans-mark { color: #1d4ed8; font-weight: 800; }
+.exam-ans-blank { color: #334155; font-weight: 600; }
+.exam-print-meta { text-align: center; font-size: 10.5pt; margin: 0 0 12pt; }
+.exam-print-key-box { margin-top: 14pt; padding-top: 8pt; border-top: 1px dashed #64748b; font-size: 10.5pt; break-inside: avoid; }
 #examReport { scroll-margin-top: 8rem; }
 
 @page { size: A4 portrait; margin: 17mm 17mm 18mm; }
