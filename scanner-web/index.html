@@ -142,8 +142,8 @@
             <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold text-slate-700">下載答案卡 PDF</a>
           </div>
           <p class="text-xs text-slate-600">答案卡請用 A4、100% 原尺寸列印。</p>
-          <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱</label>
-          <input id="examPaperTitle" maxlength="200" type="text" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱（同步至下方測驗名稱／範圍）</label>
+          <input id="examPaperTitle" maxlength="200" type="text" oninput="syncExamTitleToScope(this.value)" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
           <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
             <label for="teacherNameInput" class="text-xs font-bold text-slate-600 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
             <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs border border-slate-300 rounded px-2 py-1 bg-white">
@@ -570,6 +570,13 @@
          TAB 3: 整班暫存、基本統計、Excel 匯出與試算表上傳
     ========================================================== -->
     <section id="tab-stats" class="tab-pane space-y-3">
+      <section id="reviewHistoryPanel" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2 shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs sm:text-sm font-extrabold text-indigo-950">🕒 最近產生的雲端檢討頁（30 天內隨時可開／隔天檢討直接點）</div>
+        </div>
+        <div id="reviewHistoryList" class="space-y-1.5"></div>
+      </section>
+
       <section id="examReport" hidden class="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         <h2 id="examReportHeading" class="text-base font-bold text-slate-900"></h2>
         <div id="examReviewActions" hidden class="flex flex-wrap gap-2">
@@ -1530,17 +1537,24 @@
       persistSetupState();
     }
 
+    function syncExamTitleToScope(val) {
+      const nameEl = document.getElementById("examNameInput");
+      if (nameEl && nameEl.value !== val) {
+        nameEl.value = val;
+        persistSetupState();
+      }
+    }
+
     function renderAnswerKeyGrid() {
       const grid = document.getElementById("answerKeyGrid");
       const { map } = getQuestionPointsMap();
       let setCount = 0;
-      let html = "";
-      for (let q = 1; q <= 40; q++) {
+      const renderItem = (q) => {
         const cur = answerKey[String(q)] || "";
         if (cur) setCount++;
         const pts = map[q];
         const scored = pts !== undefined;
-        html += `
+        return `
           <div class="flex items-center justify-between px-2 py-1 rounded-lg border ${scored ? "bg-white border-slate-200" : "bg-slate-100 border-slate-200 opacity-55"}">
             <div class="flex items-center gap-1.5 min-w-[66px]">
               <span class="text-xs font-extrabold text-slate-700 w-6 text-right">${q}.</span>
@@ -1551,8 +1565,12 @@
             </div>
           </div>
         `;
-      }
-      grid.innerHTML = html;
+      };
+      // 筆電雙欄時改為左欄直排 1~20、右欄直排 21~40，與實體答案卡一致
+      let leftHtml = "", rightHtml = "";
+      for (let q = 1; q <= 20; q++) leftHtml += renderItem(q);
+      for (let q = 21; q <= 40; q++) rightHtml += renderItem(q);
+      grid.innerHTML = `<div class="space-y-1.5">${leftHtml}</div><div class="space-y-1.5">${rightHtml}</div>`;
       document.getElementById("ansKeySetCount").innerText = setCount;
     }
 
@@ -2150,9 +2168,18 @@
       const first = ranked.find(bubble => hasInk(bubble, 0));
       if (!first) return { val: "", status: "BLANK", scored };
 
-      // Judge each additional mark on its own evidence. Two filled ovals count
-      // even when the pencil strokes are substantially different in darkness.
-      const marked = [first, ...ranked.filter(bubble => bubble !== first && hasInk(bubble, 0.03))];
+      // 防止未塗選項因中央印字(A~E)偏深或淺陰影誤判為複選：
+      // 第二格除了需通過較嚴格的次選門檻，還必須與最深主答案暗度夠接近（>= 主答案 55%）或本身極黑（>= 0.48）
+      const marked = [
+        first,
+        ...ranked.filter(bubble => {
+          if (bubble === first) return false;
+          if (!hasInk(bubble, 0.06)) return false;
+          const strongEnough = bubble.meanDarkness >= 0.48 || bubble.meanDarkness >= first.meanDarkness * 0.55;
+          const clearlyAboveBg = (bubble.meanDarkness - background) >= 0.14;
+          return strongEnough && clearlyAboveBg;
+        })
+      ];
       return { val: first.val, status: marked.length > 1 ? "MULTI" : "OK", scored, marked };
     }
 

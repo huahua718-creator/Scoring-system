@@ -23,7 +23,13 @@
     nav { margin-block: 1rem; }
     article { background: #fff; border: 1px solid #cfdadd; border-radius: .85rem; padding: clamp(.9rem, 3vw, 2rem); }
     article h2 { margin: 0 0 1rem; font-size: clamp(1.22rem, 3.15vw, 2.5rem); white-space: pre-wrap; overflow-wrap: anywhere; }
-    #figure { display: block; max-width: 100%; max-height: 42vh; object-fit: contain; margin: .75rem auto; }
+    #groupBox { background: #f8fafc; border-left: 4px solid #005e70; border-radius: .5rem; padding: .75rem 1rem; margin-bottom: 1rem; }
+    #groupLabel { font-weight: 800; color: #005e70; margin-bottom: .35rem; }
+    #groupStem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: clamp(1rem, 2vw, 1.45rem); }
+    #groupFigure, #figure { display: block; max-width: 100%; max-height: 42vh; object-fit: contain; margin: .75rem auto; }
+    .table-wrap { overflow-x: auto; margin: .75rem 0; }
+    .table-wrap table { border-collapse: collapse; margin: 0 auto; font-size: clamp(.95rem, 1.8vw, 1.35rem); background: #fff; }
+    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .35rem .7rem; text-align: center; }
     .options { display: grid; gap: .6rem; margin-block: 1rem; }
     .choice { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: .7rem; padding: .65rem .75rem; border: 2px solid #e0e8ea; border-radius: .6rem; font-size: clamp(1rem, 2.2vw, 1.65rem); }
     .choice.is-correct { background: #ecf8ee; border-color: #20834a; }
@@ -50,12 +56,23 @@
       <nav aria-label="切換題目">
         <button type="button" id="previous">上一題</button>
         <button type="button" id="next">下一題</button>
+        <label for="sortSelect">排序 <select id="sortSelect">
+          <option value="number">依題號順序</option>
+          <option value="wrong">依錯誤率（高→低）</option>
+        </select></label>
         <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
         <button type="button" id="showCorrect" aria-pressed="false">顯示正解</button>
       </nav>
       <article aria-labelledby="stem">
+        <div id="groupBox" hidden>
+          <div id="groupLabel"></div>
+          <div id="groupStem"></div>
+          <img id="groupFigure" hidden alt="題組共用圖">
+          <div id="groupTable" class="table-wrap" hidden></div>
+        </div>
         <h2 id="stem" tabindex="-1"></h2>
         <img id="figure" hidden alt="題目圖表">
+        <div id="tableBox" class="table-wrap" hidden></div>
         <div class="options" id="options"></div>
         <p class="meta" id="answerMeta" role="status"></p>
       </article>

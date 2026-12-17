@@ -21,6 +21,58 @@ const SCREEN_TARGETS = {
 
 const LS_ROOM_KEY = "omr_screen_push_room_v1";
 const LS_CLIENT_ID_KEY = "omr_screen_push_client_id_v1";
+const LS_REVIEW_HISTORY_KEY = "omr_cloud_review_history_v1";
+
+function saveReviewHistoryEntry(title, date, reviewUrl) {
+  try {
+    const list = JSON.parse(localStorage.getItem(LS_REVIEW_HISTORY_KEY) || "[]");
+    const next = [
+      { title: String(title || "逐題檢討"), date: String(date || ""), url: reviewUrl, savedAt: new Date().toISOString() },
+      ...(Array.isArray(list) ? list.filter(item => item && item.url !== reviewUrl) : [])
+    ].slice(0, 20);
+    localStorage.setItem(LS_REVIEW_HISTORY_KEY, JSON.stringify(next));
+    renderReviewHistoryPanel();
+  } catch {}
+}
+
+function renderReviewHistoryPanel() {
+  const box = id("reviewHistoryPanel");
+  const listEl = id("reviewHistoryList");
+  if (!box || !listEl) return;
+  let items = [];
+  try { items = JSON.parse(localStorage.getItem(LS_REVIEW_HISTORY_KEY) || "[]"); } catch {}
+  if (!Array.isArray(items) || !items.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  listEl.replaceChildren(...items.slice(0, 8).map(item => {
+    const row = document.createElement("div");
+    row.className = "flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs";
+    const info = document.createElement("div");
+    info.className = "min-w-0 flex-1 truncate font-semibold text-slate-700";
+    info.textContent = `${item.date ? item.date + "｜" : ""}${item.title}`;
+    const actions = document.createElement("div");
+    actions.className = "flex items-center gap-1.5 shrink-0";
+    const openLink = document.createElement("a");
+    openLink.href = item.url;
+    openLink.target = "_blank";
+    openLink.rel = "noopener noreferrer";
+    openLink.className = "px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold";
+    openLink.textContent = "開啟";
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold";
+    copyBtn.textContent = "複製";
+    copyBtn.onclick = () => navigator.clipboard?.writeText(item.url).then(() => {
+      copyBtn.textContent = "已複製";
+      setTimeout(() => { copyBtn.textContent = "複製"; }, 1500);
+    });
+    actions.append(openLink, copyBtn);
+    row.append(info, actions);
+    return row;
+  }));
+}
 
 function getClientId() {
   let cid = "";
@@ -68,21 +120,44 @@ export async function publishCloudReview(report) {
   if (!resp.ok || !data.success || !data.token) {
     throw new Error(data.message || `建立雲端檢討頁失敗（HTTP ${resp.status}）`);
   }
-  return { cloudToken: data.token, reviewUrl: buildCloudReviewUrl(data.token) };
+  const reviewUrl = buildCloudReviewUrl(data.token);
+  saveReviewHistoryEntry(report.title, report.date, reviewUrl);
+  return { cloudToken: data.token, reviewUrl };
 }
 
 export function buildLocalReviewReport(setupData, records, examQuestions) {
   const choices = LETTERS;
   const allowed = new Map();
+  const groupShared = new Map();
+  (Array.isArray(examQuestions) ? examQuestions : []).forEach(q => {
+    if (Array.isArray(q.groupRange) && q.groupRange.length === 2 &&
+        (q.groupLabel || q.groupStem || q.groupFigure || q.groupTableHtml)) {
+      const payload = {
+        groupLabel: String(q.groupLabel || ""),
+        groupStem: String(q.groupStem || ""),
+        groupFigure: String(q.groupFigure || ""),
+        groupTableHtml: String(q.groupTableHtml || "")
+      };
+      for (let n = q.groupRange[0]; n <= q.groupRange[1]; n++) groupShared.set(n, payload);
+    }
+  });
+
   (Array.isArray(examQuestions) ? examQuestions : []).forEach(q => {
     const num = Number(q.number);
     if (!Number.isInteger(num) || num < 1 || num > 40) return;
+    const shared = groupShared.get(num) || {};
     allowed.set(num, {
       number: num,
       stem: String(q.stem || ""),
       options: Array.isArray(q.options) ? q.options.slice(0, 5) : ["", "", "", "", ""],
+      optionFigures: Array.isArray(q.optionFigures) ? q.optionFigures.slice(0, 5).map(f => String(f || "")) : [],
       correct: String((setupData.answerKey || {})[num] || q.correct || ""),
-      figure: String(q.figure || "")
+      figure: String(q.figure || ""),
+      tableHtml: String(q.tableHtml || ""),
+      groupLabel: String(q.groupLabel || shared.groupLabel || ""),
+      groupStem: String(q.groupStem || shared.groupStem || ""),
+      groupFigure: String(q.groupFigure || shared.groupFigure || ""),
+      groupTableHtml: String(q.groupTableHtml || shared.groupTableHtml || "")
     });
   });
 
@@ -354,6 +429,8 @@ function setupRelayAndScreenPush() {
     updateMobileRemoteShortcut(roomInput.value);
     roomInput.addEventListener("input", () => updateMobileRemoteShortcut(roomInput.value));
   }
+
+  renderReviewHistoryPanel();
 
   // 暴露雲端檢討頁發布方法給 exam.mjs 與 index.html 共用
   window.scannerCloudRelay = {

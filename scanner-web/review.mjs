@@ -2,9 +2,28 @@ import { LETTERS, scannerReviewApi } from "./exam-core.mjs";
 
 const id = name => document.getElementById(name);
 let report;
+let displayQuestions = [];
 let index = 0;
 let reveal = false;
 const select = id("questionSelect");
+const sortSelect = id("sortSelect");
+
+function applySort(mode) {
+  const list = [...(report?.questions || [])];
+  if (mode === "wrong") {
+    list.sort((a, b) => (b.wrong ?? -1) - (a.wrong ?? -1) || a.number - b.number);
+  } else {
+    list.sort((a, b) => a.number - b.number);
+  }
+  displayQuestions = list;
+  select.replaceChildren(...displayQuestions.map((question, idx) => {
+    const errText = question.wrong !== null && report.count ? `（錯 ${percent(question.wrong)}%）` : "";
+    return new Option(`第 ${question.number} 題${errText}`, idx);
+  }));
+  index = 0;
+  reveal = false;
+  render();
+}
 
 function node(tag, name, text) {
   const item = document.createElement(tag);
@@ -18,19 +37,44 @@ function percent(count) {
 }
 
 function render() {
-  const question = report.questions[index];
+  const question = displayQuestions[index];
+  if (!question) return;
   select.value = index;
   id("previous").disabled = index === 0;
-  id("next").disabled = index === report.questions.length - 1;
+  id("next").disabled = index === displayQuestions.length - 1;
   const revealButton = id("showCorrect");
   revealButton.disabled = !question.correct;
   revealButton.textContent = reveal ? "隱藏正解" : "顯示正解";
   revealButton.setAttribute("aria-pressed", String(reveal));
-  id("stem").textContent = `第 ${question.number} 題${question.stem ? "｜" + question.stem : "｜未匯入題幹"}`;
+
+  // 題組共用敘述／圖／表
+  const hasGroup = Boolean(question.groupLabel || question.groupStem || question.groupFigure || question.groupTableHtml);
+  const groupBox = id("groupBox");
+  if (groupBox) {
+    groupBox.hidden = !hasGroup;
+    id("groupLabel").textContent = question.groupLabel || "";
+    id("groupStem").textContent = question.groupStem || "";
+    const gFig = id("groupFigure");
+    gFig.hidden = !question.groupFigure;
+    if (question.groupFigure) gFig.src = question.groupFigure;
+    else gFig.removeAttribute("src");
+    const gTbl = id("groupTable");
+    gTbl.hidden = !question.groupTableHtml;
+    gTbl.innerHTML = question.groupTableHtml || "";
+  }
+
+  const errBadge = question.wrong !== null && report.count ? `（錯 ${percent(question.wrong)}%）` : "";
+  id("stem").textContent = `第 ${question.number} 題${errBadge}${question.stem ? "｜" + question.stem : "｜未匯入題幹"}`;
   const figure = id("figure");
   figure.hidden = !question.figure;
   if (question.figure) figure.src = question.figure;
   else figure.removeAttribute("src");
+
+  const tableBox = id("tableBox");
+  if (tableBox) {
+    tableBox.hidden = !question.tableHtml;
+    tableBox.innerHTML = question.tableHtml || "";
+  }
 
   const options = id("options");
   options.replaceChildren();
@@ -64,7 +108,7 @@ function render() {
 }
 
 function move(next) {
-  if (next < 0 || next >= report.questions.length || next === index) return;
+  if (next < 0 || next >= displayQuestions.length || next === index) return;
   index = next;
   reveal = false;
   render();
@@ -100,10 +144,10 @@ async function start() {
       id("loading").textContent = "這次測驗沒有可顯示的題目。";
       return;
     }
-    select.replaceChildren(...report.questions.map((question, idx) => new Option(`第 ${question.number} 題`, idx)));
     id("previous").onclick = () => move(index - 1);
     id("next").onclick = () => move(index + 1);
     select.onchange = () => move(Number(select.value));
+    if (sortSelect) sortSelect.onchange = () => applySort(sortSelect.value);
     id("showCorrect").onclick = () => { reveal = !reveal; render(); };
     addEventListener("keydown", event => {
       if (event.target.matches?.("select, input, textarea")) return;
@@ -122,7 +166,7 @@ async function start() {
         id("fullscreen").textContent = document.fullscreenElement ? "離開全螢幕" : "全螢幕";
       });
     }
-    render();
+    applySort(sortSelect ? sortSelect.value : "number");
     id("loading").hidden = true;
     id("reviewContent").hidden = false;
   } catch (error) {

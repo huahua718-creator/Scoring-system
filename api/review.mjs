@@ -43,6 +43,16 @@ export async function POST(request) {
       return jsonResponse({ success: false, message: "檢討資料缺少題目統計內容。" }, 400);
     }
 
+    const sanitizeTableHtml = (html) => {
+      if (typeof html !== "string" || !html.trim()) return "";
+      const safe = html.slice(0, 20000);
+      if (/<script|on\w+\s*=|javascript:/i.test(safe)) return "";
+      return safe;
+    };
+    const sanitizeImg = (val) => (
+      typeof val === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(val) ? val : ""
+    );
+
     // 僅儲存去識別化的班級題目統計與題幹，絕不包含學生姓名、座號或密碼
     const sanitized = {
       title: String(review.title || "逐題答題檢討").trim().slice(0, 120),
@@ -53,10 +63,15 @@ export async function POST(request) {
         stem: String(q.stem || "").slice(0, 12000),
         options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
         optionFigures: Array.isArray(q.optionFigures)
-          ? q.optionFigures.slice(0, 5).map(f => (typeof f === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(f) ? f : ""))
+          ? q.optionFigures.slice(0, 5).map(sanitizeImg)
           : [],
         correct: /^[A-E]$/.test(String(q.correct || "")) ? String(q.correct) : "",
-        figure: typeof q.figure === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(q.figure) ? q.figure : "",
+        figure: sanitizeImg(q.figure),
+        tableHtml: sanitizeTableHtml(q.tableHtml),
+        groupLabel: String(q.groupLabel || "").slice(0, 200),
+        groupStem: String(q.groupStem || "").slice(0, 12000),
+        groupFigure: sanitizeImg(q.groupFigure),
+        groupTableHtml: sanitizeTableHtml(q.groupTableHtml),
         counts: Array.isArray(q.counts) ? q.counts.slice(0, 5).map(n => Math.max(0, parseInt(n, 10) || 0)) : [0, 0, 0, 0, 0],
         blank: Math.max(0, parseInt(q.blank, 10) || 0),
         wrong: q.wrong === null || q.wrong === undefined ? null : Math.max(0, parseInt(q.wrong, 10) || 0)

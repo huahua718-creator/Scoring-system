@@ -55,14 +55,14 @@ export function pickCardProfileId(questionCount) {
 
 function drawOvalBubble(ctx, cx, cy, rx, ry, label) {
   ctx.save();
-  ctx.strokeStyle = "#334155";
-  ctx.lineWidth = Math.max(1.6, rx * 0.13);
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = Math.max(1.2, rx * 0.09);
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = "#64748b";
-  ctx.font = `700 ${Math.round(ry * 1.25)}px "Microsoft JhengHei", Arial, sans-serif`;
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = `500 ${Math.round(ry * 1.18)}px "Microsoft JhengHei", Arial, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(label, cx, cy + 0.5);
