@@ -1219,6 +1219,8 @@ export function setupExamWorkflow() {
       try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
       renderVersion();
     },
+    showReport: renderSubmittedReview,
+    showCloudReport: renderCloudReview,
     renderSubmittedReview,
     renderCloudReview
   };

@@ -2264,12 +2264,19 @@
         };
 
         const dupIdx = findDuplicateScan(record);
+        const oldRec = dupIdx >= 0 ? scannedRecords[dupIdx] : null;
+        const autoReplaceErroneous = Boolean(
+          oldRec &&
+          (needsScanReview(oldRec) || oldRec.totalScore === 0) &&
+          !needsScanReview(record) &&
+          graded.totalScore > 0
+        );
         const scoreWarning = graded.totalScore === 0
           ? "本次為 0 分。請確認答案卡有完整入鏡，且已設定正解。"
           : graded.rawScore === 0
             ? `本次原始得分為 0 分，換算後為 ${record.totalScore} 分。請確認答案卡有完整入鏡，且已設定正解。`
             : "";
-        const messages = scanConfirmationMessages(record, dupIdx, scoreWarning);
+        const messages = autoReplaceErroneous ? [] : scanConfirmationMessages(record, dupIdx, scoreWarning);
 
         if (messages.length) {
           playBeep(440, 150, 2);
@@ -2287,8 +2294,7 @@
 
     function findDuplicateScan(record, exceptIndex = -1) {
       if (!record.studentKey) return -1;
-      return scannedRecords.findIndex((other, index) => index !== exceptIndex &&
-        other.studentKey === record.studentKey && other.grade === record.grade && other.classNo === record.classNo);
+      return scannedRecords.findIndex((other, index) => index !== exceptIndex && other.studentKey === record.studentKey);
     }
 
     function scanConfirmationMessages(record, dupIdx, scoreWarning) {
@@ -2385,7 +2391,14 @@
     }
 
     function commitScannedRecord(record, dupIdx, photo) {
-      saveRecordPhoto(record, photo);
+      if (dupIdx >= 0 && scannedRecords[dupIdx]?.photoId) {
+        deleteRecordPhoto(scannedRecords[dupIdx].photoId);
+      }
+      if (needsScanReview(record) && photo) {
+        saveRecordPhoto(record, photo);
+      } else {
+        delete record.photoId;
+      }
       latestRecordIndex = dupIdx >= 0 ? dupIdx : scannedRecords.length;
       scannedRecords[latestRecordIndex] = record;
       persistRecords();
@@ -2514,6 +2527,13 @@
         transaction.oncomplete = () => resolve(request.result);
         transaction.onabort = () => reject(transaction.error);
       }));
+    }
+
+    function deleteRecordPhoto(id) {
+      if (!id) return;
+      pendingPhotos.delete(id);
+      usePhotoStore("readwrite", store => store.delete(id))
+        .catch(error => console.warn("刪除舊辨識照片略過", error));
     }
 
     function saveRecordPhoto(record, photo) {
