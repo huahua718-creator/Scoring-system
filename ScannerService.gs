@@ -82,16 +82,32 @@ function getScannerInitData() {
     }
 
     const evalTypes = [];
+    const existingExams = [];
     const lastCol = sh.getLastColumn();
-    if (!isMainSheet && lastCol >= 3) {
+    const firstScoreCol = isMainSheet ? 4 : 3;
+    if (lastCol >= firstScoreCol) {
+      const numCols = lastCol - firstScoreCol + 1;
+      const hdr3 = sh.getRange(1, firstScoreCol, 3, numCols).getDisplayValues();
       const seen = new Set();
-      sh.getRange(1, 3, 1, lastCol - 2).getDisplayValues()[0].forEach(cell => {
-        const t = String(cell || "").trim();
-        if (t && !seen.has(t)) {
-          seen.add(t);
-          evalTypes.push(t);
+      for (let c = numCols - 1; c >= 0; c--) {
+        const h1 = String(hdr3[0][c] || "").trim();
+        const h2 = String(hdr3[1][c] || "").trim();
+        const h3 = String(hdr3[2][c] || "").trim();
+        if (!isMainSheet && h1 && !seen.has(h1)) {
+          seen.add(h1);
+          evalTypes.push(h1);
         }
-      });
+        const labelName = h2 || h1;
+        if (labelName && existingExams.length < 30) {
+          existingExams.push({
+            col: firstScoreCol + c,
+            evalType: h1,
+            examName: labelName,
+            examDate: h3
+          });
+        }
+      }
+      evalTypes.reverse();
     }
 
     sheetList.push({
@@ -101,6 +117,7 @@ function getScannerInitData() {
       className: className,
       subject: subject,
       evalTypes: evalTypes,
+      existingExams: existingExams,
       students: students
     });
   });
@@ -171,12 +188,17 @@ function batchSaveClassScores(payload) {
     : evalType;
   const examDate = String(payload.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
 
-  // 1. 尋找是否已存在相同測驗名稱的欄位（第2列比對 examName，或第1列直接等於 examName）；無則於最右欄新增
+  // 1. 尋找是否已存在相同測驗名稱的欄位（支援補考模式直接鎖定既有欄位，不覆蓋原測驗日期）
+  const isMakeup = payload.isMakeup === true;
+  const makeupCol = parseInt(payload.makeupCol, 10) || 0;
   const lastCol = targetSheet.getLastColumn();
   let targetCol = -1;
   let isOverwrite = false;
 
-  if (lastCol >= firstScoreCol) {
+  if (isMakeup && makeupCol >= firstScoreCol && makeupCol <= lastCol) {
+    targetCol = makeupCol;
+    isOverwrite = true;
+  } else if (lastCol >= firstScoreCol) {
     const numCols = lastCol - firstScoreCol + 1;
     const headerRows = targetSheet.getRange(1, firstScoreCol, 2, numCols).getDisplayValues();
     for (let c = 0; c < numCols; c++) {
@@ -195,14 +217,20 @@ function batchSaveClassScores(payload) {
     }
   }
 
+  if (isMakeup && targetCol === -1) {
+    throw new Error(`補考模式找不到測驗「${examName}」的既有欄位，請於下拉選單選擇要補登的測驗！`);
+  }
+
   if (targetCol === -1) {
     targetCol = lastCol < firstScoreCol ? firstScoreCol : lastCol + 1;
   }
 
-  // 寫入 3 列純文字表頭（強制 @ 格式避免如 3-1 轉成日期）
-  targetSheet.getRange(1, targetCol).setNumberFormat("@").setValue(row1Val).setFontWeight("bold").setHorizontalAlignment("center");
-  targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examName).setHorizontalAlignment("center");
-  targetSheet.getRange(3, targetCol).setNumberFormat("@").setValue(examDate).setHorizontalAlignment("center");
+  // 寫入 3 列純文字表頭（補考模式保留既有表頭與原測驗日期不覆蓋）
+  if (!isMakeup) {
+    targetSheet.getRange(1, targetCol).setNumberFormat("@").setValue(row1Val).setFontWeight("bold").setHorizontalAlignment("center");
+    targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examName).setHorizontalAlignment("center");
+    targetSheet.getRange(3, targetCol).setNumberFormat("@").setValue(examDate).setHorizontalAlignment("center");
+  }
 
   // 2. 建立座號 -> 分數映射表
   const scoreMap = new Map();

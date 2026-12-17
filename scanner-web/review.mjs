@@ -352,7 +352,11 @@ async function exportFullPdf() {
   });
   tbl.append(tb);
 
-  // 逐題明細
+  const statsPage = node("div", "p-page-break");
+  statsPage.append(title, meta, tbl);
+
+  // 第 2 頁起：完整原卷（含答案）＋每題作答人數統計
+  const paperTitle = node("h1", "", `${report.title}｜原卷（含答案與作答統計）`);
   const qBlocks = qs.map(q => {
     const card = node("div", "p-q");
     const errText = q.wrong !== null && report.count ? `｜錯 ${q.wrong} 人（${percent(q.wrong)}%）` : "";
@@ -364,7 +368,13 @@ async function exportFullPdf() {
       img.src = q.groupFigure;
       card.append(img);
     }
-    card.append(node("h3", "", `第 ${q.number} 題（正解：${q.correct || "—"}${errText}）${q.stem ? "\n" + q.stem : ""}`));
+    const h3 = document.createElement("h3");
+    h3.append(
+      document.createTextNode(`${q.number}. `),
+      node("span", "p-ans", `(${q.correct || " "})`),
+      document.createTextNode(` ${q.stem || ""}${errText}`)
+    );
+    card.append(h3);
     if (q.figure) {
       const img = document.createElement("img");
       img.src = q.figure;
@@ -380,7 +390,7 @@ async function exportFullPdf() {
       const letter = LETTERS[i];
       const isOk = q.correct === letter;
       const line = node("div", "p-opt" + (isOk ? " ok" : ""),
-        `(${letter}) ${q.options[i] || ""} ── ${cnt} 人（${percent(cnt)}%）${isOk ? " ✓" : ""}`);
+        `(${letter}) ${q.options[i] || ""} ── ${cnt} 人（${percent(cnt)}%）${isOk ? " ✓ 正解" : ""}`);
       if (q.optionFigures && q.optionFigures[i]) {
         const img = document.createElement("img");
         img.src = q.optionFigures[i];
@@ -391,7 +401,7 @@ async function exportFullPdf() {
     return card;
   });
 
-  sheet.replaceChildren(title, meta, tbl, ...qBlocks);
+  sheet.replaceChildren(statsPage, paperTitle, ...qBlocks);
   await Promise.all([...sheet.querySelectorAll("img")].map(img => img.decode().catch(() => {})));
   window.print();
 }
@@ -447,7 +457,10 @@ async function start() {
       if (event.key === "ArrowRight") move(index + 1);
       if (event.key === "Escape") id("imgLightbox").hidden = true;
     });
-    if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+    // 偵測是否嵌在 Screen Pusher / Screen Remote iframe 中，自動留出頂部安全區並隱藏重複的全螢幕鈕
+    const inIframe = window.self !== window.top;
+    if (inIframe) document.body.classList.add("in-iframe");
+    if (!inIframe && document.fullscreenEnabled && document.documentElement.requestFullscreen) {
       id("fullscreen").hidden = false;
       id("fullscreen").onclick = async () => {
         try {

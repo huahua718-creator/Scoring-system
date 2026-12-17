@@ -223,12 +223,29 @@ async function extractDocx(file) {
     const out = [];
     for (const tr of trNodes) {
       const tcNodes = Array.from(tr.childNodes).filter(n => n.nodeType === 1 && n.localName === "tc");
-      const cellTexts = tcNodes.map(tc =>
-        Array.from(tc.getElementsByTagNameNS("*", "p"))
-          .map(p => extractParagraphText(p, true))
-          .filter(Boolean)
-          .join("\n")
-      ).filter(Boolean);
+      const cellTexts = tcNodes.map(tc => {
+        const parts = [];
+        for (const child of Array.from(tc.childNodes)) {
+          if (child.nodeType !== 1) continue;
+          if (child.localName === "p") {
+            const t = extractParagraphText(child, true);
+            if (t) parts.push(t);
+          } else if (child.localName === "tbl") {
+            // 關鍵：外層是排版表格，但儲存格裡嵌著資料表格（如第 3 題比熱加熱表），必須保留為 [[TBL:idx]]！
+            if (isLayoutQuestionTable(child)) {
+              parts.push(...flattenLayoutTable(child));
+            } else {
+              const nestedTbl = serializeDocxTable(child);
+              if (nestedTbl) {
+                const tblIdx = tables.length;
+                tables.push(nestedTbl);
+                parts.push(`[[TBL:${tblIdx}]]`);
+              }
+            }
+          }
+        }
+        return parts.join("\n");
+      }).filter(Boolean);
       if (cellTexts.length) {
         // 若第一欄是純題號（如 "9."），與下一欄合併成同一行「9. ( D ) ...」
         if (cellTexts.length >= 2 && /^\d{1,2}\.?$/.test(cellTexts[0].trim())) {
@@ -267,24 +284,30 @@ async function extractDocx(file) {
     return `<table class="exam-paper-table" style="border-collapse:collapse;margin:6pt auto;">${rowsHtml}</table>`;
   };
 
-  for (const child of Array.from(bodyNode.childNodes)) {
-    if (child.nodeType !== 1) continue;
-    if (child.localName === "p") {
-      const text = extractParagraphText(child, true);
-      if (text) lines.push(text);
-    } else if (child.localName === "tbl") {
-      if (isLayoutQuestionTable(child)) {
-        lines.push(...flattenLayoutTable(child));
-      } else {
-        const tblHtml = serializeDocxTable(child);
-        if (tblHtml) {
-          const tblIdx = tables.length;
-          tables.push(tblHtml);
-          lines.push(`[[TBL:${tblIdx}]]`);
+  const walkContainer = (container) => {
+    for (const child of Array.from(container.childNodes)) {
+      if (child.nodeType !== 1) continue;
+      if (child.localName === "p") {
+        const text = extractParagraphText(child, true);
+        if (text) lines.push(text);
+      } else if (child.localName === "tbl") {
+        if (isLayoutQuestionTable(child)) {
+          lines.push(...flattenLayoutTable(child));
+        } else {
+          const tblHtml = serializeDocxTable(child);
+          if (tblHtml) {
+            const tblIdx = tables.length;
+            tables.push(tblHtml);
+            lines.push(`[[TBL:${tblIdx}]]`);
+          }
         }
+      } else if (child.localName === "sdt") {
+        const sdtContent = Array.from(child.childNodes).find(n => n.nodeType === 1 && n.localName === "sdtContent");
+        if (sdtContent) walkContainer(sdtContent);
       }
     }
-  }
+  };
+  walkContainer(bodyNode);
 
   const rawText = lines.join("\n");
   const parsed = parseTextExam(rawText);

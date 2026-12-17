@@ -692,8 +692,22 @@
 
       <!-- 成績系統 Google 試算表批次上傳區（連線 GAS API 時啟用） -->
       <div id="gasUploadCard" class="bg-white rounded-xl p-3.5 border-2 border-blue-200 shadow-sm space-y-2.5">
+        <div id="multiClassBarStats" class="hidden flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-xs">
+          <span class="font-extrabold text-slate-700 shrink-0">🏫 分班切換送出：</span>
+          <select id="statsClassSwitchSelect" onchange="switchActiveClassTab(this.value)" class="flex-1 min-w-[160px] border border-slate-300 rounded px-2 py-1 font-bold text-slate-800 bg-white"></select>
+        </div>
         <div class="text-xs sm:text-sm text-slate-700" id="uploadTargetSummary">
           目前為獨立單機模式（若需寫回 Google 成績試算表，請於「測驗設定 → 設定連線」填入您的 GAS Web App 網址）。
+        </div>
+        <div id="makeupModeBox" class="hidden rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2 text-xs">
+          <label class="inline-flex items-center gap-1.5 font-bold text-amber-900 cursor-pointer">
+            <input type="checkbox" id="chkMakeupMode" onchange="onMakeupModeToggle()" class="w-4 h-4 accent-amber-600">
+            <span>🔁 補考／補登模式（只補填本次掃描的學生，完整保留原班已考分數與原日期）</span>
+          </label>
+          <div id="makeupSelectWrap" class="hidden flex flex-wrap items-center gap-2">
+            <label for="makeupExamSelect" class="font-bold text-amber-900 shrink-0">補登至既有測驗：</label>
+            <select id="makeupExamSelect" class="flex-1 min-w-[180px] border border-amber-300 rounded px-2 py-1 font-bold text-slate-800 bg-white"></select>
+          </div>
         </div>
         <button type="button" id="btnBatchUpload" onclick="uploadClassScoresToGas()" class="hidden w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
           🚀 一鍵上傳整班成績至 Google 試算表
@@ -909,6 +923,7 @@
     const LS_KEYS = {
       STATE: "omr_vercel_v4_state",
       RECORDS: "omr_vercel_v4_records",
+      RECORDS_BY_TAB: "omr_vercel_v4_records_by_tab",
       TEMPLATES: "omr_vercel_v4_templates",
       CALIBRATION: "omr_vercel_v4_calibration",
       CONN: "omr_vercel_v4_connection"
@@ -926,6 +941,8 @@
     ];
     let answerKey = {};
     let scannedRecords = [];
+    let recordsByTab = {};
+    let activeRecordsTabKey = "__standalone__";
     let storedPhotoIds = new Set();
     let photoDbPromise;
     const pendingPhotos = new Map();
@@ -1206,7 +1223,99 @@
       onTargetTabChanged();
     }
 
+    function getTabSlotKey() {
+      const val = document.getElementById("targetTabSelect")?.value || "";
+      return (gasApiUrl && val) ? val : "__standalone__";
+    }
+
+    function loadRecordsByTabMap() {
+      try {
+        const raw = localStorage.getItem(LS_KEYS.RECORDS_BY_TAB);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") recordsByTab = parsed;
+        }
+      } catch (e) {}
+    }
+
+    function switchActiveClassTab(tabName) {
+      const sel = document.getElementById("targetTabSelect");
+      if (sel && tabName && sel.value !== tabName) {
+        sel.value = tabName;
+      }
+      onTargetTabChanged();
+    }
+
+    function syncMultiClassAndMakeupUI() {
+      const sh = getSelectedSheetObj();
+      const barStats = document.getElementById("multiClassBarStats");
+      const statsSel = document.getElementById("statsClassSwitchSelect");
+      if (barStats && statsSel) {
+        if (gasApiUrl && initSheetsData.length > 0) {
+          barStats.classList.remove("hidden");
+          const curVal = document.getElementById("targetTabSelect")?.value || "";
+          statsSel.innerHTML = initSheetsData.map(s => {
+            const cnt = (s.sheetName === activeRecordsTabKey ? scannedRecords.length : (recordsByTab[s.sheetName]?.length || 0));
+            const total = (s.students || []).length;
+            const badge = cnt > 0 ? `（已掃 ${cnt}${total ? "/" + total : ""} 人）` : (total ? `（${total} 人）` : "");
+            return `<option value="${escapeHtml(s.sheetName)}" ${s.sheetName === curVal ? "selected" : ""}>${escapeHtml(s.displayName)}${badge}</option>`;
+          }).join("");
+        } else {
+          barStats.classList.add("hidden");
+        }
+      }
+      const makeupBox = document.getElementById("makeupModeBox");
+      const makeupSel = document.getElementById("makeupExamSelect");
+      if (makeupBox && makeupSel) {
+        if (gasApiUrl && sh) {
+          makeupBox.classList.remove("hidden");
+          const list = Array.isArray(sh.existingExams) ? sh.existingExams : [];
+          if (list.length) {
+            makeupSel.innerHTML = list.map(ex => {
+              const label = `${ex.evalType ? ex.evalType + "｜" : ""}${ex.examName}${ex.examDate ? "（" + ex.examDate + "）" : ""}`;
+              return `<option value="${ex.col}" data-name="${escapeHtml(ex.examName)}">${escapeHtml(label)}</option>`;
+            }).join("");
+          } else {
+            makeupSel.innerHTML = `<option value="">（此班尚未有既有測驗欄位）</option>`;
+          }
+        } else {
+          makeupBox.classList.add("hidden");
+        }
+      }
+      onMakeupModeToggle();
+    }
+
+    function onMakeupModeToggle() {
+      const chk = document.getElementById("chkMakeupMode");
+      const wrap = document.getElementById("makeupSelectWrap");
+      const btn = document.getElementById("btnBatchUpload");
+      const isMakeup = Boolean(chk && chk.checked);
+      if (wrap) wrap.classList.toggle("hidden", !isMakeup);
+      if (btn) {
+        btn.innerText = isMakeup
+          ? "🔁 補登本次補考成績至指定測驗欄位"
+          : "🚀 一鍵上傳整班成績至 Google 試算表";
+      }
+    }
+
     function onTargetTabChanged() {
+      // 切換班級時，各自獨立保留每個班級的已掃描紀錄，互不覆蓋！
+      const nextKey = getTabSlotKey();
+      if (nextKey !== activeRecordsTabKey) {
+        loadRecordsByTabMap();
+        if (activeRecordsTabKey === "__standalone__" && scannedRecords.length > 0 && !recordsByTab[nextKey]?.length) {
+          // 首次從單機預設切入剛載入的班級時，把既有暫存紀錄平滑承接給目前班級
+          recordsByTab[nextKey] = scannedRecords;
+          delete recordsByTab["__standalone__"];
+        } else {
+          recordsByTab[activeRecordsTabKey] = scannedRecords;
+        }
+        activeRecordsTabKey = nextKey;
+        scannedRecords = Array.isArray(recordsByTab[activeRecordsTabKey]) ? recordsByTab[activeRecordsTabKey] : [];
+        latestRecordIndex = scannedRecords.length ? scannedRecords.length - 1 : -1;
+        try { localStorage.setItem(LS_KEYS.RECORDS_BY_TAB, JSON.stringify(recordsByTab)); } catch (e) {}
+      }
+
       const sh = getSelectedSheetObj();
       const lbl = document.getElementById("evalTypeLabel");
       const dl = document.getElementById("evalTypeDatalist");
@@ -1219,6 +1328,7 @@
           dl.innerHTML = items.map(x => `<option value="${escapeHtml(x)}">`).join("");
         }
       }
+      syncMultiClassAndMakeupUI();
       updateScannedCounters();
       if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
       persistSetupState();
@@ -1283,18 +1393,24 @@
 
     function persistRecords() {
       try {
+        recordsByTab[activeRecordsTabKey] = scannedRecords;
         localStorage.setItem(LS_KEYS.RECORDS, JSON.stringify(scannedRecords));
-        const currentIds = new Set(scannedRecords.map(record => record.photoId).filter(Boolean));
+        localStorage.setItem(LS_KEYS.RECORDS_BY_TAB, JSON.stringify(recordsByTab));
+        const allIds = new Set();
+        Object.values(recordsByTab).forEach(arr => {
+          if (Array.isArray(arr)) arr.forEach(r => { if (r && r.photoId) allIds.add(r.photoId); });
+        });
         for (const id of storedPhotoIds) {
-          if (currentIds.has(id)) continue;
+          if (allIds.has(id)) continue;
           pendingPhotos.delete(id);
           usePhotoStore("readwrite", store => store.delete(id))
             .catch(error => console.warn("無法刪除辨識照片", error));
         }
-        storedPhotoIds = currentIds;
+        storedPhotoIds = allIds;
       } catch (error) {
         console.warn("無法儲存讀卡紀錄", error);
       }
+      syncMultiClassAndMakeupUI();
       updateScannedCounters();
     }
 
@@ -3170,36 +3286,54 @@
         switchScannerTab("setup");
         return;
       }
+      const isMakeup = Boolean(document.getElementById("chkMakeupMode")?.checked);
+      const makeupSel = document.getElementById("makeupExamSelect");
+      const makeupCol = isMakeup && makeupSel ? Number(makeupSel.value || 0) : 0;
+      const makeupExamLabel = isMakeup && makeupSel && makeupSel.selectedOptions[0]
+        ? makeupSel.selectedOptions[0].textContent
+        : examName;
+      if (isMakeup && !makeupCol) {
+        alert("⚠️ 補考模式請先從下拉選單選擇要補登的既有測驗欄位！");
+        return;
+      }
+
       const summary = computeClassSummary();
       const sh = getSelectedSheetObj();
       const payload = {
         targetTab,
         evalType,
         subject: sh && sh.isMainSheet ? evalType : (sh ? sh.subject : ""),
-        examName,
+        examName: isMakeup && makeupSel?.selectedOptions[0]?.dataset?.name ? makeupSel.selectedOptions[0].dataset.name : examName,
         examDate,
+        isMakeup,
+        makeupCol,
         scoringRules,
         answerKey,
         records: scannedRecords.map(({ photoId, ...record }) => record),
         examQuestions,
-        publishReview: true,
+        publishReview: !isMakeup,
         summary: {
           count: summary.count, average: summary.average, max: summary.max,
           min: summary.min, passRate: summary.passRate, topWrong: summary.topWrong
         }
       };
 
-      if (!confirm(`確定將【${scannedRecords.length} 位學生】的成績批次寫入 Google 試算表「${targetTab}」（測驗：${examName}）嗎？${getSubmissionReview()}`)) return;
+      const confirmMsg = isMakeup
+        ? `🔁【補考／補登模式】確定只補寫這【${scannedRecords.length} 位學生】至「${targetTab}」既有測驗「${makeupExamLabel}」嗎？（原班其他已考學生分數與原日期將完整保留）`
+        : `確定將【${scannedRecords.length} 位學生】的成績批次寫入 Google 試算表「${targetTab}」（測驗：${examName}）嗎？${getSubmissionReview()}`;
+      if (!confirm(confirmMsg)) return;
 
       const api = gasApiUrl;
       const button = document.getElementById("btnBatchUpload");
       if (button.disabled) return;
       button.disabled = true;
-      showLoading("🚀 正在上傳整班成績與建立逐題統計...");
+      showLoading(isMakeup ? "🔁 正在補登補考學生成績..." : "🚀 正在上傳整班成績與建立逐題統計...");
       try {
         const res = await postScannerExam("batchSaveClassScores", payload, api);
         switchScannerTab("stats");
-        if (res.review && window.scannerExam) {
+        if (isMakeup) {
+          alert(`✅ 補考成績補登成功！已將 ${res.writtenCount || scannedRecords.length} 位學生成績寫入「${targetTab}」之「${makeupExamLabel}」，原班其他學生成績與原測驗日期皆完整保留。`);
+        } else if (res.review && window.scannerExam) {
           let publishedCloud = false;
           if (window.scannerCloudRelay) {
             try {

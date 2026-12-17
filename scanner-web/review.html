@@ -18,11 +18,12 @@
     [hidden] { display: none !important; }
     main { max-width: 1220px; margin: auto; padding: clamp(.6rem, 2vw, 1.4rem); }
     header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-    header { justify-content: space-between; margin-bottom: .65rem; }
-    .head-info { flex: 1; min-width: 220px; }
+    header { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; margin-bottom: .65rem; padding-right: min(260px, 32vw); }
+    body.in-iframe main { padding-top: 2.8rem; }
+    .head-info { width: 100%; }
     h1 { font-size: clamp(1.1rem, 1.8vw, 1.5rem); margin: 0; overflow-wrap: anywhere; color: #0f172a; }
     p { margin: .2rem 0; }
-    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; justify-content: flex-start; }
     button, select {
       font: inherit;
       font-size: .9rem;
@@ -217,8 +218,10 @@
       #printAllSheet .p-meta { text-align: center; font-size: 9.5pt; color: #334155; margin-bottom: 10pt; }
       #printAllSheet table.p-stats { width: 100%; border-collapse: collapse; font-size: 9pt; margin-bottom: 12pt; }
       #printAllSheet table.p-stats th, #printAllSheet table.p-stats td { border: 1px solid #475569; padding: 3pt 4pt; text-align: center; }
+      #printAllSheet .p-page-break { page-break-after: always; break-after: page; }
       #printAllSheet .p-q { break-inside: avoid; border: 1px solid #cbd5e1; border-radius: 6pt; padding: 8pt 10pt; margin-bottom: 9pt; }
-      #printAllSheet .p-q h3 { margin: 0 0 4pt; font-size: 11pt; }
+      #printAllSheet .p-q h3 { margin: 0 0 4pt; font-size: 11pt; white-space: pre-wrap; }
+      #printAllSheet .p-ans { color: #1d4ed8; font-weight: 800; }
       #printAllSheet .p-q img { max-width: 100%; max-height: 75mm; display: block; margin: 4pt auto; }
       #printAllSheet .p-opt { margin: 2pt 0 2pt 12pt; font-size: 10pt; }
       #printAllSheet .p-opt.ok { font-weight: 700; color: #047857; }
