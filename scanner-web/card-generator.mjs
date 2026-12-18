@@ -105,11 +105,98 @@ function drawOvalBubble(ctx, cx, cy, rx, ry, label) {
 }
 
 /**
- * 繪製依題數自動配對的固定實體尺寸「橫式精簡 OMR 答案卡」（高清 PNG，防跑版）
- * 定位四黑塊中心點精準為 Warp (0,0), (1,0), (0,1), (1,1)，與 OpenCV 100% 精準對齊
+ * 繪製依題數與排版模式自動配對的固定實體尺寸 OMR 答案卡（高清 PNG，防跑版）
+ * - orientation === "horizontal"（單欄考卷）：橫式精簡卡（寬 170mm）
+ * - orientation === "vertical"（雙欄考卷）：直式窄卡（寬 78mm × 高 111mm，與 v4.0 標準直式座標 100% 相容，完美貼合雙欄單欄寬度不被吃掉）
  */
-export function renderDynamicAnswerCard(questionCount, examTitle = "") {
+export function renderDynamicAnswerCard(questionCount, examTitle = "", orientation = "horizontal") {
   const count = Math.max(1, Math.min(40, Number(questionCount) || 10));
+
+  // 雙欄考卷專用：直式窄卡（78mm × 111mm，採用 standard40 座標系，OpenCV 自動辨識且只畫實際題數）
+  if (orientation === "vertical") {
+    const warpW = 600, warpH = 850, scale = 2.2;
+    const pad = Math.round(28 * scale);
+    const markerHalf = Math.round(13 * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(warpW * scale) + pad * 2;
+    canvas.height = Math.round(warpH * scale) + pad * 2;
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const px = nx => pad + nx * warpW * scale;
+    const py = ny => pad + ny * warpH * scale;
+
+    ctx.fillStyle = "#000000";
+    [[px(0), py(0)], [px(1), py(0)], [px(0), py(1)], [px(1), py(1)]].forEach(([mx, my]) => {
+      ctx.fillRect(mx - markerHalf, my - markerHalf, markerHalf * 2, markerHalf * 2);
+    });
+
+    const std = {
+      bubbleRx: 0.017,
+      bubbleRy: 0.0085,
+      grade: [
+        { val: "1", x: 0.178, y: 0.088 }, { val: "2", x: 0.228, y: 0.088 }, { val: "3", x: 0.278, y: 0.088 },
+        { val: "7", x: 0.352, y: 0.088 }, { val: "8", x: 0.402, y: 0.088 }, { val: "9", x: 0.452, y: 0.088 }
+      ],
+      classNo: [
+        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 1).padStart(2, "0"), x: 0.178 + i * 0.050, y: 0.123 })),
+        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 9).padStart(2, "0"), x: 0.178 + i * 0.050, y: 0.151 }))
+      ],
+      seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.186 })),
+      seatOnes: Array.from({ length: 10 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.221 })),
+      questionsStartY: 0.309,
+      questionsStepY: 0.03226,
+      leftChoicesX: [0.120, 0.205, 0.290, 0.375, 0.460],
+      rightChoicesX: [0.620, 0.705, 0.790, 0.875, 0.960]
+    };
+    const rx = std.bubbleRx * warpW * scale;
+    const ry = std.bubbleRy * warpH * scale;
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `800 ${Math.round(14 * scale)}px "Microsoft JhengHei", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${String(examTitle || "答案卡").slice(0, 18)}（${count} 題）`, px(0.5), py(0.036));
+
+    ctx.font = `700 ${Math.round(10.5 * scale)}px "Microsoft JhengHei", sans-serif`;
+    ctx.textAlign = "right";
+    ctx.fillText("年級", px(0.13), py(0.088));
+    ctx.fillText("班級", px(0.13), py(0.137));
+    ctx.fillText("座號十位", px(0.13), py(0.186));
+    ctx.fillText("座號個位", px(0.13), py(0.221));
+
+    std.grade.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
+    std.classNo.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
+    std.seatTens.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
+    std.seatOnes.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
+
+    for (let q = 1; q <= count; q++) {
+      const isLeft = q <= 20;
+      const rowIdx = isLeft ? (q - 1) : (q - 21);
+      const ny = std.questionsStartY + rowIdx * std.questionsStepY;
+      const xs = isLeft ? std.leftChoicesX : std.rightChoicesX;
+      const numX = isLeft ? 0.082 : 0.582;
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = `800 ${Math.round(11 * scale)}px Arial, sans-serif`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${q}.`, px(numX), py(ny));
+      CHOICES.forEach((letter, idx) => drawOvalBubble(ctx, px(xs[idx]), py(ny), rx, ry, letter));
+    }
+
+    const widthMm = 78;
+    return {
+      profileId: "standard40",
+      label: `${count} 題直式卡（雙欄專用）`,
+      widthMm,
+      heightMm: Math.round((widthMm * canvas.height) / canvas.width),
+      dataUrl: canvas.toDataURL("image/png")
+    };
+  }
+
   const profileId = pickCardProfileId(count);
   const profile = COMPACT_PROFILES[profileId];
 

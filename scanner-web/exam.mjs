@@ -1243,16 +1243,21 @@ async function printExam(includeAnswers = false) {
     nodes.push(keyBox);
   }
   if (attachCard) {
-    const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title);
+    const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title, twoCol ? "vertical" : "horizontal");
     const cardSection = element("div", "exam-attached-card-section");
-    cardSection.append(element("div", "exam-cut-line", "✂️ - - - - - - - 沿此虛線撕下交回（或整張直接對準黑框掃描） - - - - - - -"));
+    cardSection.append(element("div", "exam-cut-line", "✂️ - - - - - 沿此虛線撕下（或直接對準黑框掃描） - - - - -"));
     const cardImg = element("img", "exam-attached-card-img");
     cardImg.src = card.dataUrl;
     cardImg.alt = card.label;
     cardImg.style.width = `${card.widthMm}mm`;
     cardImg.style.height = `${card.heightMm}mm`;
     cardSection.append(cardImg);
-    nodes.push(cardSection);
+    if (twoCol) {
+      // 雙欄時放在雙欄容器內，直式 78mm 卡直接完美填入欄位底部（放不下自動換欄／換頁）
+      bodyWrap.append(cardSection);
+    } else {
+      nodes.push(cardSection);
+    }
   }
   sheet.replaceChildren(...nodes);
   await Promise.all([...sheet.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
@@ -1332,13 +1337,13 @@ function downloadWordExam(includeAnswers = false) {
   const attachCard = !includeAnswers && Boolean(id("examAttachCard")?.checked);
   let attachedCardSectionHtml = "";
   if (attachCard) {
-    const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title);
+    const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title, twoCol ? "vertical" : "horizontal");
     const fixedWpx = Math.round(card.widthMm * 3.7795);
     const fixedHpx = Math.round(card.heightMm * 3.7795);
     attachedCardSectionHtml = `
       <div style="page-break-inside:avoid;break-inside:avoid;margin-top:10pt;">
-        <div style="border-top:1.5pt dashed #64748b;margin:8pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9.5pt;color:#475569;">
-          ✂️ 沿此虛線撕下交回（或整張直接對準四角黑框掃描讀卡｜固定尺寸 ${card.widthMm}×${card.heightMm}mm）
+        <div style="border-top:1.5pt dashed #64748b;margin:8pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9pt;color:#475569;">
+          ✂️ 沿此虛線撕下交回（或直接對準黑框掃描｜${card.widthMm}×${card.heightMm}mm）
         </div>
         <div style="text-align:center;">
           <img src="${card.dataUrl}" width="${fixedWpx}" height="${fixedHpx}" style="width:${card.widthMm}mm;height:${card.heightMm}mm;" />
@@ -1347,6 +1352,11 @@ function downloadWordExam(includeAnswers = false) {
   }
 
   const suffixLabel = includeAnswers ? "教師卷_含答案" : "學生卷_不含答案";
+  const bodyContentHtml = twoCol
+    ? `${questionsHtml}${answerSectionHtml}${attachedCardSectionHtml}`
+    : `${questionsHtml}${answerSectionHtml}`;
+  const tailContentHtml = twoCol ? "" : attachedCardSectionHtml;
+
   const docHtml = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word"
@@ -1373,10 +1383,9 @@ function downloadWordExam(includeAnswers = false) {
   </div>
   <br clear="all" style="page-break-before:auto;mso-break-type:section-break" />
   <div class="SectionBody">
-    ${questionsHtml}
-    ${answerSectionHtml}
+    ${bodyContentHtml}
   </div>
-  ${attachedCardSectionHtml}
+  ${tailContentHtml}
 </body>
 </html>`;
 
