@@ -4484,7 +4484,11 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
           { "text": prompt },
           { "inline_data": { "mime_type": mimeType, "data": rawBase64 } }
         ]
-      }]
+      }],
+      "generationConfig": {
+        "responseMimeType": "application/json",
+        "maxOutputTokens": 16384
+      }
     };
 
     try {

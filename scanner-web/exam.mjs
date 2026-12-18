@@ -449,12 +449,41 @@ async function extractPdf(file) {
         y = nextY;
         right = item.hasEOL ? null : x + item.width;
       }
-      if (!text.trim()) return [];
+      if (!text.trim()) return { questions: [], numPages: pdf.numPages, pageTexts: [] };
       pages.push(text);
     }
     const questions = parseTextExam(pages.join("\n"));
     questions.forEach(q => { if (q.correct) q.answerSource = "paper"; });
-    return questions;
+    return { questions, numPages: pdf.numPages, pageTexts: pages };
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function renderPdfPagesAsJpegs(file, pageNumbers = null) {
+  const pdfjs = await import(pdfLibrary + "pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = pdfLibrary + "pdf.worker.min.mjs";
+  const task = pdfjs.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false });
+  try {
+    const pdf = await task.promise;
+    const targets = pageNumbers && pageNumbers.length
+      ? pageNumbers.filter(p => p >= 1 && p <= pdf.numPages)
+      : Array.from({ length: pdf.numPages }, (_, i) => i + 1);
+    const rendered = [];
+    for (const pNum of targets) {
+      const page = await pdf.getPage(pNum);
+      const viewport = page.getViewport({ scale: 1.8 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+      rendered.push({ pageNum: pNum, canvas, base64: dataUrl.split(",")[1] });
+    }
+    return rendered;
   } finally {
     await task.destroy();
   }
@@ -648,19 +677,108 @@ async function importExam() {
         }
       } else {
         const forceVision = Boolean(id("examForceVision")?.checked);
-        if (fileType === "application/pdf" && !forceVision) {
+        let textQuestions = [];
+        let pdfNumPages = 1;
+        let pdfPageTexts = [];
+        if (fileType === "application/pdf") {
           try {
-            const textQuestions = await extractPdf(file);
-            // 若純文字擷取結果缺少答案或標記需要附圖，優先交給 Gemini Vision 一併抓答案＋自動裁圖
-            const needsVisionHelp = textQuestions.some(q => !q.correct || q.figureRequired);
-            if (textQuestions.length && !needsVisionHelp) {
-              questions = textQuestions;
-            }
+            const pdfRes = await extractPdf(file);
+            textQuestions = pdfRes.questions || [];
+            pdfNumPages = pdfRes.numPages || 1;
+            pdfPageTexts = pdfRes.pageTexts || [];
           } catch (error) {
             console.warn("PDF 文字擷取失敗", error);
           }
         }
-        if (!questions.length) {
+
+        const needsVisionHelp = textQuestions.some(q => !q.correct || q.figureRequired);
+        if (fileType === "application/pdf" && !forceVision && textQuestions.length && !needsVisionHelp) {
+          // 純文字型 PDF 且無須補圖／補答案，直接秒出
+          questions = textQuestions;
+        } else if (fileType === "application/pdf" && !forceVision && textQuestions.length && needsVisionHelp) {
+          // 混合模式：完整保留全部文字題目（永不漏題！），只針對需要附圖或補答案的頁面逐頁呼叫 Gemini 補齊
+          questions = textQuestions;
+          const pagesNeedingVision = new Set();
+          for (const q of questions) {
+            if (!q.correct || q.figureRequired) {
+              // 找出該題落在哪一頁（含跨頁時把下一頁也納入）
+              const qRe = new RegExp(`(?:^|\\n)\\s*(?:[（(\\[【]\\s*[A-E]?\\s*[）)\\]】]\\s*)?${q.number}\\s*[.、:：)）]`);
+              const pIdx = pdfPageTexts.findIndex(pt => qRe.test(pt));
+              if (pIdx >= 0) {
+                pagesNeedingVision.add(pIdx + 1);
+                if (pIdx + 2 <= pdfNumPages) pagesNeedingVision.add(pIdx + 2);
+              }
+            }
+          }
+          const pageList = pagesNeedingVision.size
+            ? Array.from(pagesNeedingVision).sort((a, b) => a - b)
+            : Array.from({ length: pdfNumPages }, (_, i) => i + 1);
+          const renderedPages = await renderPdfPagesAsJpegs(file, pageList);
+          const byNum = new Map(questions.map(q => [q.number, q]));
+          for (let pi = 0; pi < renderedPages.length; pi++) {
+            const { pageNum, canvas, base64 } = renderedPages[pi];
+            status(`🤖 正在以 AI 補強第 ${pageNum} / ${pdfNumPages} 頁的附圖與答案（已鎖定共 ${questions.length} 題）…`);
+            try {
+              const result = await window.scannerExamBridge.post("scannerRecognizeExam", {
+                mimeType: "image/jpeg", base64
+              });
+              for (const aiQ of (result.questions || [])) {
+                const target = byNum.get(Number(aiQ.number));
+                if (!target) continue;
+                if (!target.correct && aiQ.correct) {
+                  target.correct = aiQ.correct;
+                  target.answerSource = aiQ.answerSource || "ai";
+                }
+                if (aiQ.figureBox && !target.figure) {
+                  const cropped = cropCanvasByNormBox(canvas, aiQ.figureBox, 1200);
+                  if (cropped) {
+                    target.figure = cropped;
+                    target.figureRequired = true;
+                  }
+                }
+                if (Array.isArray(aiQ.optionFigureBoxes) && aiQ.optionFigureBoxes.some(Boolean)) {
+                  target.optionFigures = target.options.map((_, oi) => {
+                    const existing = (target.optionFigures && target.optionFigures[oi]) || "";
+                    if (existing) return existing;
+                    const box = aiQ.optionFigureBoxes[oi];
+                    return box ? cropCanvasByNormBox(canvas, box, 700) : "";
+                  });
+                }
+              }
+            } catch (pageErr) {
+              console.warn(`第 ${pageNum} 頁 AI 補圖略過:`, pageErr);
+            }
+          }
+        } else if (fileType === "application/pdf") {
+          // 掃描型 PDF 或強制影像辨識：逐頁渲染送給 Gemini，避免一次送多頁只吐出第 1 頁！
+          const renderedPages = await renderPdfPagesAsJpegs(file);
+          const mergedMap = new Map();
+          for (let pi = 0; pi < renderedPages.length; pi++) {
+            const { pageNum, canvas, base64 } = renderedPages[pi];
+            status(`🤖 Gemini 正在逐頁辨識第 ${pageNum} / ${renderedPages.length} 頁的題目、答案與附圖…`);
+            const result = await window.scannerExamBridge.post("scannerRecognizeExam", {
+              mimeType: "image/jpeg", base64
+            });
+            for (const aiQ of (result.questions || [])) {
+              if (aiQ.figureBox && !aiQ.figure) {
+                const cropped = cropCanvasByNormBox(canvas, aiQ.figureBox, 1200);
+                if (cropped) { aiQ.figure = cropped; aiQ.figureRequired = true; }
+              }
+              if (Array.isArray(aiQ.optionFigureBoxes) && aiQ.optionFigureBoxes.some(Boolean)) {
+                aiQ.optionFigures = (aiQ.options || []).map((_, oi) => {
+                  const box = aiQ.optionFigureBoxes[oi];
+                  return box ? cropCanvasByNormBox(canvas, box, 700) : "";
+                });
+              }
+              const key = Number(aiQ.number) || (mergedMap.size + 1);
+              if (!mergedMap.has(key) || (aiQ.options?.length || 0) >= (mergedMap.get(key).options?.length || 0)) {
+                mergedMap.set(key, aiQ);
+              }
+            }
+          }
+          questions = Array.from(mergedMap.values()).sort((a, b) => (a.number || 0) - (b.number || 0));
+        } else {
+          // 單張圖片（JPG/PNG/WebP）
           status(`🤖 Gemini 正在一併辨識第 ${index + 1} / ${files.length} 個檔案的題目、答案與附圖…`);
           const result = await window.scannerExamBridge.post("scannerRecognizeExam", {
             mimeType: fileType, base64: await fileData(file)
