@@ -1,8 +1,40 @@
 import crypto from "node:crypto";
 import { checkBlobConfigured, getJsonBlob, jsonResponse, putJsonBlob } from "./_blob.mjs";
+import { normalizeTableSource } from "../scanner-web/table-safe.mjs";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天有效
+const SAFE_IMG_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+function sanitizeReviewQuestion(q) {
+  const sanitizeImg = (val) => (typeof val === "string" && SAFE_IMG_RE.test(val.trim()) ? val.trim() : "");
+  return {
+    number: parseInt(q.number, 10) || 0,
+    stem: String(q.stem || "").slice(0, 12000),
+    options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
+    optionFigures: Array.isArray(q.optionFigures) ? q.optionFigures.slice(0, 5).map(sanitizeImg) : [],
+    correct: /^[A-E]$/.test(String(q.correct || "")) ? String(q.correct) : "",
+    figure: sanitizeImg(q.figure),
+    // 一律轉成嚴格白名單結構化表格，同時相容舊版 tableHtml 並移除原始未清理 HTML
+    tableData: normalizeTableSource(q.tableData || q.tableHtml),
+    groupLabel: String(q.groupLabel || "").slice(0, 200),
+    groupStem: String(q.groupStem || "").slice(0, 12000),
+    groupFigure: sanitizeImg(q.groupFigure),
+    groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml),
+    counts: Array.isArray(q.counts) ? q.counts.slice(0, 5).map(n => Math.max(0, parseInt(n, 10) || 0)) : [0, 0, 0, 0, 0],
+    blank: Math.max(0, parseInt(q.blank, 10) || 0),
+    wrong: q.wrong === null || q.wrong === undefined ? null : Math.max(0, parseInt(q.wrong, 10) || 0)
+  };
+}
+
+function sanitizeReviewPayload(review) {
+  return {
+    title: String(review.title || "逐題答題檢討").trim().slice(0, 120),
+    date: String(review.date || "").trim().slice(0, 20),
+    count: Math.max(0, parseInt(review.count, 10) || 0),
+    questions: (Array.isArray(review.questions) ? review.questions : []).slice(0, 40).map(sanitizeReviewQuestion)
+  };
+}
 
 export async function GET(request) {
   const configErr = checkBlobConfigured();
@@ -22,7 +54,8 @@ export async function GET(request) {
     if (doc.expiresAt && Date.now() > doc.expiresAt) {
       return jsonResponse({ success: false, message: "這份檢討資料已超過 30 天保存期限。" }, 410);
     }
-    return jsonResponse({ success: true, review: doc.review });
+    // 涵蓋既有已分享資料：回傳前同樣通過白名單結構化清理
+    return jsonResponse({ success: true, review: sanitizeReviewPayload(doc.review) });
   } catch (err) {
     return jsonResponse({ success: false, message: "讀取雲端檢討資料失敗：" + (err.message || String(err)) }, 500);
   }
@@ -43,40 +76,8 @@ export async function POST(request) {
       return jsonResponse({ success: false, message: "檢討資料缺少題目統計內容。" }, 400);
     }
 
-    const sanitizeTableHtml = (html) => {
-      if (typeof html !== "string" || !html.trim()) return "";
-      const safe = html.slice(0, 20000);
-      if (/<script|on\w+\s*=|javascript:/i.test(safe)) return "";
-      return safe;
-    };
-    const sanitizeImg = (val) => (
-      typeof val === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(val) ? val : ""
-    );
-
-    // 僅儲存去識別化的班級題目統計與題幹，絕不包含學生姓名、座號或密碼
-    const sanitized = {
-      title: String(review.title || "逐題答題檢討").trim().slice(0, 120),
-      date: String(review.date || "").trim().slice(0, 20),
-      count: Math.max(0, parseInt(review.count, 10) || 0),
-      questions: review.questions.slice(0, 40).map(q => ({
-        number: parseInt(q.number, 10) || 0,
-        stem: String(q.stem || "").slice(0, 12000),
-        options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
-        optionFigures: Array.isArray(q.optionFigures)
-          ? q.optionFigures.slice(0, 5).map(sanitizeImg)
-          : [],
-        correct: /^[A-E]$/.test(String(q.correct || "")) ? String(q.correct) : "",
-        figure: sanitizeImg(q.figure),
-        tableHtml: sanitizeTableHtml(q.tableHtml),
-        groupLabel: String(q.groupLabel || "").slice(0, 200),
-        groupStem: String(q.groupStem || "").slice(0, 12000),
-        groupFigure: sanitizeImg(q.groupFigure),
-        groupTableHtml: sanitizeTableHtml(q.groupTableHtml),
-        counts: Array.isArray(q.counts) ? q.counts.slice(0, 5).map(n => Math.max(0, parseInt(n, 10) || 0)) : [0, 0, 0, 0, 0],
-        blank: Math.max(0, parseInt(q.blank, 10) || 0),
-        wrong: q.wrong === null || q.wrong === undefined ? null : Math.max(0, parseInt(q.wrong, 10) || 0)
-      }))
-    };
+    // 僅儲存去識別化的班級題目統計、題幹與結構化白名單表格，絕不包含學生姓名、座號、密碼或未清理 HTML
+    const sanitized = sanitizeReviewPayload(review);
 
     const token = crypto.randomBytes(16).toString("hex");
     const now = Date.now();

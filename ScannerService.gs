@@ -188,16 +188,55 @@ function batchSaveClassScores(payload) {
     : evalType;
   const examDate = String(payload.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
 
-  // 1. 尋找是否已存在相同測驗名稱的欄位（支援補考模式直接鎖定既有欄位，不覆蓋原測驗日期）
+  // 1. 尋找目標測驗欄位（補考模式必須重驗第 1–3 列測驗身分，絕不盲信欄號！）
   const isMakeup = payload.isMakeup === true;
-  const makeupCol = parseInt(payload.makeupCol, 10) || 0;
+  const makeupMeta = (payload.makeupMeta && typeof payload.makeupMeta === "object") ? payload.makeupMeta : {};
+  const makeupCol = parseInt(payload.makeupCol || makeupMeta.col, 10) || 0;
+  const expectedMakeupEval = String(makeupMeta.evalType !== undefined ? makeupMeta.evalType : row1Val).trim();
+  const expectedMakeupName = String(makeupMeta.examName !== undefined ? makeupMeta.examName : examName).trim();
+  const expectedMakeupDate = String(makeupMeta.examDate !== undefined ? makeupMeta.examDate : "").trim();
+
   const lastCol = targetSheet.getLastColumn();
   let targetCol = -1;
   let isOverwrite = false;
 
-  if (isMakeup && makeupCol >= firstScoreCol && makeupCol <= lastCol) {
-    targetCol = makeupCol;
-    isOverwrite = true;
+  const headerMatchesMakeup_ = (h1, h2, h3) => {
+    const labelName = h2 || h1;
+    if (labelName !== expectedMakeupName) return false;
+    if (expectedMakeupEval && h1 !== expectedMakeupEval) return false;
+    if (expectedMakeupDate && h3 !== expectedMakeupDate) return false;
+    return true;
+  };
+
+  if (isMakeup) {
+    if (lastCol < firstScoreCol) {
+      throw new Error(`補考模式找不到既有測驗「${expectedMakeupName}」，目前分頁尚無任何測驗欄位。`);
+    }
+    const numCols = lastCol - firstScoreCol + 1;
+    const hdr3 = targetSheet.getRange(1, firstScoreCol, 3, numCols).getDisplayValues();
+    const matchedCols = [];
+    for (let c = 0; c < numCols; c++) {
+      const h1 = String(hdr3[0][c] || "").trim();
+      const h2 = String(hdr3[1][c] || "").trim();
+      const h3 = String(hdr3[2][c] || "").trim();
+      if (headerMatchesMakeup_(h1, h2, h3)) {
+        matchedCols.push(firstScoreCol + c);
+      }
+    }
+    if (matchedCols.length === 1) {
+      targetCol = matchedCols[0];
+      isOverwrite = true;
+    } else if (matchedCols.length > 1) {
+      // 若多欄同名同日，僅在原指定欄號也正好吻合身分時才採用，否則拒絕模糊寫入
+      if (makeupCol && matchedCols.indexOf(makeupCol) !== -1) {
+        targetCol = makeupCol;
+        isOverwrite = true;
+      } else {
+        throw new Error(`補考模式偵測到多欄同名測驗「${expectedMakeupName}」且位置已變動，請重新整理測驗清單後再送出！`);
+      }
+    } else {
+      throw new Error(`補考模式重驗失敗：找不到相符的測驗「${expectedMakeupEval ? expectedMakeupEval + "｜" : ""}${expectedMakeupName}${expectedMakeupDate ? "（" + expectedMakeupDate + "）" : ""}」，測驗欄可能已被修改或刪除！`);
+    }
   } else if (lastCol >= firstScoreCol) {
     const numCols = lastCol - firstScoreCol + 1;
     const headerRows = targetSheet.getRange(1, firstScoreCol, 2, numCols).getDisplayValues();
@@ -217,15 +256,11 @@ function batchSaveClassScores(payload) {
     }
   }
 
-  if (isMakeup && targetCol === -1) {
-    throw new Error(`補考模式找不到測驗「${examName}」的既有欄位，請於下拉選單選擇要補登的測驗！`);
-  }
-
   if (targetCol === -1) {
     targetCol = lastCol < firstScoreCol ? firstScoreCol : lastCol + 1;
   }
 
-  // 寫入 3 列純文字表頭（補考模式保留既有表頭與原測驗日期不覆蓋）
+  // 寫入 3 列純文字表頭（補考模式保留既有表頭與原測驗日期絕不覆蓋）
   if (!isMakeup) {
     targetSheet.getRange(1, targetCol).setNumberFormat("@").setValue(row1Val).setFontWeight("bold").setHorizontalAlignment("center");
     targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examName).setHorizontalAlignment("center");
@@ -252,7 +287,9 @@ function batchSaveClassScores(payload) {
     throw new Error("沒有有效的座號與分數可寫入，請檢查掃描資料！");
   }
 
-  // 3. 讀取現有學生名冊並組裝單次 setValues() 矩陣
+  // 3. 讀取現有學生名冊並寫入分數
+  //    - 補考模式：只針對本批確認的既有座號「逐格 setValue」，完整保留未掃學生的分數與公式，且嚴禁新增陌生座號列！
+  //    - 一般整班模式：單次 setValues 批次寫入
   const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, nameColIdx);
   const existingStudentCount = Math.max(0, studentEndRow - 3);
   const matchedSeats = new Set();
@@ -260,50 +297,68 @@ function batchSaveClassScores(payload) {
 
   if (existingStudentCount > 0) {
     const seatVals = targetSheet.getRange(4, seatColIdx, existingStudentCount, 1).getValues();
-    const existingColVals = isOverwrite
-      ? targetSheet.getRange(4, targetCol, existingStudentCount, 1).getValues()
-      : null;
+    if (isMakeup) {
+      seatVals.forEach((row, idx) => {
+        const seatNum = parseInt(row[0], 10);
+        if (!isNaN(seatNum) && scoreMap.has(seatNum)) {
+          matchedSeats.add(seatNum);
+          writtenCount++;
+          targetSheet.getRange(4 + idx, targetCol)
+            .setValue(scoreMap.get(seatNum))
+            .setHorizontalAlignment("center");
+        }
+      });
+    } else {
+      const existingColVals = isOverwrite
+        ? targetSheet.getRange(4, targetCol, existingStudentCount, 1).getValues()
+        : null;
 
-    const colMatrix = seatVals.map((row, idx) => {
-      const seatNum = parseInt(row[0], 10);
-      if (!isNaN(seatNum) && scoreMap.has(seatNum)) {
-        matchedSeats.add(seatNum);
-        writtenCount++;
-        return [scoreMap.get(seatNum)];
-      }
-      return [existingColVals ? existingColVals[idx][0] : ""];
-    });
+      const colMatrix = seatVals.map((row, idx) => {
+        const seatNum = parseInt(row[0], 10);
+        if (!isNaN(seatNum) && scoreMap.has(seatNum)) {
+          matchedSeats.add(seatNum);
+          writtenCount++;
+          return [scoreMap.get(seatNum)];
+        }
+        return [existingColVals ? existingColVals[idx][0] : ""];
+      });
 
-    targetSheet.getRange(4, targetCol, colMatrix.length, 1)
-      .setValues(colMatrix)
-      .setHorizontalAlignment("center");
+      targetSheet.getRange(4, targetCol, colMatrix.length, 1)
+        .setValues(colMatrix)
+        .setHorizontalAlignment("center");
+    }
   }
 
-  // 若有座號不在現有名冊中，補上於學生區末列（若下方已有統計列則先插入空列避免覆蓋統計）
+  // 若有座號不在現有名冊中：補考模式嚴禁新增名冊列（略過並回報）；一般模式才於學生區末列補上
   const unmatchedSeats = Array.from(scoreMap.keys())
     .filter(s => !matchedSeats.has(s))
     .sort((a, b) => a - b);
 
   const appendedSeats = [];
+  const skippedUnknownSeats = [];
   if (unmatchedSeats.length > 0) {
-    const insertStartRow = Math.max(4, studentEndRow + 1);
-    const currentLastRow = targetSheet.getLastRow();
-    if (currentLastRow >= insertStartRow) {
-      targetSheet.insertRowsBefore(insertStartRow, unmatchedSeats.length);
+    if (isMakeup) {
+      unmatchedSeats.forEach(s => skippedUnknownSeats.push(s));
+    } else {
+      const insertStartRow = Math.max(4, studentEndRow + 1);
+      const currentLastRow = targetSheet.getLastRow();
+      if (currentLastRow >= insertStartRow) {
+        targetSheet.insertRowsBefore(insertStartRow, unmatchedSeats.length);
+      }
+
+      const metaMatrix = unmatchedSeats.map(s => isMainSheet ? ["", s, `座號${s}`] : [s, `座號${s}`]);
+      const scoreMatrix = unmatchedSeats.map(s => [scoreMap.get(s)]);
+
+      targetSheet.getRange(insertStartRow, 1, unmatchedSeats.length, isMainSheet ? 3 : 2)
+        .setValues(metaMatrix)
+        .setHorizontalAlignment("center");
+      targetSheet.getRange(insertStartRow, targetCol, unmatchedSeats.length, 1)
+        .setValues(scoreMatrix)
+        .setHorizontalAlignment("center");
+
+      writtenCount += unmatchedSeats.length;
+      unmatchedSeats.forEach(s => appendedSeats.push(s));
     }
-
-    const metaMatrix = unmatchedSeats.map(s => isMainSheet ? ["", s, `座號${s}`] : [s, `座號${s}`]);
-    const scoreMatrix = unmatchedSeats.map(s => [scoreMap.get(s)]);
-
-    targetSheet.getRange(insertStartRow, 1, unmatchedSeats.length, isMainSheet ? 3 : 2)
-      .setValues(metaMatrix)
-      .setHorizontalAlignment("center");
-    targetSheet.getRange(insertStartRow, targetCol, unmatchedSeats.length, 1)
-      .setValues(scoreMatrix)
-      .setHorizontalAlignment("center");
-
-    writtenCount += unmatchedSeats.length;
-    unmatchedSeats.forEach(s => appendedSeats.push(s));
   }
 
   // 4. 靜默重算該分頁底部統計公式
@@ -366,6 +421,7 @@ function batchSaveClassScores(payload) {
     isOverwrite: isOverwrite,
     writtenCount: writtenCount,
     appendedSeats: appendedSeats,
+    skippedUnknownSeats: skippedUnknownSeats,
     stats: computedStats
   };
 }

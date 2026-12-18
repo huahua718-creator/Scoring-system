@@ -2183,6 +2183,7 @@ function archiveAndResetSemester() {
 
 /**
  * 取得可選的系統自訂 Gemini 模型覆寫（在 System_Settings 設定 GEMINI_MODEL 即可免改程式秒切換）
+ * 若同時設定 GEMINI_MODEL_STRICT = TRUE，則只使用指定模型、不自動嘗試其他備援模型（避免綁卡帳號誤用非預期模型）
  */
 function getConfiguredGeminiModelOverride_() {
   try {
@@ -2194,15 +2195,24 @@ function getConfiguredGeminiModelOverride_() {
   return "";
 }
 
+function isGeminiModelStrictMode_() {
+  try {
+    const sys = getSystemConfig(true);
+    const val = String((sys && sys.GEMINI_MODEL_STRICT) || "").trim().toUpperCase();
+    return val === "TRUE" || val === "1" || val === "YES";
+  } catch (e) {}
+  return false;
+}
+
 /**
- * 動態探索此 API Key 當下真正可用、適合免費層級（Free Tier）且支援 generateContent 的最新模型清單
- * - 自動涵蓋各世代輕量／高速模型（flash-lite、hydrogen、flash），不再寫死單一關鍵字
- * - 使用 CacheService 快取 6 小時以減少延遲，且不消耗生成額度
+ * 動態探索此 API Key 可呼叫、支援 generateContent 的輕量／高速模型清單
+ * 注意：/v1beta/models 僅代表金鑰可用權限，不保證皆屬免費層級（實際免費額度與計費依 Google AI Studio 方案為準）
+ * - 使用 CacheService 快取 6 小時以減少延遲，且查詢清單不消耗生成額度
  * @param {boolean} forceRefresh 是否強制略過快取重新向 Google 查詢
- * @returns {Array<string>} 依「免費額度友善度＋版本新舊」排序後的模型名稱清單
+ * @returns {Array<string>} 依「輕量低成本優先＋版本新舊」排序後的模型名稱清單
  */
-function discoverFreeTierGeminiModels_(forceRefresh) {
-  const cacheKey = "GEMINI_FREE_TIER_MODELS_V1";
+function discoverLightweightGeminiModels_(forceRefresh) {
+  const cacheKey = "GEMINI_LIGHTWEIGHT_MODELS_V2";
   let cache = null;
   try { cache = CacheService.getScriptCache(); } catch (e) {}
 
@@ -2265,7 +2275,7 @@ function discoverFreeTierGeminiModels_(forceRefresh) {
       try { cache.put(cacheKey, JSON.stringify(unique), 21600); } catch (e) {} // 快取 6 小時
     }
     if (unique.length > 0) {
-      Logger.log(`🤖 動態探索可用免費層級 Gemini 模型: [${unique.join(", ")}]`);
+      Logger.log(`🤖 動態探索可用輕量高速 Gemini 模型（實際免費額度依 AI Studio 方案為準）: [${unique.join(", ")}]`);
     }
     return unique;
   } catch (err) {
@@ -2278,7 +2288,7 @@ function discoverFreeTierGeminiModels_(forceRefresh) {
  * 動態取得最新且適用的輕量／高速模型名稱（相容舊呼叫點）
  */
 function getLatestFlashModelName() {
-  const discovered = discoverFreeTierGeminiModels_(false);
+  const discovered = discoverLightweightGeminiModels_(false);
   return discovered.length > 0 ? discovered[0] : "gemini-flash-lite-latest";
 }
 // ==========================================
@@ -4525,7 +4535,7 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
 
   if (!recognizedText) {
     // 若整輪候選模型皆失敗，主動清除模型清單快取，讓下一次請求即時重新探索最新可用模型
-    try { CacheService.getScriptCache().remove("GEMINI_FREE_TIER_MODELS_V1"); } catch (e) {}
+    try { CacheService.getScriptCache().remove("GEMINI_LIGHTWEIGHT_MODELS_V2"); } catch (e) {}
     return { parsedData: null, rawBase64: rawBase64, error: lastError ? lastError.message : "無法取得辨識內容" };
   }
 
@@ -4546,12 +4556,16 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
 }
 
 /**
- * 取得 Gemini Vision 免費額度友善＋防改版候選模型優先清單
- * @param {string} mode "ocr"（手寫成績單：最省額度優先 Lite）| "exam"（試卷題目＋答案＋裁圖：優先高準確高速款，額度滿自動降級 Lite）
+ * 取得 Gemini Vision 輕量低成本優先＋防改版候選模型清單
+ * 注意：動態清單不等同免費保證；若要嚴格鎖定單一已知免費模型，請於 System_Settings 設定 GEMINI_MODEL 與 GEMINI_MODEL_STRICT=TRUE
+ * @param {string} mode "ocr"（手寫成績單：優先 Lite）| "exam"（試卷題目＋答案＋裁圖：優先高速款，失敗降級 Lite）
  */
 function getOcrCandidateModels_(mode) {
   const override = getConfiguredGeminiModelOverride_();
-  const discovered = discoverFreeTierGeminiModels_(false);
+  if (override && isGeminiModelStrictMode_()) {
+    return [override];
+  }
+  const discovered = discoverLightweightGeminiModels_(false);
   const liteDiscovered = discovered.filter(m => /flash-lite/i.test(m));
   const fastDiscovered = discovered.filter(m => !/flash-lite/i.test(m));
 

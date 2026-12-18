@@ -1,4 +1,5 @@
 import { LETTERS } from "./exam-core.mjs";
+import { normalizeTableSource } from "./table-safe.mjs";
 
 const id = name => document.getElementById(name);
 
@@ -136,7 +137,7 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
         groupLabel: String(q.groupLabel || ""),
         groupStem: String(q.groupStem || ""),
         groupFigure: String(q.groupFigure || ""),
-        groupTableHtml: String(q.groupTableHtml || "")
+        groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml)
       };
       for (let n = q.groupRange[0]; n <= q.groupRange[1]; n++) groupShared.set(n, payload);
     }
@@ -153,11 +154,11 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
       optionFigures: Array.isArray(q.optionFigures) ? q.optionFigures.slice(0, 5).map(f => String(f || "")) : [],
       correct: String((setupData.answerKey || {})[num] || q.correct || ""),
       figure: String(q.figure || ""),
-      tableHtml: String(q.tableHtml || ""),
+      tableData: normalizeTableSource(q.tableData || q.tableHtml),
       groupLabel: String(q.groupLabel || shared.groupLabel || ""),
       groupStem: String(q.groupStem || shared.groupStem || ""),
       groupFigure: String(q.groupFigure || shared.groupFigure || ""),
-      groupTableHtml: String(q.groupTableHtml || shared.groupTableHtml || "")
+      groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml || shared.groupTableData)
     });
   });
 

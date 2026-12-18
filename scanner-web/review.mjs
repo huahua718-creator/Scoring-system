@@ -1,4 +1,5 @@
 import { LETTERS, scannerReviewApi } from "./exam-core.mjs";
+import { renderSafeTableElement } from "./table-safe.mjs";
 
 const id = name => document.getElementById(name);
 let report;
@@ -173,7 +174,8 @@ function render() {
   revealButton.setAttribute("aria-pressed", String(reveal));
   renderPills();
 
-  const hasGroup = Boolean(question.groupLabel || question.groupStem || question.groupFigure || question.groupTableHtml);
+  const gTblEl = renderSafeTableElement(question.groupTableData || question.groupTableHtml);
+  const hasGroup = Boolean(question.groupLabel || question.groupStem || question.groupFigure || gTblEl);
   const groupBox = id("groupBox");
   if (groupBox) {
     groupBox.hidden = !hasGroup;
@@ -186,8 +188,8 @@ function render() {
       gFig.onclick = () => openLightbox(question.groupFigure);
     } else gFig.removeAttribute("src");
     const gTbl = id("groupTable");
-    gTbl.hidden = !question.groupTableHtml;
-    gTbl.innerHTML = question.groupTableHtml || "";
+    gTbl.hidden = !gTblEl;
+    gTbl.replaceChildren(...(gTblEl ? [gTblEl] : []));
   }
 
   const errBadge = question.wrong !== null && report.count ? `（錯 ${percent(question.wrong)}%）` : "";
@@ -200,9 +202,10 @@ function render() {
   } else figure.removeAttribute("src");
 
   const tableBox = id("tableBox");
+  const tblEl = renderSafeTableElement(question.tableData || question.tableHtml);
   if (tableBox) {
-    tableBox.hidden = !question.tableHtml;
-    tableBox.innerHTML = question.tableHtml || "";
+    tableBox.hidden = !tblEl;
+    tableBox.replaceChildren(...(tblEl ? [tblEl] : []));
   }
 
   const options = id("options");
@@ -368,6 +371,12 @@ async function exportFullPdf() {
       img.src = q.groupFigure;
       card.append(img);
     }
+    const gTblPrint = renderSafeTableElement(q.groupTableData || q.groupTableHtml);
+    if (gTblPrint) {
+      const gtw = node("div", "table-wrap");
+      gtw.append(gTblPrint);
+      card.append(gtw);
+    }
     const h3 = document.createElement("h3");
     h3.append(
       document.createTextNode(`${q.number}. `),
@@ -380,9 +389,10 @@ async function exportFullPdf() {
       img.src = q.figure;
       card.append(img);
     }
-    if (q.tableHtml) {
+    const qTblPrint = renderSafeTableElement(q.tableData || q.tableHtml);
+    if (qTblPrint) {
       const tw = node("div", "table-wrap");
-      tw.innerHTML = q.tableHtml;
+      tw.append(qTblPrint);
       card.append(tw);
     }
     q.counts.forEach((cnt, i) => {

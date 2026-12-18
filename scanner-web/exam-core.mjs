@@ -163,31 +163,67 @@ export function parseTextExam(text) {
   const validQuestions = questions.filter(Boolean);
   if (!validQuestions.length || validQuestions.length > 40) return [];
 
-  // 記錄原始題號，若偵測到中間缺號，保留原題號資訊供前端提示
-  const origNums = new Set(validQuestions.map(q => q.number));
-  const maxOrig = Math.max(...origNums);
-  const missingOrigNums = [];
-  if (maxOrig <= 40 && maxOrig > validQuestions.length) {
-    for (let n = 1; n <= maxOrig; n++) {
-      if (!origNums.has(n)) missingOrigNums.push(n);
+  // 解析卷尾解答表（若存在）：必須用「原始題號」對應，絕不可在重編號後對應！
+  const answers = new Map();
+  let duplicateKeyNumbers = false;
+  for (const match of key.matchAll(/(?:^|[\s:：,，、])(\d{1,2})\s*[.、:：)）]?\s*([A-E])(?=[\s,，、]|$)/g)) {
+    const kNum = Number(match[1]);
+    if (kNum >= 1 && kNum <= 40) {
+      if (answers.has(kNum)) duplicateKeyNumbers = true;
+      answers.set(kNum, match[2]);
     }
   }
 
-  // 自動整理為連續題號 1..N（相容大題重新編號或題組子題編號）
+  // 檢查原始題號完整性：涵蓋「切出的原題號」「markers 偵測到的原題號」「解答表的題號」
+  const seenOrig = new Set();
+  const duplicateOrigNums = new Set();
+  for (const q of validQuestions) {
+    if (seenOrig.has(q.number)) duplicateOrigNums.add(q.number);
+    seenOrig.add(q.number);
+  }
+  const hasDuplicates = duplicateOrigNums.size > 0 || duplicateKeyNumbers;
+
+  const markerNums = markers.map(m => Number(m[2])).filter(n => n >= 1 && n <= 40);
+  const answerNums = [...answers.keys()];
+  const expectedMax = Math.min(40, Math.max(
+    ...seenOrig,
+    ...(markerNums.length ? markerNums : [0]),
+    ...(answerNums.length ? answerNums : [0])
+  ));
+
+  const missingOrigNums = [];
+  if (!hasDuplicates) {
+    for (let n = 1; n <= expectedMax; n++) {
+      if (!seenOrig.has(n)) missingOrigNums.push(n);
+    }
+  }
+
+  // 先用原始題號套用解答表（有重複題號歧義時，不以單純數字覆蓋答案，避免跨大題錯配！）
+  if (!hasDuplicates && answers.size > 0) {
+    for (const question of validQuestions) {
+      const correct = answers.get(question.number);
+      if (correct && LETTERS.slice(0, question.options.length).includes(correct)) {
+        question.correct = correct;
+      }
+    }
+  }
+
+  const integrity = {
+    ok: missingOrigNums.length === 0 && !hasDuplicates,
+    missingOriginalNumbers: missingOrigNums,
+    duplicateOriginalNumbers: [...duplicateOrigNums].sort((a, b) => a - b),
+    expectedCount: expectedMax,
+    parsedCount: validQuestions.length
+  };
+
+  // 保留 originalNumber 供比對，並附帶完整完整性狀態；只有在無缺號時 number 與原題號一致
   validQuestions.forEach((q, idx) => {
     q.originalNumber = q.number;
     q.number = idx + 1;
   });
-  if (missingOrigNums.length) {
-    validQuestions[0].missingOriginalNumbers = missingOrigNums;
-  }
-
-  const answers = new Map([...key.matchAll(/(?:^|[\s:：,，、])(\d{1,2})\s*[.、:：)）]?\s*([A-E])(?=[\s,，、]|$)/g)]
-    .map(match => [Number(match[1]), match[2]]));
-  for (const question of validQuestions) {
-    const correct = answers.get(question.number);
-    if (correct && LETTERS.slice(0, question.options.length).includes(correct)) question.correct = correct;
-  }
+  validQuestions[0].missingOriginalNumbers = missingOrigNums;
+  validQuestions[0].duplicateOriginalNumbers = integrity.duplicateOriginalNumbers;
+  validQuestions[0].parseIntegrity = integrity;
   return validQuestions;
 }
 

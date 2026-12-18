@@ -355,7 +355,7 @@
 
           <div>
             <label for="examNameInput" class="block text-xs font-bold text-slate-600 mb-1">測驗名稱 / 範圍</label>
-            <input type="text" id="examNameInput" oninput="persistSetupState()" placeholder="例如：第一次段考數學、3-1小考" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
+            <input type="text" id="examNameInput" oninput="persistSetupState()" onchange="onExamScopeChanged()" placeholder="例如：第一次段考數學、3-1小考" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -981,7 +981,7 @@
     let answerKey = {};
     let scannedRecords = [];
     let recordsByTab = {};
-    let activeRecordsTabKey = "__standalone__";
+    let activeRecordsTabKey = "standalone::exam::__default__";
     let storedPhotoIds = new Set();
     let photoDbPromise;
     const pendingPhotos = new Map();
@@ -1262,9 +1262,32 @@
       onTargetTabChanged();
     }
 
-    function getTabSlotKey() {
-      const val = document.getElementById("targetTabSelect")?.value || "";
-      return (gasApiUrl && val) ? val : "__standalone__";
+    function getSystemScopeId() {
+      if (!gasApiUrl) return "standalone";
+      try {
+        const u = new URL(gasApiUrl);
+        return `gas::${u.origin}${u.pathname}`;
+      } catch (e) {
+        return `gas::${String(gasApiUrl).split("?")[0]}`;
+      }
+    }
+
+    function getExamScopeId(examOverride) {
+      const raw = examOverride !== undefined
+        ? examOverride
+        : (document.getElementById("examNameInput")?.value || "");
+      const clean = String(raw || "").trim();
+      return clean || "__default__";
+    }
+
+    function getTabSlotKey(tabOverride, examOverride) {
+      const sys = getSystemScopeId();
+      const exam = getExamScopeId(examOverride);
+      if (sys === "standalone") return `standalone::exam::${exam}`;
+      const tab = tabOverride !== undefined
+        ? tabOverride
+        : (document.getElementById("targetTabSelect")?.value || "");
+      return tab ? `${sys}::tab::${tab}::exam::${exam}` : `standalone::exam::${exam}`;
     }
 
     function loadRecordsByTabMap() {
@@ -1275,6 +1298,37 @@
           if (parsed && typeof parsed === "object") recordsByTab = parsed;
         }
       } catch (e) {}
+    }
+
+    function syncActiveRecordsSlot() {
+      const nextKey = getTabSlotKey();
+      if (nextKey === activeRecordsTabKey) return;
+      loadRecordsByTabMap();
+
+      const fromStandalone = activeRecordsTabKey.startsWith("standalone::");
+      const toConnected = nextKey.startsWith("gas::");
+      const targetAlreadyHas = Array.isArray(recordsByTab[nextKey]) && recordsByTab[nextKey].length > 0;
+
+      if (fromStandalone && toConnected && scannedRecords.length > 0 && !targetAlreadyHas) {
+        const tabLabel = document.getElementById("targetTabSelect")?.value || "目前班級";
+        const examLabel = getExamScopeId();
+        const moveOver = confirm(
+          `偵測到「單機暫存區」有 ${scannedRecords.length} 筆讀卡紀錄。\n\n是否將這批單機紀錄移入【${tabLabel}${examLabel !== "__default__" ? "｜" + examLabel : ""}】？\n• 按【確定】：移入此班級與測驗\n• 按【取消】：保留在單機暫存區，目前班級從 0 筆開始`
+        );
+        if (moveOver) {
+          recordsByTab[nextKey] = scannedRecords;
+          delete recordsByTab[activeRecordsTabKey];
+        } else {
+          recordsByTab[activeRecordsTabKey] = scannedRecords;
+        }
+      } else {
+        recordsByTab[activeRecordsTabKey] = scannedRecords;
+      }
+
+      activeRecordsTabKey = nextKey;
+      scannedRecords = Array.isArray(recordsByTab[activeRecordsTabKey]) ? recordsByTab[activeRecordsTabKey] : [];
+      latestRecordIndex = scannedRecords.length ? scannedRecords.length - 1 : -1;
+      try { localStorage.setItem(LS_KEYS.RECORDS_BY_TAB, JSON.stringify(recordsByTab)); } catch (e) {}
     }
 
     function switchActiveClassTab(tabName) {
@@ -1294,7 +1348,8 @@
           barStats.classList.remove("hidden");
           const curVal = document.getElementById("targetTabSelect")?.value || "";
           statsSel.innerHTML = initSheetsData.map(s => {
-            const cnt = (s.sheetName === activeRecordsTabKey ? scannedRecords.length : (recordsByTab[s.sheetName]?.length || 0));
+            const slotKey = getTabSlotKey(s.sheetName);
+            const cnt = (slotKey === activeRecordsTabKey ? scannedRecords.length : (recordsByTab[slotKey]?.length || 0));
             const total = (s.students || []).length;
             const badge = cnt > 0 ? `（已掃 ${cnt}${total ? "/" + total : ""} 人）` : (total ? `（${total} 人）` : "");
             return `<option value="${escapeHtml(s.sheetName)}" ${s.sheetName === curVal ? "selected" : ""}>${escapeHtml(s.displayName)}${badge}</option>`;
@@ -1312,7 +1367,7 @@
           if (list.length) {
             makeupSel.innerHTML = list.map(ex => {
               const label = `${ex.evalType ? ex.evalType + "｜" : ""}${ex.examName}${ex.examDate ? "（" + ex.examDate + "）" : ""}`;
-              return `<option value="${ex.col}" data-name="${escapeHtml(ex.examName)}">${escapeHtml(label)}</option>`;
+              return `<option value="${ex.col}" data-eval="${escapeHtml(ex.evalType || "")}" data-name="${escapeHtml(ex.examName || "")}" data-date="${escapeHtml(ex.examDate || "")}">${escapeHtml(label)}</option>`;
             }).join("");
           } else {
             makeupSel.innerHTML = `<option value="">（此班尚未有既有測驗欄位）</option>`;
@@ -1337,23 +1392,16 @@
       }
     }
 
+    function onExamScopeChanged() {
+      syncActiveRecordsSlot();
+      syncMultiClassAndMakeupUI();
+      updateScannedCounters();
+      persistSetupState();
+      if (document.getElementById("tab-stats").classList.contains("active")) renderStatsDashboard();
+    }
+
     function onTargetTabChanged() {
-      // 切換班級時，各自獨立保留每個班級的已掃描紀錄，互不覆蓋！
-      const nextKey = getTabSlotKey();
-      if (nextKey !== activeRecordsTabKey) {
-        loadRecordsByTabMap();
-        if (activeRecordsTabKey === "__standalone__" && scannedRecords.length > 0 && !recordsByTab[nextKey]?.length) {
-          // 首次從單機預設切入剛載入的班級時，把既有暫存紀錄平滑承接給目前班級
-          recordsByTab[nextKey] = scannedRecords;
-          delete recordsByTab["__standalone__"];
-        } else {
-          recordsByTab[activeRecordsTabKey] = scannedRecords;
-        }
-        activeRecordsTabKey = nextKey;
-        scannedRecords = Array.isArray(recordsByTab[activeRecordsTabKey]) ? recordsByTab[activeRecordsTabKey] : [];
-        latestRecordIndex = scannedRecords.length ? scannedRecords.length - 1 : -1;
-        try { localStorage.setItem(LS_KEYS.RECORDS_BY_TAB, JSON.stringify(recordsByTab)); } catch (e) {}
-      }
+      syncActiveRecordsSlot();
 
       const sh = getSelectedSheetObj();
       const lbl = document.getElementById("evalTypeLabel");
@@ -3331,10 +3379,15 @@
       }
       const isMakeup = Boolean(document.getElementById("chkMakeupMode")?.checked);
       const makeupSel = document.getElementById("makeupExamSelect");
+      const makeupOpt = isMakeup && makeupSel ? makeupSel.selectedOptions[0] : null;
       const makeupCol = isMakeup && makeupSel ? Number(makeupSel.value || 0) : 0;
-      const makeupExamLabel = isMakeup && makeupSel && makeupSel.selectedOptions[0]
-        ? makeupSel.selectedOptions[0].textContent
-        : examName;
+      const makeupMeta = makeupOpt ? {
+        col: makeupCol,
+        evalType: makeupOpt.dataset.eval || "",
+        examName: makeupOpt.dataset.name || examName,
+        examDate: makeupOpt.dataset.date || ""
+      } : null;
+      const makeupExamLabel = makeupOpt ? makeupOpt.textContent : examName;
       if (isMakeup && !makeupCol) {
         alert("⚠️ 補考模式請先從下拉選單選擇要補登的既有測驗欄位！");
         return;
@@ -3346,10 +3399,11 @@
         targetTab,
         evalType,
         subject: sh && sh.isMainSheet ? evalType : (sh ? sh.subject : ""),
-        examName: isMakeup && makeupSel?.selectedOptions[0]?.dataset?.name ? makeupSel.selectedOptions[0].dataset.name : examName,
+        examName: makeupMeta ? makeupMeta.examName : examName,
         examDate,
         isMakeup,
         makeupCol,
+        makeupMeta,
         scoringRules,
         answerKey,
         records: scannedRecords.map(({ photoId, ...record }) => record),
@@ -3362,7 +3416,7 @@
       };
 
       const confirmMsg = isMakeup
-        ? `🔁【補考／補登模式】確定只補寫這【${scannedRecords.length} 位學生】至「${targetTab}」既有測驗「${makeupExamLabel}」嗎？（原班其他已考學生分數與原日期將完整保留）`
+        ? `🔁【補考／補登模式】確定只補寫這【${scannedRecords.length} 位學生】至「${targetTab}」既有測驗「${makeupExamLabel}」嗎？（將重驗表頭身分、保留原班已考分數與公式，且不新增陌生座號列）`
         : `確定將【${scannedRecords.length} 位學生】的成績批次寫入 Google 試算表「${targetTab}」（測驗：${examName}）嗎？${getSubmissionReview()}`;
       if (!confirm(confirmMsg)) return;
 
@@ -3370,12 +3424,15 @@
       const button = document.getElementById("btnBatchUpload");
       if (button.disabled) return;
       button.disabled = true;
-      showLoading(isMakeup ? "🔁 正在補登補考學生成績..." : "🚀 正在上傳整班成績與建立逐題統計...");
+      showLoading(isMakeup ? "🔁 正在重驗測驗身分並補登補考成績..." : "🚀 正在上傳整班成績與建立逐題統計...");
       try {
         const res = await postScannerExam("batchSaveClassScores", payload, api);
         switchScannerTab("stats");
         if (isMakeup) {
-          alert(`✅ 補考成績補登成功！已將 ${res.writtenCount || scannedRecords.length} 位學生成績寫入「${targetTab}」之「${makeupExamLabel}」，原班其他學生成績與原測驗日期皆完整保留。`);
+          const skippedNote = Array.isArray(res.skippedUnknownSeats) && res.skippedUnknownSeats.length
+            ? `\n⚠️ 以下座號不在班級名冊中，補考模式已安全略過（未新增列）：${res.skippedUnknownSeats.join("、")} 號`
+            : "";
+          alert(`✅ 補考成績補登成功！已將 ${res.writtenCount || 0} 位既有學生成績寫入「${targetTab}」之「${makeupExamLabel}」（原班分數、公式與原日期皆完整保留）。${skippedNote}`);
         } else if (res.review && window.scannerExam) {
           let publishedCloud = false;
           if (window.scannerCloudRelay) {
