@@ -106,26 +106,28 @@ export function parseTextExam(text) {
       block = block.slice(0, trailingAnsMatch.index).trimEnd();
     }
 
-    // 支援 (A) / （A） / A. 等選項標記（允許緊接中文標點或換行，不再強制前面必須有空白）
-    const starts = [...block.matchAll(/(?:^|[\s。？?！!：:，,；;\)）\]】])(?:[（(]\s*([A-E])\s*[）)]|([A-E])\s*[.、:：)）])\s*/g)];
+    // 支援 (A)/(B) 括號選項（即使緊接中英文、數字或℃如「(A)200cal(B)300cal」皆可切出）以及 A. / A、 形式
+    const starts = [...block.matchAll(/(?:[（(]\s*([A-E])\s*[）)]|(?:^|[\s。？?！!：:，,；;\)）\]】])([A-E])\s*[.、:：)）])\s*/g)];
     // 若同一題內出現干擾（例如題幹含 (A)），挑出從 A 開始連續遞增 A,B,C... 的最後一組有效選項序列
     let chosenStarts = starts;
     if (starts.length >= 2) {
       const aIndices = starts.map((s, i) => ((s[1] || s[2]) === "A" ? i : -1)).filter(i => i >= 0);
       for (let k = aIndices.length - 1; k >= 0; k--) {
         const seq = starts.slice(aIndices[k]);
-        if (seq.length >= 2 && seq.length <= 5 && seq.every((s, i) => (s[1] || s[2]) === LETTERS[i])) {
-          chosenStarts = seq;
+        let len = 0;
+        while (len < seq.length && len < 5 && (seq[len][1] || seq[len][2]) === LETTERS[len]) len++;
+        if (len >= 2) {
+          chosenStarts = seq.slice(0, len);
           break;
         }
       }
     }
     if (chosenStarts.length < 2 || chosenStarts.length > 5 || chosenStarts.some((start, i) => (start[1] || start[2]) !== LETTERS[i])) return null;
 
-    // 計算選項標記真正開始的位置（跳過前導分隔字元如「？」或空白）
+    // 計算選項標記真正開始的位置（僅在 A. / A、 形式有前導分隔字元時跳過 1 字元）
     const optPos = chosenStarts.map(s => {
       const mStr = s[0];
-      const leadLen = /^[\s。？?！!：:，,；;\)）\]】]/.test(mStr) ? 1 : 0;
+      const leadLen = s[1] ? 0 : (/^[A-E]/.test(mStr) ? 0 : 1);
       return { startIdx: s.index + leadLen, endIdx: s.index + mStr.length };
     });
 

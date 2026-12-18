@@ -190,6 +190,17 @@ async function extractDocx(file) {
       if (local === "t") { line += node.textContent || ""; return; }
       if (local === "tab") { line += " "; return; }
       if (local === "br") { line += "\n"; return; }
+      // Word 數學公式分數 <m:f>（例如第 13 題 1/2、1/3）
+      if (local === "f") {
+        const numNode = Array.from(node.childNodes).find(c => c.nodeType === 1 && c.localName === "num");
+        const denNode = Array.from(node.childNodes).find(c => c.nodeType === 1 && c.localName === "den");
+        if (numNode && denNode) {
+          walk(numNode);
+          line += "/";
+          walk(denNode);
+          return;
+        }
+      }
       if (local === "blip") {
         const rId = node.getAttribute("r:embed") || node.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
         if (rId) line += ` [[IMG:${rId}]] `;
@@ -1091,7 +1102,7 @@ function downloadWordExam(includeAnswers = false) {
       ? `<span style="color:#1d4ed8;font-weight:bold;">( ${escapeXmlHtml(q.correct || " ")} )</span>`
       : `(　　)`;
     const figHtml = q.figure
-      ? `<div style="text-align:center;margin:6pt 0;"><img src="${q.figure}" style="max-width:14cm;max-height:9cm;" /></div>`
+      ? `<div style="text-align:center;margin:5pt 0;"><img src="${q.figure}" style="max-width:10.5cm;max-height:5.5cm;width:auto;height:auto;" /></div>`
       : "";
     const tblHtml = q.tableHtml ? `<div style="margin:6pt 0;">${q.tableHtml}</div>` : "";
     const hasOptFigs = Array.isArray(q.optionFigures) && q.optionFigures.some(Boolean);
