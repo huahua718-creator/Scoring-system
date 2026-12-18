@@ -205,13 +205,7 @@ export function arrangeExam(input, target, random = Math.random) {
   if (!questions.length || questions.length > 40 || questions.some((question, i) => question.number !== i + 1)) {
     throw new Error("題號必須從 1 開始、連續且不重複，最多 40 題。");
   }
-  const coveredByGroupFigure = new Set();
-  for (const q of questions) {
-    if ((q.groupFigure || q.groupTableHtml) && Array.isArray(q.groupRange) && q.groupRange.length === 2) {
-      for (let n = q.groupRange[0]; n <= q.groupRange[1]; n++) coveredByGroupFigure.add(n);
-    }
-  }
-  for (const { number, stem, options, optionFigures = [], correct, figureRequired, figure, tableHtml, groupFigure } of questions) {
+  for (const { number, stem, options, optionFigures = [], correct } of questions) {
     const hasValidOptions = options.length >= 2 && options.length <= 5 &&
       options.every((opt, i) => (Boolean(opt) || Boolean(optionFigures[i])) && String(opt || "").length <= 6000);
     if (!stem || stem.length > 12000 || !hasValidOptions ||
@@ -219,9 +213,6 @@ export function arrangeExam(input, target, random = Math.random) {
       throw new Error(`請核對第 ${number} 題的完整題幹及 2–5 個選項（每個選項須有文字或圖片）。`);
     }
     if (!correct || !LETTERS.slice(0, options.length).includes(correct)) throw new Error(`請設定第 ${number} 題的原始正解。`);
-    if (figureRequired && !figure && !tableHtml && !groupFigure && !coveredByGroupFigure.has(number)) {
-      throw new Error(`請補上第 ${number} 題的原圖或表格，或確認原卷確實無圖後取消圖表標記。`);
-    }
   }
   const desired = target == null ? null : target.toUpperCase().replace(/[\s,，、]/g, "");
   if (desired !== null && (desired.length !== questions.length || !/^[A-E]+$/.test(desired))) {

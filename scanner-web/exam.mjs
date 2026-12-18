@@ -984,6 +984,42 @@ function renderEditor() {
 /* =========================================================================
    5. 產生新版考卷 + 自動套用到讀卡設定 + 列印 PDF / 下載 Word (.doc)
    ========================================================================= */
+function showActionFeedback(message, isError = false) {
+  const el = id("examActionFeedback");
+  if (!el) return;
+  if (!message) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = message;
+  el.className = isError
+    ? "rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-sm font-bold text-rose-800"
+    : "rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-800";
+}
+
+function buildAnswerStatsSummary(questions) {
+  const counts = { A: 0, B: 0, C: 0, D: 0, E: 0 };
+  let total = 0;
+  let maxOpts = 4;
+  for (const q of questions) {
+    if (Array.isArray(q.options) && q.options.length > maxOpts) maxOpts = Math.min(5, q.options.length);
+    if (q.correct && counts[q.correct] !== undefined) {
+      counts[q.correct]++;
+      total++;
+    }
+  }
+  const letters = ["A", "B", "C", "D", ...(counts.E > 0 || maxOpts >= 5 ? ["E"] : [])];
+  if (!total) return { text: "尚未設定任何答案", balancedHint: "" };
+  const parts = letters.map(l => {
+    const pct = Math.round((counts[l] * 1000) / total) / 10;
+    return `${l}: ${counts[l]} 題 (${pct}%)`;
+  });
+  const vals = letters.slice(0, 4).map(l => counts[l]);
+  const spread = Math.max(...vals) - Math.min(...vals);
+  const balancedHint = spread >= 3
+    ? `💡 各選項差距 ${spread} 題（略偏集中），建議可按「🎲 隨機平均調換」`
+    : `✅ 各選項分佈相當均勻（最大差距僅 ${spread} 題），可直接不調換使用`;
+  return { text: parts.join("　｜　"), balancedHint };
+}
+
 function updateDraftAnswerSummary() {
   const box = id("examDraftAnswerSummary");
   if (!box) return;
@@ -993,9 +1029,15 @@ function updateDraftAnswerSummary() {
   }
   const answered = draft.filter(q => Boolean(q.correct)).length;
   const listText = draft.map((q, i) => `${q.number || i + 1}.${q.correct || "？"}`).join("　");
+  const stats = buildAnswerStatsSummary(draft);
   box.hidden = false;
-  box.innerHTML = `<div class="text-xs font-extrabold text-slate-700 mb-1">📋 目前試卷答案一覽（共 ${draft.length} 題，已載入 ${answered}/${draft.length} 題答案至讀卡設定）：</div>` +
-    `<div class="font-mono text-sm font-bold text-indigo-700 leading-relaxed">${escapeXmlHtml(listText)}</div>`;
+  box.innerHTML =
+    `<div class="text-xs font-extrabold text-slate-700 mb-1">📋 目前試卷答案一覽（共 ${draft.length} 題，已載入 ${answered}/${draft.length} 題答案至讀卡設定）：</div>` +
+    `<div class="font-mono text-sm font-bold text-indigo-700 leading-relaxed mb-2">${escapeXmlHtml(listText)}</div>` +
+    `<div class="rounded-lg bg-white/90 border border-indigo-200 px-2.5 py-1.5 text-xs">` +
+      `<div class="font-extrabold text-slate-800">📊 目前正解選項統計：${escapeXmlHtml(stats.text)}</div>` +
+      (stats.balancedHint ? `<div class="mt-0.5 font-semibold text-indigo-700">${escapeXmlHtml(stats.balancedHint)}</div>` : "") +
+    `</div>`;
 }
 
 function normalizeDraftQuestions() {
@@ -1026,6 +1068,12 @@ function buildDirectPreview(announce = true) {
     preview = { title, questions };
     id("examPreview").hidden = false;
     id("examNewKey").textContent = preview.questions.map((q, i) => `${i + 1}.${q.correct}`).join("　");
+    const statsEl = id("examNewKeyStats");
+    if (statsEl) {
+      const st = buildAnswerStatsSummary(preview.questions);
+      statsEl.hidden = false;
+      statsEl.textContent = `📊 試卷正解分佈：${st.text}`;
+    }
     id("examPreviewQuestions").replaceChildren(...paperQuestions(preview.questions, true));
     const synced = syncDraftToScannerSetup(title, preview.questions, true);
     const msg = synced
@@ -1036,28 +1084,42 @@ function buildDirectPreview(announce = true) {
       banner.hidden = false;
       banner.textContent = msg;
     }
-    if (announce) status(msg, false, true);
+    if (announce) {
+      showActionFeedback(msg, false);
+      status(msg, false, true);
+      id("examPreview").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   } catch (error) {
-    if (announce) status(error.message, true);
+    if (announce) {
+      showActionFeedback("❌ " + error.message, true);
+      status(error.message, true);
+    }
   }
 }
 
 function createPreview(target) {
   try {
-    const title = id("examPaperTitle").value.trim();
-    if (!title || title.length > 200) throw new Error("請填寫 200 字以內的試卷名稱。");
+    const title = id("examPaperTitle").value.trim() || id("examNameInput")?.value.trim() || "未命名試卷";
+    if (!id("examPaperTitle").value.trim()) id("examPaperTitle").value = title;
+    if (title.length > 200) throw new Error("請填寫 200 字以內的試卷名稱。");
     const questions = normalizeDraftQuestions();
     const totalImgBytes = questions.reduce(
-      (sum, q) => sum + (q.figure?.length || 0) + (q.optionFigures || []).reduce((s, f) => s + (f?.length || 0), 0),
+      (sum, q) => sum + (q.figure?.length || 0) + (q.groupFigure?.length || 0) + (q.optionFigures || []).reduce((s, f) => s + (f?.length || 0), 0),
       0
     );
-    if (totalImgBytes > 3_000_000) {
-      throw new Error("試卷附圖合計過大（超過 3 MB），請縮小或移除部分圖片後再試。");
+    if (totalImgBytes > 10_000_000) {
+      throw new Error("試卷附圖合計超過 10 MB，請縮小或移除部分圖片後再試。");
     }
 
     preview = { title, questions: arrangeExam(questions, target) };
     id("examPreview").hidden = false;
     id("examNewKey").textContent = preview.questions.map((q, i) => `${i + 1}.${q.correct}`).join("　");
+    const statsEl = id("examNewKeyStats");
+    if (statsEl) {
+      const st = buildAnswerStatsSummary(preview.questions);
+      statsEl.hidden = false;
+      statsEl.textContent = `📊 調換後新版正解分佈：${st.text}`;
+    }
     id("examPreviewQuestions").replaceChildren(...paperQuestions(preview.questions, true));
 
     // 自動套用新版題數、配分與每題正解到讀卡設定！
@@ -1065,7 +1127,7 @@ function createPreview(target) {
     try {
       const synced = syncDraftToScannerSetup(title, preview.questions, true);
       autoMsg = synced
-        ? `✅ 試卷處理成功！已自動載入 ${preview.questions.length} 題與每題新版正解至讀卡設定，下方可分別下載／列印「學生卷（不含答案）」與「教師卷（含答案）」，或立即產生 6 碼接力碼給手機讀卡！`
+        ? `✅ 試卷調換成功！已自動載入 ${preview.questions.length} 題與每題新版正解至讀卡設定，下方可分別下載／列印「學生卷（不含答案＋橫式精簡答案卡）」與「教師卷（含答案）」！`
         : "✅ 新版試卷已產生！（目前已有已掃描的讀卡紀錄，請先完成該批讀卡後再按「重新同步至讀卡設定」）";
     } catch (syncErr) {
       autoMsg = `✅ 新版試卷已產生！（自動套用提醒：${syncErr.message}）`;
@@ -1075,9 +1137,12 @@ function createPreview(target) {
       banner.hidden = false;
       banner.textContent = autoMsg;
     }
+    showActionFeedback(autoMsg, false);
     status(autoMsg, false, true);
+    id("examPreview").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     invalidatePreview();
+    showActionFeedback("❌ 無法調換：" + error.message, true);
     status(error.message, true);
   }
 }
@@ -1185,6 +1250,7 @@ async function printExam(includeAnswers = false) {
     cardImg.src = card.dataUrl;
     cardImg.alt = card.label;
     cardImg.style.width = `${card.widthMm}mm`;
+    cardImg.style.height = `${card.heightMm}mm`;
     cardSection.append(cardImg);
     nodes.push(cardSection);
   }
@@ -1267,14 +1333,15 @@ function downloadWordExam(includeAnswers = false) {
   let attachedCardSectionHtml = "";
   if (attachCard) {
     const card = renderDynamicAnswerCard(activePaper.questions.length, activePaper.title);
+    const fixedWpx = Math.round(card.widthMm * 3.7795);
+    const fixedHpx = Math.round(card.heightMm * 3.7795);
     attachedCardSectionHtml = `
-      <br clear="all" style="page-break-before:auto;mso-break-type:section-break" />
-      <div class="SectionCard">
-        <div style="border-top:1.5pt dashed #64748b;margin:10pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9.5pt;color:#475569;">
-          ✂️ 沿此虛線撕下交回（或整張直接對準四角黑框掃描讀卡）
+      <div style="page-break-inside:avoid;break-inside:avoid;margin-top:10pt;">
+        <div style="border-top:1.5pt dashed #64748b;margin:8pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9.5pt;color:#475569;">
+          ✂️ 沿此虛線撕下交回（或整張直接對準四角黑框掃描讀卡｜固定尺寸 ${card.widthMm}×${card.heightMm}mm）
         </div>
         <div style="text-align:center;">
-          <img src="${card.dataUrl}" width="${Math.round(card.widthMm * 3.78)}" style="width:${card.widthMm}mm;height:auto;" />
+          <img src="${card.dataUrl}" width="${fixedWpx}" height="${fixedHpx}" style="width:${card.widthMm}mm;height:${card.heightMm}mm;" />
         </div>
       </div>`;
   }

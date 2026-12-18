@@ -179,11 +179,13 @@
               </label>
               <button id="examApplyCustom" type="button" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-sm font-bold text-white">按指定正解調換</button>
             </div>
+            <div id="examActionFeedback" hidden class="rounded-xl px-3.5 py-2.5 text-sm font-bold"></div>
           </div>
           <div id="examPreview" class="space-y-3" hidden>
             <div id="examSuccessBanner" hidden class="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-800"></div>
             <h2 class="font-bold text-slate-800">新版試卷預覽</h2>
             <p class="text-sm text-slate-700">新版正解：<strong id="examNewKey" class="font-mono text-indigo-700"></strong></p>
+            <div id="examNewKeyStats" hidden class="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs sm:text-sm font-bold text-indigo-900"></div>
             <div class="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700">
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
                 <input id="examTwoColumnPrint" type="checkbox" class="w-4 h-4 accent-indigo-600">
@@ -883,48 +885,76 @@
       },
       compact10: {
         id: "compact10",
-        warpW: 840,
+        warpW: 870,
         warpH: 320,
         maxQ: 10,
         perCol: 5,
         hasGradeClass: false,
         layout: {
-          bubbleRx: 0.0145,
+          bubbleRx: 0.014,
           bubbleRy: 0.029,
           grade: [],
           classNo: [],
-          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.34 })),
+          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.082 + i * 0.043, y: 0.34 })),
           seatOnes: [
-            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.60 })),
-            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i + 5), x: 0.085 + i * 0.044, y: 0.78 }))
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i), x: 0.082 + i * 0.043, y: 0.60 })),
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i + 5), x: 0.082 + i * 0.043, y: 0.78 }))
           ],
           questionsStartY: 0.24,
           questionsStepY: 0.155,
-          leftChoicesX: [0.420, 0.470, 0.520, 0.570, 0.620],
-          rightChoicesX: [0.735, 0.785, 0.835, 0.885, 0.935]
+          colChoicesX: [
+            [0.420, 0.470, 0.520, 0.570, 0.620],
+            [0.735, 0.785, 0.835, 0.885, 0.935]
+          ]
         }
       },
       compact20: {
         id: "compact20",
-        warpW: 840,
-        warpH: 460,
+        warpW: 906,
+        warpH: 440,
         maxQ: 20,
         perCol: 10,
         hasGradeClass: false,
         layout: {
-          bubbleRx: 0.014,
+          bubbleRx: 0.0135,
           bubbleRy: 0.020,
           grade: [],
           classNo: [],
-          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.30 })),
+          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.082 + i * 0.043, y: 0.30 })),
           seatOnes: [
-            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i), x: 0.085 + i * 0.044, y: 0.52 })),
-            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i + 5), x: 0.085 + i * 0.044, y: 0.66 }))
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i), x: 0.082 + i * 0.043, y: 0.52 })),
+            ...Array.from({ length: 5 }, (_, i) => ({ val: String(i + 5), x: 0.082 + i * 0.043, y: 0.66 }))
           ],
-          questionsStartY: 0.16,
-          questionsStepY: 0.083,
-          leftChoicesX: [0.420, 0.470, 0.520, 0.570, 0.620],
-          rightChoicesX: [0.735, 0.785, 0.835, 0.885, 0.935]
+          questionsStartY: 0.155,
+          questionsStepY: 0.084,
+          colChoicesX: [
+            [0.420, 0.470, 0.520, 0.570, 0.620],
+            [0.735, 0.785, 0.835, 0.885, 0.935]
+          ]
+        }
+      },
+      compact40: {
+        id: "compact40",
+        warpW: 990,
+        warpH: 600,
+        maxQ: 40,
+        perCol: 10,
+        hasGradeClass: false,
+        layout: {
+          bubbleRx: 0.0115,
+          bubbleRy: 0.0165,
+          grade: [],
+          classNo: [],
+          seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.120 + i * 0.032, y: 0.105 })),
+          seatOnes: Array.from({ length: 10 }, (_, i) => ({ val: String(i), x: 0.395 + i * 0.032, y: 0.105 })),
+          questionsStartY: 0.225,
+          questionsStepY: 0.075,
+          colChoicesX: [
+            [0.095, 0.130, 0.165, 0.200, 0.235],
+            [0.335, 0.370, 0.405, 0.440, 0.475],
+            [0.575, 0.610, 0.645, 0.680, 0.715],
+            [0.815, 0.850, 0.885, 0.920, 0.955]
+          ]
         }
       }
     };
@@ -2210,9 +2240,11 @@
         let cardType = "";
         if (cardRatio >= 0.45 && cardRatio <= 0.95 && avgW >= W * 0.25 && avgH >= H * 0.30) {
           cardType = "standard40";
-        } else if (cardRatio >= 1.45 && cardRatio <= 2.15 && avgW >= W * 0.32 && avgH >= H * 0.15) {
+        } else if (cardRatio >= 1.35 && cardRatio < 1.85 && avgW >= W * 0.32 && avgH >= H * 0.18) {
+          cardType = "compact40";
+        } else if (cardRatio >= 1.85 && cardRatio < 2.38 && avgW >= W * 0.32 && avgH >= H * 0.14) {
           cardType = "compact20";
-        } else if (cardRatio > 2.15 && cardRatio <= 3.35 && avgW >= W * 0.32 && avgH >= H * 0.11) {
+        } else if (cardRatio >= 2.38 && cardRatio <= 3.35 && avgW >= W * 0.32 && avgH >= H * 0.11) {
           cardType = "compact10";
         } else {
           return null;
@@ -2361,10 +2393,12 @@
 
         const answers = {}, questionRoiResults = {}, warnings = [];
         for (let q = 1; q <= profile.maxQ; q++) {
-          const isLeft = q <= profile.perCol;
-          const rowIdx = isLeft ? (q - 1) : (q - profile.perCol - 1);
+          const colIdx = Math.floor((q - 1) / profile.perCol);
+          const rowIdx = (q - 1) % profile.perCol;
           const ny = layout.questionsStartY + rowIdx * layout.questionsStepY;
-          const xs = isLeft ? layout.leftChoicesX : layout.rightChoicesX;
+          const xs = layout.colChoicesX
+            ? layout.colChoicesX[colIdx]
+            : (colIdx === 0 ? layout.leftChoicesX : layout.rightChoicesX);
           const scored = CHOICES.map((val, idx) => {
             const bounds = getBubbleBounds(xs[idx], ny, ox, oy, profile);
             return { val, ...bounds, ...measureAnswerInk(gray, bounds) };
