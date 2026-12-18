@@ -56,12 +56,17 @@ export function parseTextExam(text) {
   const source = keyIndex < 0 ? normalized : normalized.slice(0, keyIndex);
   const key = keyIndex < 0 ? "" : normalized.slice(keyIndex);
 
-  // 支援：「1. ( B ) ...」、「1. (   ) ...」、「(B) 1. ...」、「[B] 1. ...」、「第1題 ...」
-  let markers = [...source.matchAll(/(?:^|\n)[ \t]*(?:[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]*)?(?:第[ \t]*)?(\d{1,2})[ \t]*(?:[.、:：)）]|題)[ \t]*/g)];
+  // 合併「獨立一行的純題號」與下一行（例如 Word 排版表展開成 "26.\n( A ) (1)..."）
+  const mergedSource = source.replace(/(^|\n)[ \t]*(\d{1,2})[ \t]*\.[ \t]*\n+[ \t]*(?=[（(\[【])/g, "$1$2. ");
+
+  // 支援：「1. ( B ) ...」、「1. (   ) ...」、「(B) 1. ...」、「第1題 ...」
+  // 注意：排除 0 與小數點後緊接數字（如 2.0、0.217、50.0），並排除題組小題 (1)/(2)
+  let markers = [...mergedSource.matchAll(/(?:^|\n)[ \t]*(?:[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]*)?(?:第[ \t]*)?([1-3]?\d|40)(?![\d])(?:[ \t]*\.(?!\d)|[ \t]*[、:：)）]|[ \t]*題)[ \t]*/g)]
+    .filter(m => Number(m[2]) >= 1 && Number(m[2]) <= 40);
 
   // 備援：若 Word 自動編號完全沒輸出數字，改以每題開頭的「( B ) ...」或「(   ) ...」切題
   if (!markers.length) {
-    const bracketMarkers = [...source.matchAll(/(?:^|\n)[ \t]*[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]+(?![（(]?[A-E][）)])/g)];
+    const bracketMarkers = [...mergedSource.matchAll(/(?:^|\n)[ \t]*[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]+(?![（(]?[A-E][）)])/g)];
     if (bracketMarkers.length >= 1) {
       markers = bracketMarkers.map((m, i) => {
         const fake = [m[0], m[1] || "", String(i + 1)];
@@ -76,14 +81,14 @@ export function parseTextExam(text) {
   let pendingGroup = null;
   // 檢查第 1 題前面是否就有題組敘述
   if (markers[0].index > 0) {
-    const leading = splitTrailingGroupSection(source.slice(0, markers[0].index));
+    const leading = splitTrailingGroupSection(mergedSource.slice(0, markers[0].index));
     if (leading.trailing) pendingGroup = parseGroupMetadata(leading.trailing);
   }
 
   const questions = markers.map((marker, idx) => {
     const preAns = (marker[1] || "").toUpperCase();
     const num = Number(marker[2]);
-    const rawBlock = source.slice(marker.index + marker[0].length, markers[idx + 1]?.index);
+    const rawBlock = mergedSource.slice(marker.index + marker[0].length, markers[idx + 1]?.index);
 
     // 把本題尾端屬於下一大題／下一個題組的前言切出來留給下一題
     const { clean: blockWithoutNextGroup, trailing } = splitTrailingGroupSection(rawBlock);
@@ -157,8 +162,25 @@ export function parseTextExam(text) {
 
   const validQuestions = questions.filter(Boolean);
   if (!validQuestions.length || validQuestions.length > 40) return [];
+
+  // 記錄原始題號，若偵測到中間缺號，保留原題號資訊供前端提示
+  const origNums = new Set(validQuestions.map(q => q.number));
+  const maxOrig = Math.max(...origNums);
+  const missingOrigNums = [];
+  if (maxOrig <= 40 && maxOrig > validQuestions.length) {
+    for (let n = 1; n <= maxOrig; n++) {
+      if (!origNums.has(n)) missingOrigNums.push(n);
+    }
+  }
+
   // 自動整理為連續題號 1..N（相容大題重新編號或題組子題編號）
-  validQuestions.forEach((q, idx) => { q.number = idx + 1; });
+  validQuestions.forEach((q, idx) => {
+    q.originalNumber = q.number;
+    q.number = idx + 1;
+  });
+  if (missingOrigNums.length) {
+    validQuestions[0].missingOriginalNumbers = missingOrigNums;
+  }
 
   const answers = new Map([...key.matchAll(/(?:^|[\s:：,，、])(\d{1,2})\s*[.、:：)）]?\s*([A-E])(?=[\s,，、]|$)/g)]
     .map(match => [Number(match[1]), match[2]]));

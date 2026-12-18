@@ -828,7 +828,9 @@ async function importExam() {
       buildDirectPreview(false);
     }
 
+    const missingNums = (draft[0] && Array.isArray(draft[0].missingOriginalNumbers)) ? draft[0].missingOriginalNumbers : [];
     const parts = [`✅ 成功辨識 ${draft.length} 題`];
+    if (missingNums.length) parts.push(`⚠️ 原卷第 ${missingNums.join("、")} 題未自動切出，請對照原卷手動「新增一題」或改上傳另一格式`);
     parts.push(`已載入 ${answeredCount}/${draft.length} 題答案` + (aiCount ? `（含 ${aiCount} 題 AI 建議答案，請核對）` : ""));
     if (figCount) parts.push(`已自動擷取 ${figCount} 題附圖／表格`);
     if (vectorWarnQs.length) parts.push(`⚠️ 第 ${vectorWarnQs.join("、")} 題含 Word 舊式向量圖(.wmf/.emf)無法直接轉檔，建議補傳截圖或改存 PDF 上傳`);
