@@ -868,3 +868,88 @@ function readScannerReview_(token) {
   const encoded = sheet.getRange(found.getRow(), 2, 1, sheet.getLastColumn() - 1).getDisplayValues()[0].join("");
   return { success: true, review: JSON.parse(Utilities.newBlob(Utilities.base64Decode(encoded)).getDataAsString("UTF-8")) };
 }
+
+/**
+ * 讀卡完畢後產生「唯讀成績分享試算表連結」，供教師傳給自己備存或傳給導師查閱（自動排除學生密碼欄）
+ */
+function createScannerShareSheet_(payload) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const targetTab = String((payload && payload.targetTab) || "").trim();
+  const targetSheet = targetTab ? ss.getSheetByName(targetTab) : null;
+  const evalType = String((payload && payload.evalType) || "小考").trim();
+  const subject = String((payload && payload.subject) || "").trim();
+  const examName = String((payload && payload.examName) || "OMR測驗").trim();
+  const examDate = String((payload && payload.examDate) || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
+  const records = Array.isArray(payload && payload.records) ? payload.records : [];
+
+  if (records.length === 0) {
+    throw new Error("目前沒有已掃描的讀卡紀錄，無法產生分享成績表。");
+  }
+
+  const rows = [];
+  const validScores = [];
+  records.forEach(r => {
+    const seat = parseInt(String(r.seatNo || r.studentKey || "").trim(), 10);
+    const sc = Number(r.totalScore);
+    if (!isNaN(seat) && seat > 0 && Number.isFinite(sc)) {
+      rows.push({
+        seat: seat,
+        name: String(r.name || r.studentName || "").trim(),
+        score: sc
+      });
+      validScores.push(sc);
+    }
+  });
+
+  if (rows.length === 0) {
+    throw new Error("找不到包含有效座號與分數的讀卡紀錄，請先確認座號已填寫。");
+  }
+
+  const sumObj = (payload && payload.summary && typeof payload.summary === "object") ? payload.summary : {};
+  const computed = typeof computeBriefScoreStats === "function"
+    ? computeBriefScoreStats(validScores)
+    : {
+        count: validScores.length,
+        avg: Math.round((validScores.reduce((a, b) => a + b, 0) / validScores.length) * 10) / 10,
+        max: Math.max(...validScores),
+        min: Math.min(...validScores),
+        passRate: Math.round((validScores.filter(v => v >= 60).length / validScores.length) * 1000) / 10
+      };
+
+  const stats = {
+    count: sumObj.count !== undefined ? sumObj.count : computed.count,
+    avg: sumObj.average !== undefined ? sumObj.average : computed.avg,
+    max: sumObj.max !== undefined ? sumObj.max : computed.max,
+    min: sumObj.min !== undefined ? sumObj.min : computed.min,
+    passRate: sumObj.passRate !== undefined ? sumObj.passRate : computed.passRate
+  };
+
+  const className = targetTab || String((payload && payload.className) || "班級成績").trim();
+  const shareInfo = createShareableScoreSpreadsheet_(ss, {
+    className: className,
+    subject: subject || evalType,
+    evalType: evalType,
+    examRange: examName,
+    examDate: examDate,
+    stats: stats,
+    hasSplitDetails: false,
+    rows: rows,
+    targetSheet: targetSheet
+  });
+
+  const lineMessage = [
+    `📊【讀卡成績通知】${className}｜${examName}（${examDate}）`,
+    `實考 ${stats.count} 人｜班平均 ${stats.avg}｜最高 ${stats.max}｜最低 ${stats.min}｜及格率 ${stats.passRate}%`,
+    `🔗 唯讀成績表連結：${shareInfo.url}`
+  ].join("\n");
+
+  return {
+    success: true,
+    url: shareInfo.url,
+    fileId: shareInfo.fileId,
+    title: shareInfo.title,
+    permissionNote: shareInfo.permissionNote || "",
+    stats: stats,
+    lineMessage: lineMessage
+  };
+}

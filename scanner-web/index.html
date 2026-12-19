@@ -622,6 +622,23 @@
         <div id="reviewHistoryList" class="space-y-1.5"></div>
       </section>
 
+      <section id="scoreShareResultCard" hidden class="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-3.5 space-y-2.5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-sm font-extrabold text-emerald-950">🔗 讀卡結果分享連結（可傳給自己或導師）</div>
+          <span id="scoreSharePermNote" class="text-[11px] font-bold text-emerald-700"></span>
+        </div>
+        <div id="scoreShareMeta" class="text-xs font-semibold text-slate-700 leading-relaxed"></div>
+        <div class="flex gap-1.5">
+          <input type="text" id="scoreShareUrlInput" readonly onclick="this.select()" class="flex-1 text-xs border border-emerald-300 rounded-lg px-2.5 py-2 bg-white text-slate-700 font-mono">
+          <button type="button" id="btnCopyScoreShareUrl" onclick="copyScoreShareUrl()" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg shrink-0">📋 複製連結</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a id="scoreShareOpenLink" target="_blank" rel="noopener noreferrer" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">👁️ 開啟唯讀成績表</a>
+          <button type="button" id="btnCopyScoreShareLine" onclick="copyScoreShareLineMsg()" class="rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 px-3 py-1.5 text-xs sm:text-sm font-bold text-emerald-800">💬 複製 LINE 通知文案</button>
+          <button type="button" id="btnNativeScoreShare" onclick="nativeShareScoreResult()" class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">📲 直接分享（LINE／傳給自己）</button>
+        </div>
+      </section>
+
       <section id="examReport" hidden class="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         <h2 id="examReportHeading" class="text-base font-bold text-slate-900"></h2>
         <div id="examReviewActions" hidden class="flex flex-wrap gap-2">
@@ -754,9 +771,14 @@
             <select id="makeupExamSelect" class="flex-1 min-w-[180px] border border-amber-300 rounded px-2 py-1 font-bold text-slate-800 bg-white"></select>
           </div>
         </div>
-        <button type="button" id="btnBatchUpload" onclick="uploadClassScoresToGas()" class="hidden w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
-          🚀 一鍵上傳整班成績至 Google 試算表
-        </button>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btnBatchUpload" onclick="uploadClassScoresToGas()" class="hidden flex-1 min-w-[200px] py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
+            🚀 一鍵上傳整班成績至 Google 試算表
+          </button>
+          <button type="button" id="btnGenerateScoreShare" onclick="generateScoreShareLink()" class="flex-1 min-w-[190px] py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow">
+            🔗 產生分享成績連結（給自己／導師）
+          </button>
+        </div>
       </div>
 
       <!-- 已掃描學生明細表 -->
@@ -3478,6 +3500,9 @@
       try {
         const res = await postScannerExam("batchSaveClassScores", payload, api);
         switchScannerTab("stats");
+        if (res.shareResult && res.shareResult.url) {
+          renderScoreShareResultCard(res.shareResult);
+        }
         if (isMakeup) {
           const skippedNote = Array.isArray(res.skippedUnknownSeats) && res.skippedUnknownSeats.length
             ? `\n⚠️ 以下座號不在班級名冊中，補考模式已安全略過（未新增列）：${res.skippedUnknownSeats.join("、")} 號`
@@ -3490,13 +3515,142 @@
             const reviewLink = document.getElementById("examOpenReview")?.href || "";
             if (reviewLink) window.scannerCloudRelay.saveReviewHistoryEntry(res.review.title, res.review.date, reviewLink);
           }
-          document.getElementById("examReport").scrollIntoView({ block: "start" });
+          const scrollTarget = (res.shareResult && res.shareResult.url)
+            ? document.getElementById("scoreShareResultCard")
+            : document.getElementById("examReport");
+          if (scrollTarget) scrollTarget.scrollIntoView({ block: "start", behavior: "smooth" });
         } else alert("成績已寫入。請更新 Google Apps Script 部署以建立逐題統計和檢討連結。");
       } catch (err) {
         alert("❌ 無法完成送出：" + err.message);
       } finally {
         hideLoading();
         button.disabled = false;
+      }
+    }
+
+    // =====================================================================
+    // 讀卡結果分享連結（唯讀 Google 試算表給自己／導師，單機版提供 LINE 戰報）
+    // =====================================================================
+    let latestScoreShareInfo = null;
+
+    function renderScoreShareResultCard(shareInfo) {
+      if (!shareInfo || !shareInfo.url) return;
+      latestScoreShareInfo = shareInfo;
+      const card = document.getElementById("scoreShareResultCard");
+      const metaEl = document.getElementById("scoreShareMeta");
+      const permEl = document.getElementById("scoreSharePermNote");
+      const urlInput = document.getElementById("scoreShareUrlInput");
+      const openLink = document.getElementById("scoreShareOpenLink");
+      if (!card) return;
+      const st = shareInfo.stats || {};
+      if (metaEl) {
+        metaEl.textContent = `${shareInfo.title || "讀卡成績單"}｜實考 ${st.count ?? 0} 人・班平均 ${st.avg ?? "-"}・最高 ${st.max ?? "-"}・最低 ${st.min ?? "-"}・及格率 ${st.passRate ?? 0}%`;
+      }
+      if (permEl) permEl.textContent = shareInfo.permissionNote || "唯讀分享（不含學生密碼）";
+      if (urlInput) urlInput.value = shareInfo.url;
+      if (openLink) openLink.href = shareInfo.url;
+      card.hidden = false;
+    }
+
+    function copyScoreShareUrl() {
+      if (!latestScoreShareInfo || !latestScoreShareInfo.url) return;
+      copyTextWithFeedback(latestScoreShareInfo.url, "btnCopyScoreShareUrl", "✅ 已複製", "📋 複製連結");
+    }
+
+    function copyScoreShareLineMsg() {
+      if (!latestScoreShareInfo) return;
+      const reviewLink = document.getElementById("examOpenReview")?.href || "";
+      const msg = latestScoreShareInfo.lineMessage + (reviewLink && reviewLink.includes("review.html") ? `\n📺 逐題檢討頁：${reviewLink}` : "");
+      copyTextWithFeedback(msg, "btnCopyScoreShareLine", "✅ 已複製文案", "💬 複製 LINE 通知文案");
+    }
+
+    async function nativeShareScoreResult() {
+      if (!latestScoreShareInfo) return;
+      const reviewLink = document.getElementById("examOpenReview")?.href || "";
+      const text = latestScoreShareInfo.lineMessage + (reviewLink && reviewLink.includes("review.html") ? `\n📺 逐題檢討頁：${reviewLink}` : "");
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: latestScoreShareInfo.title || "讀卡成績通知",
+            text: text,
+            url: latestScoreShareInfo.url
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      copyScoreShareLineMsg();
+      alert("✅ 已複製成績通知與分享連結，可直接貼到 LINE 傳給自己或導師！");
+    }
+
+    async function generateScoreShareLink() {
+      if (scannedRecords.length === 0) {
+        alert("⚠️ 目前尚無已掃描的讀卡紀錄，請先完成讀卡！");
+        return;
+      }
+      if (!validateScoringBeforeScan()) return;
+      const summary = computeClassSummary();
+      const clsName = getActiveClassName();
+      const evalType = document.getElementById("evalTypeInput")?.value.trim() || "小考";
+      const examName = document.getElementById("examNameInput")?.value.trim() || "OMR測驗";
+      const examDate = document.getElementById("examDateInput")?.value.trim() || new Date().toISOString().slice(0, 10);
+
+      // 單機模式：無個人 GAS 試算表，改以本機文字戰報分享（不將學生個資上傳至公開伺服器）
+      if (!gasApiUrl) {
+        const reviewLink = document.getElementById("examOpenReview")?.href || "";
+        const lines = [
+          `📊【讀卡成績摘要】${clsName}｜${examName}（${examDate}）`,
+          `實考 ${summary.count} 人｜班平均 ${summary.average}｜最高 ${summary.max}｜最低 ${summary.min}｜及格率 ${summary.passRate}%`
+        ];
+        if (reviewLink && reviewLink.includes("review.html")) {
+          lines.push(`📺 免登入逐題檢討頁：${reviewLink}`);
+        }
+        lines.push("（💡 若需產生含全班座號姓名的「唯讀 Google 成績表分享連結」，請連線至您的 Google 成績系統 GAS 網址）");
+        const text = lines.join("\n");
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: `${clsName} ${examName} 讀卡結果`, text });
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+        copyTextWithFeedback(text, "btnGenerateScoreShare", "✅ 已複製成績摘要", "🔗 產生分享成績連結（給自己／導師）", "✅ 已複製本次讀卡成績摘要，可直接貼到 LINE 傳給自己或導師！");
+        return;
+      }
+
+      const targetTab = document.getElementById("targetTabSelect")?.value || "";
+      const sh = getSelectedSheetObj();
+      const payload = {
+        targetTab,
+        className: clsName,
+        evalType,
+        subject: sh && sh.isMainSheet ? evalType : (sh ? sh.subject : ""),
+        examName,
+        examDate,
+        records: scannedRecords.map(({ photoId, ...record }) => ({
+          ...record,
+          studentName: lookupStudentName(record.studentKey) || ""
+        })),
+        summary: {
+          count: summary.count, average: summary.average, max: summary.max,
+          min: summary.min, passRate: summary.passRate
+        }
+      };
+
+      const btn = document.getElementById("btnGenerateScoreShare");
+      if (btn) btn.disabled = true;
+      showLoading("🔗 正在於您的 Google 雲端建立唯讀分享成績表...");
+      try {
+        const res = await postScannerExam("scannerShareScores", payload, gasApiUrl);
+        renderScoreShareResultCard(res);
+        document.getElementById("scoreShareResultCard")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      } catch (err) {
+        alert("❌ 無法建立分享成績連結：" + (err.message || "請確認 GAS 已更新為最新版且 PIN 碼正確"));
+      } finally {
+        hideLoading();
+        if (btn) btn.disabled = false;
       }
     }
 

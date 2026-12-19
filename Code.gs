@@ -8585,7 +8585,8 @@ function doPost(e) {
       "scannerListExams",
       "scannerLoadExam",
       "scannerDeleteExam",
-      "scannerListReviews"
+      "scannerListReviews",
+      "scannerShareScores"
     ].includes(data.action)) {
       const pinCheck = verifyTeacherPin(data.pin !== undefined ? data.pin : "");
       if (!pinCheck || !pinCheck.success) {
@@ -8601,6 +8602,7 @@ function doPost(e) {
       if (data.action === "scannerLoadExam") return scannerJson_(loadScannerExamFromDrive_(payload));
       if (data.action === "scannerDeleteExam") return scannerJson_(deleteScannerExamFromDrive_(payload));
       if (data.action === "scannerListReviews") return scannerJson_(listScannerReviewsFromSheet_());
+      if (data.action === "scannerShareScores") return scannerJson_(createScannerShareSheet_(payload));
       if (data.action === "scannerPublishReview") {
         const review = buildScannerReview_(payload);
         return scannerJson_({ success: true, review, reviewToken: storeScannerReview_(review) });
@@ -8613,6 +8615,13 @@ function doPost(e) {
           saveResult.reviewToken = storeScannerReview_(review);
         } catch (error) {
           Logger.log("無法建立讀卡檢討連結: " + error.message);
+        }
+      }
+      if (saveResult.success && !payload.isMakeup) {
+        try {
+          saveResult.shareResult = createScannerShareSheet_(payload);
+        } catch (shareErr) {
+          Logger.log("無法自動建立導師分享成績連結: " + shareErr.message);
         }
       }
       return scannerJson_(saveResult);
