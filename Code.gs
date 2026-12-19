@@ -624,6 +624,7 @@ function onOpen() {
     .addItem("🚀 升級至新版範本 (資料搬家保留舊檔)", "showUpgradeTemplateDialog")
     .addItem("🧹 清理範本示範資料 (準備正式使用)", "showClearDemoDataDialog")
     .addSeparator()
+    .addItem("🛠️ 一鍵初始化系統與雲端資料夾 (System_Settings)", "initSystemSettingsSheet")
     .addItem("📖 產生/更新系統操作說明與範本分頁", "generateSystemManualSheet")
     .addToUi();
 
@@ -638,7 +639,7 @@ function onOpen() {
     .addItem("📦 結算並匯出舊學期資料 (開新學期)", "archiveAndResetSemester")
     .addItem("🧹 清理範本示範資料 (準備正式使用)", "showClearDemoDataDialog")
     .addSeparator()
-    .addItem("🛠️ 建立/檢查 [System_Settings] 基礎設定分頁", "initSystemSettingsSheet")
+    .addItem("🛠️ 一鍵初始化系統與雲端資料夾 (System_Settings)", "initSystemSettingsSheet")
     .addToUi();
 
   // 3. 科任成績管理
@@ -3168,7 +3169,96 @@ function addNewSubjectColumnToTutorSheet(subject, examRange, examDate, scoreMap,
 }
 
 /**
- * 一鍵建立或初始化 [System_Settings] 基礎設定分頁
+ * 判斷資料夾 ID 欄位是否為空白或尚未替換的範本佔位字
+ */
+function isPlaceholderFolderId_(val) {
+  const s = String(val || "").trim();
+  if (!s) return true;
+  return s.includes("請在此貼上") || s.includes("傳統 Excel") || s.includes("已處理備份區") || s.includes("資料夾ID");
+}
+
+/**
+ * 自動於目前試算表同層建立「【成績系統】雲端資料夾」與 4 個標準子資料夾，
+ * 並將尚未設定（空白／佔位字）的資料夾 ID 自動回填至 [System_Settings]（絕不覆蓋已填寫的既有 ID）
+ */
+function autoProvisionSystemFolders_(ss, settingsSheet) {
+  const CONTAINER_NAME = "【成績系統】雲端資料夾";
+  const FOLDER_SPECS = [
+    { key: "UPLOAD_FOLDER_ID", name: "01_手寫成績單上傳區" },
+    { key: "BACKUP_FOLDER_ID", name: "02_辨識後備份區" },
+    { key: "BG_FOLDER_ID", name: "03_成績查詢區底圖" },
+    { key: "EXAM_FOLDER_ID", name: "04_考卷試卷庫" }
+  ];
+
+  // 讀取目前 System_Settings 中各鍵所在的列號與現值
+  const lastRow = Math.max(settingsSheet.getLastRow(), 1);
+  const keyRowMap = {};
+  if (lastRow >= 2) {
+    const rows = settingsSheet.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
+    rows.forEach((r, idx) => {
+      const k = String(r[0] || "").trim();
+      if (k) keyRowMap[k] = { row: idx + 2, val: String(r[1] || "").trim() };
+    });
+  }
+
+  // 找出尚未填寫有效 ID 的資料夾項目
+  const missingSpecs = FOLDER_SPECS.filter(spec => !keyRowMap[spec.key] || isPlaceholderFolderId_(keyRowMap[spec.key].val));
+  if (missingSpecs.length === 0) {
+    return {
+      provisioned: [],
+      kept: FOLDER_SPECS.map(s => s.key),
+      containerName: "",
+      containerUrl: ""
+    };
+  }
+
+  // 取得目前試算表所在父資料夾（若在根目錄則用 Drive 根目錄）
+  let parentFolder = null;
+  try {
+    const ssFile = DriveApp.getFileById(ss.getId());
+    const parents = ssFile.getParents();
+    if (parents.hasNext()) parentFolder = parents.next();
+  } catch (e) {}
+  if (!parentFolder) parentFolder = DriveApp.getRootFolder();
+
+  // 取得或建立母資料夾「【成績系統】雲端資料夾」
+  const containerIter = parentFolder.getFoldersByName(CONTAINER_NAME);
+  const containerFolder = containerIter.hasNext()
+    ? containerIter.next()
+    : parentFolder.createFolder(CONTAINER_NAME);
+
+  const provisioned = [];
+  const kept = FOLDER_SPECS
+    .filter(spec => keyRowMap[spec.key] && !isPlaceholderFolderId_(keyRowMap[spec.key].val))
+    .map(s => s.key);
+
+  let nextAppendRow = Math.max(settingsSheet.getLastRow(), 1);
+  missingSpecs.forEach(spec => {
+    const subIter = containerFolder.getFoldersByName(spec.name);
+    const subFolder = subIter.hasNext()
+      ? subIter.next()
+      : containerFolder.createFolder(spec.name);
+    const folderId = subFolder.getId();
+
+    if (keyRowMap[spec.key]) {
+      settingsSheet.getRange(keyRowMap[spec.key].row, 2).setNumberFormat("@").setValue(folderId);
+    } else {
+      nextAppendRow++;
+      settingsSheet.getRange(nextAppendRow, 1, 1, 2).setNumberFormat("@").setValues([[spec.key, folderId]]);
+    }
+    provisioned.push({ key: spec.key, name: spec.name, id: folderId });
+  });
+
+  return {
+    provisioned: provisioned,
+    kept: kept,
+    containerName: containerFolder.getName(),
+    containerUrl: typeof containerFolder.getUrl === "function" ? containerFolder.getUrl() : ""
+  };
+}
+
+/**
+ * 一鍵建立或初始化 [System_Settings] 基礎設定分頁，並自動建置 4 個雲端硬碟資料夾與回填 ID
  */
 function initSystemSettingsSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -3177,8 +3267,8 @@ function initSystemSettingsSheet() {
 
   if (sheet) {
     const resp = ui.alert(
-      "提示",
-      "[System_Settings] 分頁已存在，是否要檢查並補充缺少欄位？（不會覆蓋現有已設定數值）",
+      "系統初始化與雲端資料夾檢查",
+      "[System_Settings] 分頁已存在。\n\n是否要檢查並補齊缺少的參數，並自動為「空白的資料夾 ID」於 Google 雲端硬碟建立專屬資料夾與回填 ID？\n（已填寫的現有設定絕對不會被覆蓋）",
       ui.ButtonSet.YES_NO
     );
     if (resp !== ui.Button.YES) return;
@@ -3222,11 +3312,32 @@ function initSystemSettingsSheet() {
     }
   }
 
+  // 自動建立缺少的雲端硬碟資料夾並回填 ID（不覆蓋已設定 ID）
+  let folderSummary = "";
+  try {
+    const folderRes = autoProvisionSystemFolders_(ss, sheet);
+    if (folderRes.provisioned.length > 0) {
+      const listTxt = folderRes.provisioned.map(p => `  • ${p.name}（${p.key}）`).join("\n");
+      folderSummary =
+        `\n\n📂 已自動於雲端硬碟建立「${folderRes.containerName}」並回填以下資料夾 ID：\n${listTxt}` +
+        (folderRes.kept.length > 0 ? `\n（另保留原本已設定的 ${folderRes.kept.length} 個資料夾 ID）` : "");
+    } else {
+      folderSummary = "\n\n📂 4 個雲端資料夾 ID 皆已設定完成（完整保留原設定，未更動）。";
+    }
+  } catch (err) {
+    Logger.log("自動建立雲端資料夾失敗: " + err.message);
+    folderSummary = "\n\n⚠️ 自動建立雲端資料夾時發生例外（" + err.message + "），您仍可手動填入資料夾 ID。";
+  }
+
   // 美化標題列
   sheet.getRange("A1:B1").setBackground("#34495e").setFontColor("#ffffff").setFontWeight("bold");
   sheet.autoResizeColumns(1, 2);
 
-  ui.alert("✅ [System_Settings] 基礎設定分頁建立/檢查完成！請確認您的教師 PIN 碼、API Key、資料夾 ID 與 Vercel 讀卡網址 (VERCEL_SCANNER_URL)。");
+  ui.alert(
+    "✅ [System_Settings] 系統初始化完成！" +
+    folderSummary +
+    "\n\n接下來只需填入您的 GEMINI_API_KEY、TEACHER_PIN 與 TEACHER_NAME（選填），即可開始使用！"
+  );
 }
 
 
