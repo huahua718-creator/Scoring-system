@@ -39,11 +39,21 @@ function saveReviewHistoryEntry(title, date, reviewUrl) {
 function renderReviewHistoryPanel() {
   const box = id("reviewHistoryPanel");
   const listEl = id("reviewHistoryList");
+  const gasBtn = id("btnLoadGasReviews");
   if (!box || !listEl) return;
   let items = [];
   try { items = JSON.parse(localStorage.getItem(LS_REVIEW_HISTORY_KEY) || "[]"); } catch {}
+  const hasGasBtn = Boolean(gasBtn && !gasBtn.classList.contains("hidden"));
   if (!Array.isArray(items) || !items.length) {
-    box.hidden = true;
+    if (!hasGasBtn) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const hint = document.createElement("div");
+    hint.className = "text-xs text-slate-500";
+    hint.textContent = "尚無本機紀錄，點擊右上角「🔄 載入個人雲端檢討紀錄」即可找回 Google 雲端硬碟裡的歷史檢討頁。";
+    listEl.replaceChildren(hint);
     return;
   }
   box.hidden = false;
@@ -304,13 +314,33 @@ async function generateStandaloneCloudReview() {
   if (btn) btn.disabled = true;
   const report = buildLocalReviewReport(setupData, records, examQuestions);
   try {
-    const { cloudToken } = await publishCloudReview(report);
-    if (window.scannerExam) {
-      window.scannerExam.showCloudReport(report, cloudToken);
+    if (setupData.gasApiUrl && window.scannerExamBridge?.post) {
+      const payload = {
+        targetTab: setupData.className || "",
+        examName: setupData.examName || "逐題答題檢討",
+        examDate: setupData.examDate || "",
+        scoringRules: setupData.scoringRules || [],
+        answerKey: setupData.answerKey || {},
+        records: records.map(({ photoId, ...rec }) => rec),
+        examQuestions
+      };
+      const res = await window.scannerExamBridge.post("scannerPublishReview", payload, setupData.gasApiUrl);
+      const publishedReport = res.review || report;
+      if (window.scannerExam) {
+        window.scannerExam.showReport(publishedReport, res.reviewToken, setupData.gasApiUrl,
+          () => window.scannerExamBridge.post("scannerPublishReview", payload, setupData.gasApiUrl));
+      }
+      const reviewLink = id("examOpenReview")?.href || "";
+      if (reviewLink) saveReviewHistoryEntry(publishedReport.title, publishedReport.date, reviewLink);
+    } else {
+      const { cloudToken } = await publishCloudReview(report);
+      if (window.scannerExam) {
+        window.scannerExam.showCloudReport(report, cloudToken);
+      }
     }
     id("examReport")?.scrollIntoView({ block: "start", behavior: "smooth" });
   } catch (err) {
-    alert("❌ " + (err.message || "無法建立免登入雲端檢討頁"));
+    alert("❌ " + (err.message || "無法建立大屏檢討頁"));
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -437,7 +467,9 @@ function setupRelayAndScreenPush() {
   window.scannerCloudRelay = {
     publishCloudReview,
     buildCloudReviewUrl,
-    buildLocalReviewReport
+    buildLocalReviewReport,
+    saveReviewHistoryEntry,
+    renderReviewHistoryPanel
   };
 
   // 若網址帶有 ?relay=XXXXXX（例如手機掃描筆電 QR Code 開啟），自動載入試卷！

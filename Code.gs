@@ -28,6 +28,7 @@ function getSystemConfig(suppressError = false) {
     UPLOAD_FOLDER_ID: "",
     BACKUP_FOLDER_ID: "",
     BG_FOLDER_ID: "",
+    EXAM_FOLDER_ID: "",
     LOGO_KEYWORD: "logo",
     TEACHER_PIN: "1234",
     TEACHER_NAME: "",
@@ -3193,6 +3194,7 @@ function initSystemSettingsSheet() {
     ["UPLOAD_FOLDER_ID", ""],
     ["BACKUP_FOLDER_ID", ""],
     ["BG_FOLDER_ID", ""],
+    ["EXAM_FOLDER_ID", ""],
     ["LOGO_KEYWORD", "logo"],
     ["TEACHER_NAME", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"]
@@ -3421,6 +3423,7 @@ function generateSystemManualSheet() {
     ["UPLOAD_FOLDER_ID", "1A2b3C... (資料夾ID)", "每日自動匯入待處理資料夾 ID", "", "", "", "", ""],
     ["BACKUP_FOLDER_ID", "4D5e6F... (資料夾ID)", "匯入完成封存備份資料夾 ID", "", "", "", "", ""],
     ["BG_FOLDER_ID", "7G8h9I... (資料夾ID)", "批次 PDF 報表浮水印底圖資料夾 ID", "", "", "", "", ""],
+    ["EXAM_FOLDER_ID", "1J2k3L... (選填，留空則存至備份區)", "OMR 考卷試卷庫與大屏檢討統計資料夾 ID", "", "", "", "", ""],
     ["LOGO_KEYWORD", "logo", "底圖檔名關鍵字", "", "", "", "", ""],
     ["TEACHER_NAME", "王小明老師", "教師名稱（選填，自動顯示於 TeacherHub 與 OMR 標題）", "", "", "", "", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app", "獨立 Vercel OMR 極速讀卡網頁網址（支援免 iframe 即時後置鏡頭）", "", "", "", "", ""]
@@ -8462,20 +8465,34 @@ function doPost(e) {
 
     const data = JSON.parse(e.postData.contents);
 
-    // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) 批次寫入成績 API（須驗證 TEACHER_PIN）
-    if (data && ["batchSaveClassScores", "scannerRecognizeExam", "scannerPublishReview"].includes(data.action)) {
+    // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) API（全部須驗證 TEACHER_PIN）
+    if (data && [
+      "batchSaveClassScores",
+      "scannerRecognizeExam",
+      "scannerPublishReview",
+      "scannerSaveExam",
+      "scannerListExams",
+      "scannerLoadExam",
+      "scannerDeleteExam",
+      "scannerListReviews"
+    ].includes(data.action)) {
       const pinCheck = verifyTeacherPin(data.pin !== undefined ? data.pin : "");
       if (!pinCheck || !pinCheck.success) {
         return ContentService.createTextOutput(JSON.stringify({
           success: false,
-          message: (pinCheck && pinCheck.message) ? pinCheck.message : "教師安全 PIN 碼錯誤，拒絕寫入試算表！"
+          message: (pinCheck && pinCheck.message) ? pinCheck.message : "教師安全 PIN 碼錯誤，拒絕存取試算表！"
         })).setMimeType(ContentService.MimeType.JSON);
       }
       const payload = data.payload || data;
       if (data.action === "scannerRecognizeExam") return scannerJson_(recognizeScannerExam_(payload));
+      if (data.action === "scannerSaveExam") return scannerJson_(saveScannerExamToDrive_(payload));
+      if (data.action === "scannerListExams") return scannerJson_(listScannerExamsFromDrive_());
+      if (data.action === "scannerLoadExam") return scannerJson_(loadScannerExamFromDrive_(payload));
+      if (data.action === "scannerDeleteExam") return scannerJson_(deleteScannerExamFromDrive_(payload));
+      if (data.action === "scannerListReviews") return scannerJson_(listScannerReviewsFromSheet_());
       if (data.action === "scannerPublishReview") {
         const review = buildScannerReview_(payload);
-        return scannerJson_({ success: true, reviewToken: storeScannerReview_(review) });
+        return scannerJson_({ success: true, review, reviewToken: storeScannerReview_(review) });
       }
       const review = payload.publishReview ? buildScannerReview_(payload) : null;
       const saveResult = batchSaveClassScores(payload);

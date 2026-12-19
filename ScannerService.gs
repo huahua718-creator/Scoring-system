@@ -475,10 +475,269 @@ function recognizeScannerExam_(file) {
   })) };
 }
 
+function getExamStorageFolder_() {
+  let examFolderId = "";
+  let backupFolderId = "";
+  try {
+    const cfg = getSystemConfig(true);
+    examFolderId = String(cfg.EXAM_FOLDER_ID || "").trim();
+    backupFolderId = String(cfg.BACKUP_FOLDER_ID || "").trim();
+  } catch (e) {}
+
+  const tryFolder = (fid, source) => {
+    if (!fid || /資料夾ID|選填|留空|範例/i.test(fid)) return null;
+    try {
+      return { folder: DriveApp.getFolderById(fid), source: source };
+    } catch (e) {
+      Logger.log(`⚠️ 無法存取資料夾 (${source}: ${fid}): ` + e.message);
+      return null;
+    }
+  };
+
+  // 1. 優先使用 EXAM_FOLDER_ID（考卷試卷庫資料夾）
+  const primary = tryFolder(examFolderId, "EXAM_FOLDER_ID");
+  if (primary) return primary;
+
+  // 2. 若未填寫考卷試卷庫資料夾，自動回退至備份區 BACKUP_FOLDER_ID
+  const backup = tryFolder(backupFolderId, "BACKUP_FOLDER_ID");
+  if (backup) return backup;
+
+  // 3. 最後保底：於老師 Google Drive 根目錄取得或建立 [OMR_考卷試卷庫]
+  const fallbackName = "OMR_考卷試卷庫";
+  const it = DriveApp.getFoldersByName(fallbackName);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(fallbackName);
+  return { folder: folder, source: "ROOT_FALLBACK" };
+}
+
+function getOrCreateExamIndexSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName("[OMR_試卷庫]");
+  if (!sheet) {
+    sheet = ss.insertSheet("[OMR_試卷庫]");
+    sheet.hideSheet();
+    sheet.appendRow(["examId", "title", "questionCount", "evalType", "answerSummary", "fileId", "updatedAt"]);
+  }
+  return sheet;
+}
+
+function saveScannerExamToDrive_(payload) {
+  const exam = (payload && typeof payload === "object" && payload.exam) ? payload.exam : payload;
+  if (!exam || typeof exam !== "object") {
+    throw new Error("試卷資料格式無效。");
+  }
+  const title = String((exam.version && exam.version.title) || exam.title || exam.examName || "").trim().slice(0, 120);
+  if (!title) {
+    throw new Error("請先填寫「試卷名稱」或「測驗名稱」再存入雲端試卷庫！");
+  }
+
+  const questions = (exam.version && Array.isArray(exam.version.questions)) ? exam.version.questions.slice(0, 40) : [];
+  const answerKey = (exam.answerKey && typeof exam.answerKey === "object") ? exam.answerKey : {};
+  const qCount = questions.length || Object.keys(answerKey).length;
+  const answerSummary = questions.length
+    ? questions.map(q => `${q.number}.${q.correct || "?"}`).join(" ").slice(0, 200)
+    : Object.keys(answerKey).map(Number).sort((a, b) => a - b).map(n => `${n}.${answerKey[n]}`).join(" ").slice(0, 200);
+
+  const sanitizedExam = {
+    title: title,
+    evalType: String(exam.evalType || "小考").trim().slice(0, 40),
+    examDate: String(exam.examDate || "").trim().slice(0, 20),
+    passScore: Number.isFinite(Number(exam.passScore)) ? Number(exam.passScore) : 60,
+    gradingMode: String(exam.gradingMode || "raw").slice(0, 20),
+    rawMaxScore: Number.isFinite(Number(exam.rawMaxScore)) ? Number(exam.rawMaxScore) : 100,
+    fillThreshold: Number.isFinite(Number(exam.fillThreshold)) ? Number(exam.fillThreshold) : 0.35,
+    scoringRules: Array.isArray(exam.scoringRules) ? exam.scoringRules.slice(0, 40) : [],
+    answerKey: answerKey,
+    version: questions.length ? { title: title, questions: questions } : null
+  };
+
+  const jsonContent = JSON.stringify(sanitizedExam);
+  const nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
+  const { folder, source } = getExamStorageFolder_();
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getOrCreateExamIndexSheet_();
+    const lastRow = sheet.getLastRow();
+    let existingRow = -1;
+    let existingExamId = "";
+    let existingFileId = "";
+
+    if (lastRow >= 2) {
+      const rows = sheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+      for (let i = 0; i < rows.length; i++) {
+        if (String(rows[i][1] || "").trim() === title) {
+          existingRow = i + 2;
+          existingExamId = String(rows[i][0] || "").trim();
+          existingFileId = String(rows[i][5] || "").trim();
+          break;
+        }
+      }
+    }
+
+    const examId = existingExamId || Utilities.getUuid().replace(/-/g, "").slice(0, 16);
+    const safeFileName = `omr_exam_${title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 40)}_${examId}.json`;
+    let fileId = existingFileId;
+    let overwritten = false;
+
+    if (existingRow > 0 && existingFileId) {
+      try {
+        const oldFile = DriveApp.getFileById(existingFileId);
+        if (!oldFile.isTrashed()) {
+          oldFile.setContent(jsonContent);
+          overwritten = true;
+        } else {
+          fileId = "";
+        }
+      } catch (e) {
+        fileId = "";
+      }
+    }
+    if (!fileId) {
+      const newFile = folder.createFile(safeFileName, jsonContent, MimeType.PLAIN_TEXT);
+      fileId = newFile.getId();
+      if (existingRow > 0) overwritten = true;
+    }
+
+    const rowData = [examId, title, qCount, sanitizedExam.evalType, answerSummary, fileId, nowStr];
+    if (existingRow > 0) {
+      sheet.getRange(existingRow, 1, 1, 7).setValues([rowData]);
+    } else {
+      sheet.appendRow(rowData);
+    }
+    SpreadsheetApp.flush();
+
+    return {
+      success: true,
+      examId: examId,
+      fileId: fileId,
+      title: title,
+      questionCount: qCount,
+      overwritten: overwritten,
+      folderSource: source,
+      folderName: folder.getName(),
+      updatedAt: nowStr
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function listScannerExamsFromDrive_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let folderName = "";
+  try { folderName = getExamStorageFolder_().folder.getName(); } catch (e) {}
+  const sheet = ss.getSheetByName("[OMR_試卷庫]");
+  if (!sheet || sheet.getLastRow() < 2) {
+    return { success: true, exams: [], folderName: folderName };
+  }
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getDisplayValues();
+  const exams = rows
+    .filter(r => String(r[0] || "").trim() && String(r[1] || "").trim())
+    .map(r => ({
+      examId: String(r[0] || "").trim(),
+      title: String(r[1] || "").trim(),
+      questionCount: parseInt(r[2], 10) || 0,
+      evalType: String(r[3] || "").trim(),
+      answerSummary: String(r[4] || "").trim(),
+      updatedAt: String(r[6] || "").trim()
+    }))
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  return { success: true, exams: exams, folderName: folderName };
+}
+
+function loadScannerExamFromDrive_(payload) {
+  const examId = String((payload && payload.examId) || "").trim();
+  if (!examId) throw new Error("未指定要載入的試卷編號 (examId)。");
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName("[OMR_試卷庫]");
+  if (!sheet || sheet.getLastRow() < 2) throw new Error("雲端試卷庫目前沒有任何試卷。");
+
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getDisplayValues();
+  const matched = rows.find(r => String(r[0] || "").trim() === examId);
+  if (!matched) throw new Error("找不到指定的試卷，可能已被刪除。");
+
+  const fileId = String(matched[5] || "").trim();
+  if (!fileId) throw new Error("此試卷索引缺少檔案參照。");
+
+  const file = DriveApp.getFileById(fileId);
+  if (file.isTrashed()) throw new Error("此試卷檔案已於 Google Drive 被移至垃圾桶。");
+
+  const exam = JSON.parse(file.getBlob().getDataAsString("UTF-8"));
+  return { success: true, examId: examId, exam: exam };
+}
+
+function deleteScannerExamFromDrive_(payload) {
+  const examId = String((payload && payload.examId) || "").trim();
+  if (!examId) throw new Error("未指定要刪除的試卷編號 (examId)。");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName("[OMR_試卷庫]");
+    if (!sheet || sheet.getLastRow() < 2) return { success: true, deleted: false };
+
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getDisplayValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0] || "").trim() === examId) {
+        const fileId = String(rows[i][5] || "").trim();
+        if (fileId) {
+          try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e) {}
+        }
+        sheet.deleteRow(i + 2);
+        SpreadsheetApp.flush();
+        return { success: true, deleted: true, examId: examId };
+      }
+    }
+    return { success: true, deleted: false };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function listScannerReviewsFromSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName("[讀卡檢討]");
+  if (!sheet || sheet.getLastRow() < 1) return { success: true, reviews: [] };
+  const lastRow = sheet.getLastRow();
+  const numCols = Math.min(5, sheet.getLastColumn());
+  const rows = sheet.getRange(1, 1, lastRow, numCols).getDisplayValues();
+  const list = [];
+  for (let i = rows.length - 1; i >= 0 && list.length < 20; i--) {
+    const token = String(rows[i][0] || "").trim();
+    if (!/^[a-f0-9]{32}$/.test(token)) continue;
+    const col2 = String(rows[i][1] || "");
+    const isDrive = col2.indexOf("DRIVE:") === 0;
+    list.push({
+      token: token,
+      title: isDrive ? String(rows[i][2] || "逐題答題檢討") : "歷史檢討紀錄",
+      date: isDrive ? String(rows[i][3] || "") : "",
+      createdAt: isDrive ? String(rows[i][4] || "") : ""
+    });
+  }
+  return { success: true, reviews: list };
+}
+
 function buildScannerReview_(payload) {
   const choices = "ABCDE";
   const allowed = new Map();
   const imported = Array.isArray(payload.examQuestions) ? payload.examQuestions : [];
+  const groupShared = new Map();
+  imported.forEach(q => {
+    if (Array.isArray(q.groupRange) && q.groupRange.length === 2 &&
+        (q.groupLabel || q.groupStem || q.groupFigure || q.groupTableData)) {
+      const shared = {
+        groupLabel: String(q.groupLabel || "").slice(0, 200),
+        groupStem: String(q.groupStem || "").slice(0, 12000),
+        groupFigure: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(String(q.groupFigure || "")) ? String(q.groupFigure) : "",
+        groupTableData: (q.groupTableData && typeof q.groupTableData === "object") ? q.groupTableData : null
+      };
+      for (let n = q.groupRange[0]; n <= q.groupRange[1]; n++) groupShared.set(n, shared);
+    }
+  });
+
   let figureSize = 0;
   imported.forEach(question => {
     const number = Number(question.number);
@@ -492,15 +751,31 @@ function buildScannerReview_(payload) {
     const stem = String(question.stem || "").trim();
     const correct = String((payload.answerKey || {})[number] || "");
     const figure = String(question.figure || "");
-    figureSize += figure.length + optionFigures.reduce((s, f) => s + f.length, 0);
+    const shared = groupShared.get(number) || {};
+    const groupFigure = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(String(question.groupFigure || ""))
+      ? String(question.groupFigure)
+      : (shared.groupFigure || "");
+    figureSize += figure.length + groupFigure.length + optionFigures.reduce((s, f) => s + f.length, 0);
     if (!Number.isInteger(number) || number < 1 || number > 40 || allowed.has(number) ||
         !stem || stem.length > 12000 || options.length < 2 || options.length > 5 ||
         options.some((option, i) => (!option && !optionFigures[i]) || option.length > 6000) ||
         correct !== question.correct || correct.length !== 1 || !choices.slice(0, options.length).includes(correct) ||
-        (figure && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(figure)) || figureSize > 3000000) {
+        (figure && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(figure)) || figureSize > 8000000) {
       throw new Error("試卷題幹、選項或正解與目前版本不符。請回測驗設定核對已套用的試卷。");
     }
-    allowed.set(number, { number, stem, options, optionFigures, correct, figure });
+    allowed.set(number, {
+      number: number,
+      stem: stem,
+      options: options,
+      optionFigures: optionFigures,
+      correct: correct,
+      figure: figure,
+      tableData: (question.tableData && typeof question.tableData === "object") ? question.tableData : null,
+      groupLabel: String(question.groupLabel || shared.groupLabel || "").slice(0, 200),
+      groupStem: String(question.groupStem || shared.groupStem || "").slice(0, 12000),
+      groupFigure: groupFigure,
+      groupTableData: (question.groupTableData && typeof question.groupTableData === "object") ? question.groupTableData : (shared.groupTableData || null)
+    });
   });
   if (!allowed.size) {
     const questionNumbers = new Set(Object.keys(payload.answerKey || {}).map(Number));
@@ -534,8 +809,9 @@ function buildScannerReview_(payload) {
     const wrong = question.correct ? count - counts[choices.indexOf(question.correct)] : null;
     return { ...question, counts, blank, wrong };
   });
+  const clsPrefix = payload.targetTab ? `${String(payload.targetTab).trim()}｜` : "";
   return {
-    title: String(payload.examName || "答題檢討").trim().slice(0, 200),
+    title: `${clsPrefix}${String(payload.examName || "答題檢討").trim()}`.slice(0, 200),
     date: /^\d{4}-\d{2}-\d{2}$/.test(payload.examDate) ? payload.examDate : "",
     count,
     questions
@@ -544,9 +820,11 @@ function buildScannerReview_(payload) {
 
 function storeScannerReview_(review) {
   const token = Utilities.getUuid().replace(/-/g, "");
-  const encoded = Utilities.base64Encode(JSON.stringify(review), Utilities.Charset.UTF_8);
-  // Keep each cell below the 50,000-character Sheets limit.
-  const columns = [token, ...encoded.match(/.{1,40000}/g)];
+  const nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
+  const { folder } = getExamStorageFolder_();
+  const file = folder.createFile(`omr_review_${token}.json`, JSON.stringify(review), MimeType.PLAIN_TEXT);
+  const fileId = file.getId();
+
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -556,9 +834,7 @@ function storeScannerReview_(review) {
       sheet = ss.insertSheet("[讀卡檢討]");
       sheet.hideSheet();
     }
-    const maxColumns = sheet.getMaxColumns();
-    if (columns.length > maxColumns) sheet.insertColumnsAfter(maxColumns, columns.length - maxColumns);
-    sheet.appendRow(columns);
+    sheet.appendRow([token, "DRIVE:" + fileId, String(review.title || "").slice(0, 120), String(review.date || ""), nowStr]);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -573,6 +849,22 @@ function readScannerReview_(token) {
   if (!sheet || !sheet.getLastRow()) return unavailable;
   const found = sheet.getRange(1, 1, sheet.getLastRow(), 1).createTextFinder(token).matchEntireCell(true).findNext();
   if (!found) return unavailable;
+
+  const col2 = String(sheet.getRange(found.getRow(), 2).getDisplayValue() || "");
+  if (col2.indexOf("DRIVE:") === 0) {
+    const fileId = col2.slice(6).trim();
+    if (!fileId) return unavailable;
+    try {
+      const file = DriveApp.getFileById(fileId);
+      if (file.isTrashed()) return unavailable;
+      return { success: true, review: JSON.parse(file.getBlob().getDataAsString("UTF-8")) };
+    } catch (e) {
+      Logger.log("讀取 Drive 檢討檔失敗: " + e.message);
+      return unavailable;
+    }
+  }
+
+  // 向下相容舊版存在試算表儲存格的 base64 檢討紀錄
   const encoded = sheet.getRange(found.getRow(), 2, 1, sheet.getLastColumn() - 1).getDisplayValues()[0].join("");
   return { success: true, review: JSON.parse(Utilities.newBlob(Utilities.base64Decode(encoded)).getDataAsString("UTF-8")) };
 }

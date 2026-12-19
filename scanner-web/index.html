@@ -214,6 +214,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
               <button id="examApplyVersion" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">🔄 重新同步至讀卡設定</button>
+              <button id="btnSaveExamToDriveFromTab0" type="button" onclick="saveCurrentExamToGasDrive()" class="hidden rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">☁️ 存到我的 Google 試卷庫</button>
             </div>
             <div id="examPreviewQuestions" class="rounded-lg border border-slate-200 p-3"></div>
           </div>
@@ -227,6 +228,36 @@
       <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center gap-2">
         <label for="teacherNameInput" class="text-xs sm:text-sm font-bold text-slate-700 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
         <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs sm:text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+      </div>
+
+      <!-- 我的 Google 雲端試卷庫（連線 GAS 時啟用：永久保存至個人雲端硬碟，筆電存、手機直接載入） -->
+      <div id="gasExamLibraryCard" class="hidden bg-white rounded-xl p-3.5 shadow-sm border-2 border-blue-200 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-bold text-blue-950 text-sm">📂 我的 Google 雲端試卷庫（永久保存・免輸 6 碼）</h2>
+            <p class="text-[11px] text-slate-600">直接存於您的 Google 雲端硬碟（<code>EXAM_FOLDER_ID</code>，未填則自動存至備份區），筆電存完、手機直接點選載入；同名自動覆蓋。</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5 shrink-0">
+            <button type="button" id="btnSaveGasExam" onclick="saveCurrentExamToGasDrive()" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg shadow-sm">
+              💾 儲存目前試卷
+            </button>
+            <button type="button" id="btnRefreshGasExams" onclick="refreshGasExamLibrary(true)" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg">
+              🔄 重整清單
+            </button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 bg-blue-50/60 border border-blue-200 rounded-lg p-2">
+          <select id="gasExamLibSelect" class="flex-1 min-w-[180px] text-xs sm:text-sm border border-blue-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800">
+            <option value="">-- 請點擊「重整清單」或先儲存試卷 --</option>
+          </select>
+          <button type="button" id="btnLoadGasExam" onclick="loadSelectedGasExam()" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg shrink-0">
+            📥 載入試卷
+          </button>
+          <button type="button" id="btnDeleteGasExam" onclick="deleteSelectedGasExam()" class="text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-lg shrink-0">
+            🗑️ 刪除
+          </button>
+        </div>
+        <div id="gasExamLibStatus" role="status" class="text-xs text-slate-600"></div>
       </div>
 
       <!-- 跨裝置試卷雲端接力（筆電上傳編修 ➔ 產生 QR Code / 6 碼 ➔ 手機直接載入讀卡） -->
@@ -582,8 +613,11 @@
     ========================================================== -->
     <section id="tab-stats" class="tab-pane space-y-3">
       <section id="reviewHistoryPanel" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2 shadow-sm">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-xs sm:text-sm font-extrabold text-indigo-950">🕒 最近產生的雲端檢討頁（30 天內隨時可開／隔天檢討直接點）</div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs sm:text-sm font-extrabold text-indigo-950">🕒 最近產生的檢討頁（隔天檢討直接點）</div>
+          <button type="button" id="btnLoadGasReviews" onclick="loadGasReviewsIntoHistory()" class="hidden text-xs font-bold bg-white border border-indigo-300 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1 rounded-lg">
+            🔄 載入個人雲端檢討紀錄
+          </button>
         </div>
         <div id="reviewHistoryList" class="space-y-1.5"></div>
       </section>
@@ -1084,6 +1118,10 @@
       const gasBox = document.getElementById("gasTargetTabBox");
       const refreshBtn = document.getElementById("btnRefreshGasSheets");
       const uploadBtn = document.getElementById("btnBatchUpload");
+      const gasExamLibCard = document.getElementById("gasExamLibraryCard");
+      const tab0SaveDriveBtn = document.getElementById("btnSaveExamToDriveFromTab0");
+      const loadGasReviewsBtn = document.getElementById("btnLoadGasReviews");
+      const publishReviewBtn = document.getElementById("btnPublishCloudReview");
 
       if (connected) {
         headerBadge.innerText = "系統連線";
@@ -1094,6 +1132,10 @@
         gasBox.classList.remove("hidden");
         refreshBtn.classList.remove("hidden");
         uploadBtn.classList.remove("hidden");
+        if (gasExamLibCard) gasExamLibCard.classList.remove("hidden");
+        if (tab0SaveDriveBtn) tab0SaveDriveBtn.classList.remove("hidden");
+        if (loadGasReviewsBtn) loadGasReviewsBtn.classList.remove("hidden");
+        if (publishReviewBtn) publishReviewBtn.innerText = "📺 產生大屏檢討頁（存個人雲端）";
       } else {
         headerBadge.innerText = "單機版";
         headerBadge.className = "text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600/90 text-white font-bold shrink-0";
@@ -1103,6 +1145,13 @@
         gasBox.classList.add("hidden");
         refreshBtn.classList.add("hidden");
         uploadBtn.classList.add("hidden");
+        if (gasExamLibCard) gasExamLibCard.classList.add("hidden");
+        if (tab0SaveDriveBtn) tab0SaveDriveBtn.classList.add("hidden");
+        if (loadGasReviewsBtn) loadGasReviewsBtn.classList.add("hidden");
+        if (publishReviewBtn) publishReviewBtn.innerText = "📺 產生免登入大屏檢討頁";
+      }
+      if (window.scannerCloudRelay?.renderReviewHistoryPanel) {
+        window.scannerCloudRelay.renderReviewHistoryPanel();
       }
     }
 
@@ -1151,6 +1200,7 @@
           if (showSuccessAlert) {
             alert(`✅ 連線成功！已載入 ${initSheetsData.length} 個班級成績分頁。`);
           }
+          refreshGasExamLibrary(false);
         } else {
           document.getElementById("connConfigPanel").classList.remove("hidden");
           alert("⚠️ 連線回傳異常：" + (res && res.message ? res.message : "請確認您的 GAS Web App 已更新為最新版並設為「任何人」存取"));
@@ -3434,19 +3484,11 @@
             : "";
           alert(`✅ 補考成績補登成功！已將 ${res.writtenCount || 0} 位既有學生成績寫入「${targetTab}」之「${makeupExamLabel}」（原班分數、公式與原日期皆完整保留）。${skippedNote}`);
         } else if (res.review && window.scannerExam) {
-          let publishedCloud = false;
-          if (window.scannerCloudRelay) {
-            try {
-              const { cloudToken } = await window.scannerCloudRelay.publishCloudReview(res.review);
-              window.scannerExam.showCloudReport(res.review, cloudToken);
-              publishedCloud = true;
-            } catch (cloudErr) {
-              console.warn("Vercel Blob 雲端檢討頁建立失敗，退回使用 GAS 檢討連結：", cloudErr);
-            }
-          }
-          if (!publishedCloud) {
-            window.scannerExam.showReport(res.review, res.reviewToken, api,
-              () => postScannerExam("scannerPublishReview", payload, api));
+          window.scannerExam.showReport(res.review, res.reviewToken, api,
+            () => postScannerExam("scannerPublishReview", payload, api));
+          if (res.reviewToken && window.scannerCloudRelay?.saveReviewHistoryEntry) {
+            const reviewLink = document.getElementById("examOpenReview")?.href || "";
+            if (reviewLink) window.scannerCloudRelay.saveReviewHistoryEntry(res.review.title, res.review.date, reviewLink);
           }
           document.getElementById("examReport").scrollIntoView({ block: "start" });
         } else alert("成績已寫入。請更新 Google Apps Script 部署以建立逐題統計和檢討連結。");
@@ -3455,6 +3497,182 @@
       } finally {
         hideLoading();
         button.disabled = false;
+      }
+    }
+
+    // =====================================================================
+    // 我的 Google 雲端試卷庫 & 個人雲端檢討紀錄（連線 GAS 時使用）
+    // =====================================================================
+    function setGasExamLibStatus(msg, tone = "info") {
+      const el = document.getElementById("gasExamLibStatus");
+      if (!el) return;
+      el.textContent = msg;
+      const cls = {
+        ok: "text-xs font-bold text-emerald-700",
+        warn: "text-xs font-bold text-amber-700",
+        err: "text-xs font-bold text-rose-700",
+        info: "text-xs font-semibold text-slate-600"
+      };
+      el.className = cls[tone] || cls.info;
+    }
+
+    async function refreshGasExamLibrary(showFeedback = false) {
+      if (!gasApiUrl) return;
+      const sel = document.getElementById("gasExamLibSelect");
+      const btn = document.getElementById("btnRefreshGasExams");
+      if (btn) btn.disabled = true;
+      if (showFeedback) setGasExamLibStatus("🔄 正在讀取您的 Google 雲端試卷庫...", "info");
+      try {
+        const res = await postScannerExam("scannerListExams", {});
+        const exams = Array.isArray(res.exams) ? res.exams : [];
+        if (sel) {
+          if (!exams.length) {
+            sel.innerHTML = `<option value="">（尚無已儲存的雲端試卷，可先按「💾 儲存目前試卷」）</option>`;
+          } else {
+            const prevVal = sel.value;
+            sel.innerHTML = exams.map(item => {
+              const meta = [
+                item.questionCount ? `${item.questionCount} 題` : "",
+                item.updatedAt || ""
+              ].filter(Boolean).join("｜");
+              return `<option value="${escapeHtml(item.examId)}">${escapeHtml(item.title)}${meta ? `（${escapeHtml(meta)}）` : ""}</option>`;
+            }).join("");
+            if (prevVal && exams.some(x => x.examId === prevVal)) sel.value = prevVal;
+          }
+        }
+        const folderNote = res.folderName ? `（資料夾：${res.folderName}）` : "";
+        if (showFeedback || exams.length > 0) {
+          setGasExamLibStatus(`✅ 雲端試卷庫已同步，共 ${exams.length} 份試卷${folderNote}`, "ok");
+        } else {
+          setGasExamLibStatus(`📂 雲端試卷庫目前為空${folderNote}，可點擊「💾 儲存目前試卷」上傳。`, "info");
+        }
+      } catch (err) {
+        const msg = err.message || "讀取雲端試卷庫失敗";
+        if (showFeedback) {
+          setGasExamLibStatus(`❌ ${msg}（請確認 GAS 已更新為最新版且「設定連線」PIN 碼正確）`, "err");
+        } else {
+          setGasExamLibStatus(`💡 若要讀取雲端試卷庫，請確認「設定連線」教師 PIN 碼正確並按「🔄 重整清單」。`, "info");
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function saveCurrentExamToGasDrive() {
+      if (!gasApiUrl) {
+        alert("⚠️ 請先連線至您的 Google 成績系統後，即可使用個人 Google 雲端試卷庫！");
+        return;
+      }
+      const exportObj = window.scannerRelayBridge.exportSetup();
+      const title = String((exportObj.version && exportObj.version.title) || exportObj.examName || exportObj.title || "").trim();
+      if (!title) {
+        alert("⚠️ 請先填寫「測驗名稱／範圍」（或於試卷處理輸入試卷名稱）再儲存至雲端試卷庫！");
+        return;
+      }
+      exportObj.title = title;
+      exportObj.examName = title;
+      const btn1 = document.getElementById("btnSaveGasExam");
+      const btn2 = document.getElementById("btnSaveExamToDriveFromTab0");
+      if (btn1) btn1.disabled = true;
+      if (btn2) btn2.disabled = true;
+      setGasExamLibStatus(`☁️ 正在儲存「${title}」至您的 Google 雲端硬碟...`, "info");
+      showLoading(`☁️ 正在儲存「${title}」至您的 Google 雲端試卷庫...`);
+      try {
+        const res = await postScannerExam("scannerSaveExam", { exam: exportObj });
+        const actionTxt = res.overwritten ? "已覆蓋同名試卷" : "已新增至試卷庫";
+        const folderTxt = res.folderName ? `（存放於「${res.folderName}」）` : "";
+        const msg = `✅「${title}」${actionTxt}${folderTxt}！手機開啟本頁即可直接選取載入讀卡。`;
+        setGasExamLibStatus(msg, "ok");
+        await refreshGasExamLibrary(false);
+        const sel = document.getElementById("gasExamLibSelect");
+        if (sel && res.examId) sel.value = res.examId;
+        alert(msg);
+      } catch (err) {
+        const errMsg = "❌ 儲存雲端試卷失敗：" + (err.message || "未知錯誤");
+        setGasExamLibStatus(errMsg, "err");
+        alert(errMsg + "\n\n請確認 Google Apps Script 已更新至最新版本且教師 PIN 碼正確。");
+      } finally {
+        hideLoading();
+        if (btn1) btn1.disabled = false;
+        if (btn2) btn2.disabled = false;
+      }
+    }
+
+    async function loadSelectedGasExam() {
+      if (!gasApiUrl) return;
+      const sel = document.getElementById("gasExamLibSelect");
+      const examId = sel ? sel.value : "";
+      if (!examId) {
+        setGasExamLibStatus("⚠️ 請先從下拉選單選擇要載入的雲端試卷。", "warn");
+        return;
+      }
+      const btn = document.getElementById("btnLoadGasExam");
+      if (btn) btn.disabled = true;
+      setGasExamLibStatus("📥 正在從您的 Google 雲端硬碟載入試卷與附圖...", "info");
+      showLoading("📥 正在載入雲端試卷...");
+      try {
+        const res = await postScannerExam("scannerLoadExam", { examId });
+        if (!res.exam) throw new Error("雲端試卷內容為空");
+        window.scannerRelayBridge.applyImportedRelay(res.exam);
+        const title = (res.exam.version && res.exam.version.title) || res.exam.title || "雲端試卷";
+        const qCount = res.exam.version && Array.isArray(res.exam.version.questions)
+          ? res.exam.version.questions.length
+          : Object.keys(res.exam.answerKey || {}).length;
+        setGasExamLibStatus(`✅ 已載入「${title}」（共 ${qCount} 題正解與配分），可直接切換至「📷 2. 極速讀卡」！`, "ok");
+      } catch (err) {
+        setGasExamLibStatus("❌ 載入失敗：" + (err.message || "未知錯誤"), "err");
+      } finally {
+        hideLoading();
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function deleteSelectedGasExam() {
+      if (!gasApiUrl) return;
+      const sel = document.getElementById("gasExamLibSelect");
+      const examId = sel ? sel.value : "";
+      if (!examId) {
+        setGasExamLibStatus("⚠️ 請先選擇要刪除的試卷。", "warn");
+        return;
+      }
+      const label = sel.selectedOptions[0]?.textContent || examId;
+      if (!confirm(`確定要從您的 Google 雲端試卷庫刪除「${label}」嗎？（對應的雲端檔案將移至垃圾桶）`)) return;
+      const btn = document.getElementById("btnDeleteGasExam");
+      if (btn) btn.disabled = true;
+      setGasExamLibStatus("🗑️ 正在刪除雲端試卷...", "info");
+      try {
+        await postScannerExam("scannerDeleteExam", { examId });
+        setGasExamLibStatus(`✅ 已刪除「${label}」。`, "ok");
+        await refreshGasExamLibrary(false);
+      } catch (err) {
+        setGasExamLibStatus("❌ 刪除失敗：" + (err.message || "未知錯誤"), "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function loadGasReviewsIntoHistory() {
+      if (!gasApiUrl) return;
+      const btn = document.getElementById("btnLoadGasReviews");
+      if (btn) { btn.disabled = true; btn.textContent = "載入中..."; }
+      try {
+        const res = await postScannerExam("scannerListReviews", {});
+        const reviews = Array.isArray(res.reviews) ? res.reviews : [];
+        if (!reviews.length) {
+          alert("目前您的 Google 雲端中尚無歷史檢討紀錄。");
+          return;
+        }
+        // 由舊到新寫入，讓最新的排在最前面
+        [...reviews].reverse().forEach(item => {
+          const url = new URL("./review.html", location.href);
+          url.hash = new URLSearchParams({ api: gasApiUrl, token: item.token }).toString();
+          window.scannerCloudRelay?.saveReviewHistoryEntry(item.title, item.date, url.href);
+        });
+        alert(`✅ 已從您的 Google 雲端載入 ${reviews.length} 筆檢討頁紀錄！`);
+      } catch (err) {
+        alert("❌ 無法讀取雲端檢討紀錄：" + (err.message || "請確認 GAS 已更新且 PIN 碼正確"));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "🔄 載入個人雲端檢討紀錄"; }
       }
     }
 
