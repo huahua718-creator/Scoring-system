@@ -3168,6 +3168,7 @@
 
     // Tab 1 狀態
     const uploadedImages = []; // [{ file, name, mimeType, base64, status, recognizedData }]
+    let ocrCardColumns = {}; // { [rIdx]: [{ range, type, date }] }
     let currentLightboxZoom = 1.0;
 
     // Tab 2 狀態
@@ -4093,15 +4094,162 @@
         .recognizeUploadedImages(payload);
     }
 
-    function buildSingleReviewRowHtml_(rIdx, seat, name, scoreVal) {
+    function escapeAttrHtml_(val) {
+      return String(val === undefined || val === null ? "" : val)
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function buildSingleReviewRowHtml_(rIdx, seat, name, scoreVals, colCount) {
+      const vals = Array.isArray(scoreVals) ? scoreVals : [scoreVals];
+      const count = Math.max(1, Number(colCount) || vals.length || 1);
+      let inputsHtml = "";
+      for (let c = 0; c < count; c++) {
+        const v = (vals[c] !== undefined && vals[c] !== null) ? vals[c] : "";
+        inputsHtml += `<td><input type="number" class="score-input" data-col-idx="${c}" value="${escapeAttrHtml_(v)}" placeholder="-" style="min-width:68px;" onkeydown="handleScoreInputKey(event, ${rIdx}, ${seat}, ${c})"></td>`;
+      }
       return `
         <tr data-seat="${seat}">
-          <td>${seat}</td>
-          <td class="review-name-cell" style="font-weight:600; color:#334155;">${name}</td>
-          <td><input type="number" class="score-input" value="${scoreVal}" placeholder="-" onkeydown="handleScoreInputKey(event, ${rIdx}, ${seat})"></td>
-          <td><button class="btn btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="removeScoreRow(this)">✕</button></td>
+          <td style="white-space:nowrap;">${seat}</td>
+          <td class="review-name-cell" style="font-weight:600; color:#334155; white-space:nowrap;">${escapeAttrHtml_(name)}</td>
+          ${inputsHtml}
+          <td style="white-space:nowrap;"><button class="btn btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="removeScoreRow(this)">✕</button></td>
         </tr>
       `;
+    }
+
+    function captureOcrCardTableState_(rIdx) {
+      const table = document.getElementById(`reviewTable-${rIdx}`);
+      const cols = Array.isArray(ocrCardColumns[rIdx]) ? ocrCardColumns[rIdx].map(c => ({ ...c })) : [{ range: "無範圍", type: "小考", date: new Date().toISOString().split('T')[0] }];
+      if (!table) return { cols, rows: [] };
+
+      // 同步讀取目前表頭上使用者可能修改過的欄位設定（多欄模式）
+      cols.forEach((col, cIdx) => {
+        const tEl = document.getElementById(`reviewColType-${rIdx}-${cIdx}`);
+        const rEl = document.getElementById(`reviewColRange-${rIdx}-${cIdx}`);
+        const dEl = document.getElementById(`reviewColDate-${rIdx}-${cIdx}`);
+        if (tEl) col.type = tEl.value.trim() || col.type || "小考";
+        if (rEl) col.range = rEl.value.trim();
+        if (dEl) col.date = dEl.value.trim() || col.date;
+      });
+
+      const rows = [];
+      table.querySelectorAll('tbody tr').forEach(tr => {
+        const seat = parseInt(tr.getAttribute('data-seat'), 10);
+        if (isNaN(seat) || seat <= 0) return;
+        const name = tr.querySelector('.review-name-cell')?.textContent.trim() || `座號${seat}`;
+        const vals = Array.from({ length: cols.length }, (_, cIdx) => {
+          const inp = tr.querySelector(`.score-input[data-col-idx="${cIdx}"]`) || tr.querySelectorAll('.score-input')[cIdx];
+          return inp ? inp.value.trim() : "";
+        });
+        rows.push({ seat, name, vals });
+      });
+      return { cols, rows };
+    }
+
+    function buildOcrReviewTableHtml_(rIdx, cols, rosterRows) {
+      const colCount = Math.max(1, cols.length);
+      const isMulti = colCount >= 2;
+      const evalOptions = (systemMeta.evalTypes || []).map(t => `<option value="${escapeAttrHtml_(t)}">${escapeAttrHtml_(t)}</option>`).join("");
+
+      const colHeadersHtml = cols.map((col, cIdx) => {
+        if (!isMulti) {
+          return `<th style="min-width:110px;">成績分數</th>`;
+        }
+        return `
+          <th style="min-width:150px; vertical-align:top; background:#eff6ff; padding:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:4px;">
+              <span style="font-size:11px; font-weight:800; color:#1e40af;">第 ${cIdx + 1} 欄</span>
+              <button type="button" class="btn btn-secondary" style="padding:1px 6px; font-size:10px; color:#b91c1c;" onclick="removeOcrScoreColumn(${rIdx}, ${cIdx})" title="刪除此成績欄">✕</button>
+            </div>
+            <input type="text" id="reviewColRange-${rIdx}-${cIdx}" value="${escapeAttrHtml_(col.range || '')}" placeholder="測驗範圍" style="width:100%; font-size:11px; padding:3px 5px; border:1px solid #cbd5e1; border-radius:4px; margin-bottom:3px; box-sizing:border-box;">
+            <div style="display:flex; gap:3px;">
+              <input type="text" id="reviewColType-${rIdx}-${cIdx}" value="${escapeAttrHtml_(col.type || '小考')}" list="colTypeList-${rIdx}-${cIdx}" placeholder="類型" style="width:52%; font-size:10px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px;">
+              <datalist id="colTypeList-${rIdx}-${cIdx}">${evalOptions}</datalist>
+              <input type="date" id="reviewColDate-${rIdx}-${cIdx}" value="${escapeAttrHtml_(col.date || '')}" style="width:48%; font-size:10px; padding:2px 2px; border:1px solid #cbd5e1; border-radius:4px;">
+            </div>
+          </th>
+        `;
+      }).join("");
+
+      const bodyRowsHtml = rosterRows.map(row =>
+        buildSingleReviewRowHtml_(rIdx, row.seat, row.name, row.vals, colCount)
+      ).join("");
+
+      return `
+        <thead>
+          <tr>
+            <th style="width:56px; white-space:nowrap;">座號</th>
+            <th style="min-width:90px; white-space:nowrap;">學生姓名</th>
+            ${colHeadersHtml}
+            <th style="width:58px; white-space:nowrap;">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRowsHtml}
+        </tbody>
+      `;
+    }
+
+    function refreshOcrCardHeaderMode_(rIdx) {
+      const cols = ocrCardColumns[rIdx] || [];
+      const isMulti = cols.length >= 2;
+      const singleFields = document.getElementById(`reviewSingleMetaWrap-${rIdx}`);
+      if (singleFields) singleFields.style.display = isMulti ? "none" : "contents";
+      const badge = document.getElementById(`reviewMultiColBadge-${rIdx}`);
+      if (badge) {
+        badge.style.display = isMulti ? "inline-flex" : "none";
+        badge.textContent = `📊 多欄大表（共 ${cols.length} 欄）`;
+      }
+    }
+
+    function addOcrScoreColumn(rIdx) {
+      const state = captureOcrCardTableState_(rIdx);
+      const baseType = document.getElementById(`reviewType-${rIdx}`)?.value.trim() || "小考";
+      const baseRange = document.getElementById(`reviewRange-${rIdx}`)?.value.trim() || "第1欄";
+      const baseDate = document.getElementById(`reviewDate-${rIdx}`)?.value.trim() || new Date().toISOString().split('T')[0];
+
+      // 從單欄升級為多欄時，把上方共用欄位值帶入第 1 欄
+      if (state.cols.length === 1) {
+        state.cols[0] = { type: baseType, range: baseRange, date: baseDate };
+      }
+      state.cols.push({
+        type: baseType,
+        range: `第${state.cols.length + 1}欄`,
+        date: baseDate
+      });
+      state.rows.forEach(r => r.vals.push(""));
+      ocrCardColumns[rIdx] = state.cols;
+
+      const table = document.getElementById(`reviewTable-${rIdx}`);
+      if (table) table.innerHTML = buildOcrReviewTableHtml_(rIdx, state.cols, state.rows);
+      refreshOcrCardHeaderMode_(rIdx);
+    }
+
+    function removeOcrScoreColumn(rIdx, cIdx) {
+      const state = captureOcrCardTableState_(rIdx);
+      if (state.cols.length <= 1) return;
+      if (!confirm(`確定刪除「第 ${cIdx + 1} 欄：${state.cols[cIdx].range || '未命名'}」嗎？`)) return;
+      state.cols.splice(cIdx, 1);
+      state.rows.forEach(r => r.vals.splice(cIdx, 1));
+      ocrCardColumns[rIdx] = state.cols;
+
+      // 刪回單欄時將唯一欄位資料同步回上方欄
+      if (state.cols.length === 1) {
+        const only = state.cols[0];
+        const tEl = document.getElementById(`reviewType-${rIdx}`);
+        const rEl = document.getElementById(`reviewRange-${rIdx}`);
+        const dEl = document.getElementById(`reviewDate-${rIdx}`);
+        if (tEl && only.type) tEl.value = only.type;
+        if (rEl && only.range) rEl.value = only.range;
+        if (dEl && only.date) dEl.value = only.date;
+      }
+
+      const table = document.getElementById(`reviewTable-${rIdx}`);
+      if (table) table.innerHTML = buildOcrReviewTableHtml_(rIdx, state.cols, state.rows);
+      refreshOcrCardHeaderMode_(rIdx);
     }
 
     function rebuildCardStudentRoster_(rIdx, sheetObj, mode) {
@@ -4111,8 +4259,9 @@
       const tbody = document.querySelector(`#${tableId} tbody`);
       if (!tbody) return;
 
-      // 1. 保留目前已辨識或人工輸入的分數（以座號為鍵）
+      // 1. 保留目前已辨識或人工輸入的分數（以座號為鍵，多欄模式保留全部欄位陣列）
       const scoreBySeat = new Map();
+      const colCount = isSplit ? 0 : Math.max(1, (ocrCardColumns[rIdx] || []).length);
       tbody.querySelectorAll('tr').forEach(tr => {
         const seat = parseInt(tr.getAttribute('data-seat'), 10);
         if (isNaN(seat) || seat <= 0) return;
@@ -4124,9 +4273,12 @@
             scoreBySeat.set(seat, { mc: mcV, nonMc: nonMcV, total: totV });
           }
         } else {
-          const scV = tr.querySelector('.score-input')?.value.trim() || "";
-          if (scV !== "") {
-            scoreBySeat.set(seat, { score: scV });
+          const vals = Array.from({ length: colCount }, (_, cIdx) => {
+            const inp = tr.querySelector(`.score-input[data-col-idx="${cIdx}"]`) || tr.querySelectorAll('.score-input')[cIdx];
+            return inp ? inp.value.trim() : "";
+          });
+          if (vals.some(v => v !== "")) {
+            scoreBySeat.set(seat, { vals });
           }
         }
       });
@@ -4152,7 +4304,11 @@
             saved ? saved.total : ""
           );
         } else {
-          rowsHtml += buildSingleReviewRowHtml_(rIdx, seatNum, name, saved ? saved.score : "");
+          rowsHtml += buildSingleReviewRowHtml_(
+            rIdx, seatNum, name,
+            saved ? saved.vals : Array(colCount).fill(""),
+            colCount
+          );
         }
       });
 
@@ -4214,6 +4370,7 @@
     function renderReviewCards(results) {
       const container = document.getElementById('reviewCardsContainer');
       container.innerHTML = "";
+      ocrCardColumns = {};
       document.getElementById('reviewSection').style.display = "block";
 
       const sheets = Array.isArray(systemMeta.manualSheets) ? systemMeta.manualSheets : [];
@@ -4233,6 +4390,46 @@
         const currentRange = res.examRange || "無範圍";
         const currentDate = res.examDate || new Date().toISOString().split('T')[0];
 
+        // 統一將結果轉為多欄大表結構（單欄視為 length===1 的陣列，完全向下相容）
+        const rawCols = (Array.isArray(res.columns) && res.columns.length > 0)
+          ? res.columns
+          : [{
+              range: currentRange,
+              type: currentType,
+              date: currentDate,
+              scores: (res.scores || []).reduce((acc, s) => {
+                if (s && s.score !== null && s.score !== undefined) acc[String(s.seat)] = s.score;
+                return acc;
+              }, {})
+            }];
+
+        const colsMeta = rawCols.map(c => ({
+          range: c.range || "無範圍",
+          type: c.type || currentType,
+          date: c.date || currentDate
+        }));
+        ocrCardColumns[rIdx] = colsMeta;
+        const isMultiCol = colsMeta.length >= 2;
+
+        const rosterSource = (Array.isArray(res.roster) && res.roster.length > 0)
+          ? res.roster
+          : (res.scores || []).map(s => ({ seat: s.seat, name: s.name || `座號${s.seat}` }));
+
+        const rosterRows = [];
+        if (rosterSource.length === 0) {
+          for (let st = 1; st <= 30; st++) {
+            rosterRows.push({ seat: st, name: `座號${st}`, vals: Array(colsMeta.length).fill("") });
+          }
+        } else {
+          rosterSource.forEach(st => {
+            const vals = rawCols.map(c => {
+              const sc = c.scores && c.scores[String(st.seat)];
+              return (sc !== null && sc !== undefined) ? sc : "";
+            });
+            rosterRows.push({ seat: st.seat, name: st.name || `座號${st.seat}`, vals });
+          });
+        }
+
         const matchedSheetName = res.matchedSheetName || "";
         const sheetOptionsHtml = [
           `<option value="" ${!matchedSheetName ? 'selected' : ''}>-- 請選擇/確認寫入班級分頁 --</option>`,
@@ -4246,25 +4443,12 @@
           ? '⚠️ 請確認寫入班級分頁'
           : `🏫 辨識班級：${matchedSheetName || currentClass}`;
 
-        // 建立成績表格列 HTML
-        let tableRows = "";
-        const scores = res.scores || [];
-        if (scores.length === 0) {
-          for (let st = 1; st <= 30; st++) {
-            tableRows += buildSingleReviewRowHtml_(rIdx, st, `座號${st}`, "");
-          }
-        } else {
-          scores.forEach(s => {
-            const scVal = (s.score !== null && s.score !== undefined) ? s.score : '';
-            tableRows += buildSingleReviewRowHtml_(rIdx, s.seat, s.name || `座號${s.seat}`, scVal);
-          });
-        }
-
         card.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
             <div style="font-weight:bold; font-size:16px; color:var(--gray-800); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span>📄 照片 #${rIdx + 1}：${res.fileName}</span>
               ${isSuccess ? '<span class="file-status-badge status-done">辨識成功</span>' : '<span class="file-status-badge status-fail">辨識異常</span>'}
+              <span id="reviewMultiColBadge-${rIdx}" style="display:${isMultiCol ? 'inline-flex' : 'none'}; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; background:#e0e7ff; color:#3730a3;">📊 多欄大表（共 ${colsMeta.length} 欄）</span>
               <span id="reviewClassBadge-${rIdx}" style="padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; ${classBadgeStyle}">${classBadgeText}</span>
             </div>
             <div>
@@ -4290,46 +4474,41 @@
               <input type="text" id="reviewSubj-${rIdx}" value="${currentSubj}" list="subjList-${rIdx}" oninput="onReviewClassOrSubjInput(${rIdx})" style="width:110px;">
               <datalist id="subjList-${rIdx}">${subjectsOptions}</datalist>
             </div>
-            <div class="review-field">
-              <label>評量類型：</label>
-              <input type="text" id="reviewType-${rIdx}" value="${currentType}" list="typeList-${rIdx}" style="width:110px;">
-              <datalist id="typeList-${rIdx}">${evalOptions}</datalist>
-            </div>
-            <div class="review-field">
-              <label>測驗範圍：</label>
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <input type="text" id="reviewRange-${rIdx}" value="${currentRange}" placeholder="例如：第一章" style="width:150px;">
-                <label class="exam-prefix-chip" style="padding:3px 7px; font-size:11px;">
-                  <input type="checkbox" id="reviewExamChk-${rIdx}" ${isExamLabelClient(currentType) || isExamLabelClient(currentRange) ? 'checked' : ''} onchange="toggleReviewExamPrefix(${rIdx})">
-                  <span>段考前綴</span>
-                </label>
+            <div id="reviewSingleMetaWrap-${rIdx}" style="display:${isMultiCol ? 'none' : 'contents'};">
+              <div class="review-field">
+                <label>評量類型：</label>
+                <input type="text" id="reviewType-${rIdx}" value="${currentType}" list="typeList-${rIdx}" style="width:110px;">
+                <datalist id="typeList-${rIdx}">${evalOptions}</datalist>
+              </div>
+              <div class="review-field">
+                <label>測驗範圍：</label>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <input type="text" id="reviewRange-${rIdx}" value="${currentRange}" placeholder="例如：第一章" style="width:150px;">
+                  <label class="exam-prefix-chip" style="padding:3px 7px; font-size:11px;">
+                    <input type="checkbox" id="reviewExamChk-${rIdx}" ${isExamLabelClient(currentType) || isExamLabelClient(currentRange) ? 'checked' : ''} onchange="toggleReviewExamPrefix(${rIdx})">
+                    <span>段考前綴</span>
+                  </label>
+                </div>
+              </div>
+              <div class="review-field">
+                <label>測驗日期：</label>
+                <input type="date" id="reviewDate-${rIdx}" value="${currentDate}">
               </div>
             </div>
-            <div class="review-field">
-              <label>測驗日期：</label>
-              <input type="date" id="reviewDate-${rIdx}" value="${currentDate}">
+          </div>
+
+          <!-- 成績表格與操作列 -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+            <span style="font-size:13px; font-weight:bold; color:var(--gray-700);">📊 座號與分數清單 (Enter 上下移動、左右鍵切換欄位${isMultiCol ? '；每欄標題皆可個別修改範圍/類型/日期' : ''})：</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="addOcrScoreColumn(${rIdx})">➕ 新增成績欄</button>
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="addScoreRow(${rIdx})">➕ 新增座號列</button>
             </div>
           </div>
 
-          <!-- 成績表格與小計 -->
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <span style="font-size:13px; font-weight:bold; color:var(--gray-700);">📊 座號與分數清單 (可直接編輯修改，按 Enter 自動跳下一座號)：</span>
-            <button class="btn btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="addScoreRow(${rIdx})">➕ 新增座號列</button>
-          </div>
-
-          <div class="review-table-box">
-            <table class="review-table" id="reviewTable-${rIdx}">
-              <thead>
-                <tr>
-                  <th style="width:15%;">座號</th>
-                  <th style="width:30%;">學生姓名</th>
-                  <th style="width:35%;">成績分數</th>
-                  <th style="width:20%;">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${tableRows}
-              </tbody>
+          <div class="review-table-box" style="overflow-x:auto;">
+            <table class="review-table" id="reviewTable-${rIdx}" style="min-width:${Math.max(420, 210 + colsMeta.length * 150)}px;">
+              ${buildOcrReviewTableHtml_(rIdx, colsMeta, rosterRows)}
             </table>
           </div>
         `;
@@ -4347,26 +4526,24 @@
       const table = document.getElementById(`reviewTable-${rIdx}`);
       const tbody = table.querySelector('tbody');
       const rows = tbody.querySelectorAll('tr');
-      const nextSeat = rows.length + 1;
+      const maxSeat = Array.from(rows).reduce((m, tr) => Math.max(m, parseInt(tr.getAttribute('data-seat'), 10) || 0), 0);
+      const nextSeat = maxSeat + 1;
+      const colCount = Math.max(1, (ocrCardColumns[rIdx] || []).length);
 
-      const tr = document.createElement('tr');
-      tr.setAttribute('data-seat', nextSeat);
-      tr.innerHTML = `
-        <td>${nextSeat}</td>
-        <td class="review-name-cell" style="font-weight:600; color:#334155;">座號${nextSeat}</td>
-        <td><input type="number" class="score-input" value="" placeholder="-" onkeydown="handleScoreInputKey(event, ${rIdx}, ${nextSeat})"></td>
-        <td><button class="btn btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="removeScoreRow(this)">✕</button></td>
-      `;
+      const temp = document.createElement('tbody');
+      temp.innerHTML = buildSingleReviewRowHtml_(rIdx, nextSeat, `座號${nextSeat}`, Array(colCount).fill(""), colCount);
+      const tr = temp.firstElementChild;
       tbody.appendChild(tr);
-      tr.querySelector('.score-input').focus();
+      tr.querySelector('.score-input')?.focus();
     }
 
-    /* 支援鍵盤快速鍵入 */
-    function handleScoreInputKey(e, rIdx, seat) {
+    /* 支援鍵盤快速鍵入（同欄上下跳學生、左右切換成績欄） */
+    function handleScoreInputKey(e, rIdx, seat, colIdx = 0) {
+      const table = document.getElementById(`reviewTable-${rIdx}`);
+      if (!table) return;
       if (e.key === "Enter" || e.key === "ArrowDown") {
         e.preventDefault();
-        const table = document.getElementById(`reviewTable-${rIdx}`);
-        const inputs = Array.from(table.querySelectorAll('.score-input'));
+        const inputs = Array.from(table.querySelectorAll(`.score-input[data-col-idx="${colIdx}"]`));
         const currIndex = inputs.indexOf(e.target);
         if (currIndex !== -1 && currIndex + 1 < inputs.length) {
           inputs[currIndex + 1].focus();
@@ -4376,12 +4553,22 @@
         }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        const table = document.getElementById(`reviewTable-${rIdx}`);
-        const inputs = Array.from(table.querySelectorAll('.score-input'));
+        const inputs = Array.from(table.querySelectorAll(`.score-input[data-col-idx="${colIdx}"]`));
         const currIndex = inputs.indexOf(e.target);
         if (currIndex > 0) {
           inputs[currIndex - 1].focus();
           inputs[currIndex - 1].select();
+        }
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const tr = e.target.closest('tr');
+        if (!tr) return;
+        const rowInputs = Array.from(tr.querySelectorAll('.score-input'));
+        const pos = rowInputs.indexOf(e.target);
+        const nextPos = e.key === "ArrowRight" ? pos + 1 : pos - 1;
+        if (nextPos >= 0 && nextPos < rowInputs.length) {
+          e.preventDefault();
+          rowInputs[nextPos].focus();
+          rowInputs[nextPos].select();
         }
       }
     }
@@ -4440,12 +4627,6 @@
         const targetSheetName = (document.getElementById(`reviewSheet-${idx}`)?.value || "").trim();
         const cCode = document.getElementById(`reviewClass-${idx}`).value.trim();
         const subj = document.getElementById(`reviewSubj-${idx}`).value.trim();
-        const type = document.getElementById(`reviewType-${idx}`).value.trim();
-        const examChk = document.getElementById(`reviewExamChk-${idx}`);
-        const isExam = (examChk && examChk.checked) || isExamLabelClient(type);
-        const rawRange = document.getElementById(`reviewRange-${idx}`).value.trim();
-        const range = isExam ? applyExamPrefixToString(rawRange, true) : rawRange;
-        const date = document.getElementById(`reviewDate-${idx}`).value.trim();
 
         if (!targetSheetName && !cCode) {
           alert(`⚠️ 照片 #${idx + 1} 尚未確認「寫入班級分頁」或班級名稱，請先選取寫入班級分頁後再送出！`);
@@ -4458,39 +4639,57 @@
           return;
         }
 
-        const table = document.getElementById(`reviewTable-${idx}`);
-        const rows = table.querySelectorAll('tbody tr');
-        const scores = [];
+        const state = captureOcrCardTableState_(idx);
+        const isMulti = state.cols.length >= 2;
+        const examChk = document.getElementById(`reviewExamChk-${idx}`);
+        let backedUpThisPhoto = false;
 
-        rows.forEach(r => {
-          const seatVal = parseInt(r.getAttribute('data-seat') || r.children[0].innerText.trim(), 10);
-          const scoreInput = r.querySelector('.score-input');
-          const val = scoreInput ? scoreInput.value.trim() : "";
-          if (val !== "" && !isNaN(Number(val))) {
-            scores.push({
-              seat: seatVal,
-              score: Number(val)
-            });
-          }
-        });
+        state.cols.forEach((col, cIdx) => {
+          const type = isMulti
+            ? (col.type || "小考")
+            : (document.getElementById(`reviewType-${idx}`)?.value.trim() || "小考");
+          const isExam = (!isMulti && examChk && examChk.checked) || isExamLabelClient(type);
+          const rawRange = isMulti
+            ? (col.range || `第${cIdx + 1}欄`)
+            : (document.getElementById(`reviewRange-${idx}`)?.value.trim() || "無範圍");
+          const range = isExam ? applyExamPrefixToString(rawRange, true) : rawRange;
+          const date = isMulti
+            ? (col.date || new Date().toISOString().split('T')[0])
+            : (document.getElementById(`reviewDate-${idx}`)?.value.trim() || new Date().toISOString().split('T')[0]);
 
-        summaryLines.push(`• 照片 #${idx + 1}：${targetSheetName || (cCode + subj)}｜${subj}｜${range || "無範圍"}（${scores.length} 筆）`);
-        confirmedList.push({
-          index: idx,
-          targetSheetName: targetSheetName,
-          className: cCode,
-          subject: subj,
-          type: type,
-          isExam: isExam,
-          examRange: range,
-          examDate: date,
-          scores: scores,
-          fileName: uploadedImages[idx] ? uploadedImages[idx].name : `scores_${idx}.jpg`,
-          imageBase64: uploadedImages[idx] ? uploadedImages[idx].base64 : ""
+          const scores = [];
+          state.rows.forEach(row => {
+            const val = row.vals[cIdx];
+            if (val !== "" && val !== undefined && !isNaN(Number(val))) {
+              scores.push({ seat: row.seat, score: Number(val) });
+            }
+          });
+          if (scores.length === 0) return;
+
+          summaryLines.push(`• 照片 #${idx + 1}${isMulti ? `（第 ${cIdx + 1} 欄）` : ""}：${targetSheetName || (cCode + subj)}｜${subj}｜${range || "無範圍"}（${scores.length} 筆）`);
+          confirmedList.push({
+            index: idx,
+            targetSheetName: targetSheetName,
+            className: cCode,
+            subject: subj,
+            type: type,
+            isExam: isExam,
+            examRange: range,
+            examDate: date,
+            scores: scores,
+            fileName: uploadedImages[idx] ? uploadedImages[idx].name : `scores_${idx}.jpg`,
+            imageBase64: (!backedUpThisPhoto && uploadedImages[idx]) ? uploadedImages[idx].base64 : ""
+          });
+          backedUpThisPhoto = true;
         });
       }
 
-      if (!confirm(`確定將以下 ${confirmedList.length} 份成績單寫入試算表分頁嗎？\n\n${summaryLines.join("\n")}`)) {
+      if (confirmedList.length === 0) {
+        alert("⚠️ 沒有偵測到任何有效分數可供匯入！");
+        return;
+      }
+
+      if (!confirm(`確定將以下 ${confirmedList.length} 欄成績寫入試算表分頁嗎？\n\n${summaryLines.join("\n")}`)) {
         return;
       }
 
