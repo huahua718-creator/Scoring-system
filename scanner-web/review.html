@@ -16,7 +16,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; }
     [hidden] { display: none !important; }
-    main { max-width: 1220px; margin: auto; padding: clamp(.6rem, 2vw, 1.4rem); }
+    main { max-width: 1680px; width: 100%; margin: auto; padding: clamp(.6rem, 1.8vw, 1.2rem); }
     header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
     header { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; margin-bottom: .65rem; padding-right: min(260px, 32vw); }
     body.in-iframe main { padding-top: 2.8rem; }
@@ -62,6 +62,7 @@
     }
     .q-pill.err-high { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
     .q-pill.err-mid { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
+    .q-pill.on-screen { border-color: #0284c7; box-shadow: inset 0 0 0 1px #0284c7; }
     .q-pill.active { background: #0284c7; border-color: #0369a1; color: #fff; box-shadow: 0 2px 6px rgba(2,132,199,.35); }
 
     /* 畫筆工具列 */
@@ -80,81 +81,175 @@
     #penBar button { padding: .26rem .6rem; font-size: .82rem; }
     .pen-swatch.selected { outline: 2.5px solid #38bdf8; }
 
-    /* 逐題卡片與標註畫布層 */
-    .stage-wrap { position: relative; }
-    article {
-      background: #fff;
-      border: 1px solid #cbd5e1;
-      border-radius: .85rem;
-      padding: clamp(.85rem, 2.2vw, 1.5rem);
-      box-shadow: 0 2px 10px rgba(15, 23, 42, .04);
+    /* 雙欄左右輪流容器 */
+    .dual-stage {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+      align-items: start;
     }
-    article h2 {
-      margin: 0 0 .7rem;
-      font-size: calc(clamp(1.05rem, 1.55vw, 1.48rem) * var(--font-scale));
+    .pane {
+      background: #fff;
+      border: 2px solid #cbd5e1;
+      border-radius: .9rem;
+      overflow: hidden;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, .05);
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .pane.is-active {
+      border-color: #0284c7;
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, .18), 0 4px 14px rgba(2, 132, 199, .08);
+    }
+    @media (max-width: 899px) {
+      .pane:not(.is-active) { display: none; }
+    }
+    @media (min-width: 900px) {
+      .dual-stage {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .pane-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .4rem;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      padding: .48rem .75rem;
+      cursor: pointer;
+    }
+    .pane.is-active .pane-header {
+      background: #e0f2fe;
+      border-bottom-color: #bae6fd;
+    }
+    .pane-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: .4rem;
+      font-size: .88rem;
+      font-weight: 800;
+      color: #334155;
+    }
+    .pane.is-active .pane-title-wrap { color: #0369a1; }
+    .pane-side-tag {
+      display: inline-block;
+      padding: .1rem .45rem;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      font-size: .78rem;
+      font-weight: 800;
+    }
+    .pane.is-active .pane-side-tag {
+      background: #0284c7;
+      color: #fff;
+    }
+    .pane-actions {
+      display: flex;
+      align-items: center;
+      gap: .35rem;
+      flex-wrap: wrap;
+    }
+    .pane-actions button {
+      padding: .24rem .55rem;
+      font-size: .8rem;
+    }
+
+    /* 單欄內容舞台與獨立畫布層 */
+    .pane-stage {
+      position: relative;
+      min-height: 280px;
+    }
+    .pane-stage.drawing-active {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .pane-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 30;
+      pointer-events: none;
+      touch-action: none;
+    }
+    .pane-canvas.drawing-active {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+    .pane-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      min-height: 280px;
+      padding: 2rem 1.2rem;
+      color: #64748b;
+      font-size: .95rem;
+      font-weight: 600;
+      gap: .35rem;
+    }
+    .pane-article {
+      padding: clamp(.75rem, 1.5vw, 1.2rem);
+    }
+    .pane-article h2 {
+      margin: 0 0 .65rem;
+      font-size: calc(clamp(1rem, 1.22vw, 1.28rem) * var(--font-scale));
       line-height: 1.42;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       color: #0f172a;
     }
-    #groupBox {
+    .group-box {
       background: #f8fafc;
       border-left: 4px solid #0f766e;
       border-radius: .45rem;
-      padding: .6rem .85rem;
-      margin-bottom: .75rem;
+      padding: .55rem .75rem;
+      margin-bottom: .7rem;
     }
-    #groupLabel { font-weight: 800; color: #0f766e; font-size: calc(.92rem * var(--font-scale)); margin-bottom: .25rem; }
-    #groupStem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(clamp(.92rem, 1.25vw, 1.15rem) * var(--font-scale)); }
-    #groupFigure, #figure {
+    .group-label { font-weight: 800; color: #0f766e; font-size: calc(.9rem * var(--font-scale)); margin-bottom: .22rem; }
+    .group-stem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(clamp(.9rem, 1.08vw, 1.08rem) * var(--font-scale)); }
+    .pane-figure {
       display: block;
       max-width: 100%;
       max-height: 30vh;
       object-fit: contain;
-      margin: .55rem auto;
+      margin: .5rem auto;
       cursor: zoom-in;
       border-radius: .4rem;
     }
-    .table-wrap { overflow-x: auto; margin: .55rem 0; }
+    .table-wrap { overflow-x: auto; margin: .5rem 0; }
     .table-wrap table {
       border-collapse: collapse;
       margin: 0 auto;
-      font-size: calc(clamp(.88rem, 1.15vw, 1.05rem) * var(--font-scale));
+      font-size: calc(clamp(.84rem, 1vw, .98rem) * var(--font-scale));
       background: #fff;
     }
-    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .28rem .6rem; text-align: center; }
+    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .24rem .5rem; text-align: center; }
 
-    .options { display: grid; gap: .45rem; margin-block: .75rem; }
+    .options { display: grid; gap: .42rem; margin-block: .65rem; }
     .choice {
       display: grid;
       grid-template-columns: auto 1fr auto;
       align-items: start;
-      gap: .6rem;
-      padding: .5rem .7rem;
+      gap: .5rem;
+      padding: .45rem .62rem;
       border: 1.5px solid #e2e8f0;
       border-radius: .55rem;
-      font-size: calc(clamp(.95rem, 1.3vw, 1.22rem) * var(--font-scale));
+      font-size: calc(clamp(.9rem, 1.1vw, 1.1rem) * var(--font-scale));
     }
     .choice.is-correct { background: #ecfdf5; border-color: #10b981; }
     .letter { font-weight: 800; color: #0f766e; }
     .choice-text { overflow-wrap: anywhere; white-space: pre-wrap; }
-    .choice-text img { display: block; max-width: 100%; max-height: 18vh; object-fit: contain; margin-top: .35rem; border-radius: .35rem; cursor: zoom-in; }
-    .choice-stat { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; font-size: .92em; color: #334155; }
-    .bar { grid-column: 2 / -1; width: 100%; height: .38rem; border: 0; accent-color: #0284c7; }
+    .choice-text img { display: block; max-width: 100%; max-height: 16vh; object-fit: contain; margin-top: .32rem; border-radius: .35rem; cursor: zoom-in; }
+    .choice-stat { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; font-size: .88em; color: #334155; }
+    .bar { grid-column: 2 / -1; width: 100%; height: .36rem; border: 0; accent-color: #0284c7; }
     .choice.is-correct .bar { accent-color: #10b981; }
-    .meta { color: #475569; font-size: .9rem; }
-
-    #drawCanvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 20;
-      pointer-events: none;
-      touch-action: none;
-      border-radius: .85rem;
-    }
-    #drawCanvas.drawing-active { pointer-events: auto; cursor: crosshair; }
+    .meta { color: #475569; font-size: .88rem; }
 
     /* 全卷統計總表 */
     .summary-cards {
@@ -237,7 +332,7 @@
         <p id="reportMeta" class="meta"></p>
       </div>
       <div class="toolbar">
-        <button type="button" id="tabQuestion" class="btn-tab active">📖 逐題檢討</button>
+        <button type="button" id="tabQuestion" class="btn-tab active">📖 雙欄檢討</button>
         <button type="button" id="tabStats" class="btn-tab">📊 全卷統計報表</button>
         <button type="button" id="fontDown" title="縮小字體">A-</button>
         <button type="button" id="fontUp" title="放大字體">A+</button>
@@ -250,7 +345,7 @@
     <p id="loading" role="status">正在載入檢討資料…</p>
 
     <section id="reviewContent" hidden>
-      <!-- 逐題檢討檢視 -->
+      <!-- 逐題雙欄檢討檢視 -->
       <div id="questionView">
         <nav aria-label="切換題目">
           <button type="button" id="previous">◀ 上一題</button>
@@ -266,29 +361,81 @@
         <div id="questionPills" class="q-pills" aria-label="快速切換題號"></div>
 
         <div id="penBar" hidden>
-          <span>✏️ 標註模式：</span>
+          <span>✏️ 標註模式（可直接於左、右兩欄書寫）：</span>
           <button type="button" class="pen-swatch selected" data-color="#ef4444" data-width="3.5" data-alpha="1">🔴 紅筆</button>
           <button type="button" class="pen-swatch" data-color="#2563eb" data-width="3.5" data-alpha="1">🔵 藍筆</button>
           <button type="button" class="pen-swatch" data-color="#facc15" data-width="16" data-alpha="0.38">🟡 螢光筆</button>
-          <button type="button" id="penClear">🧹 清除標註</button>
+          <button type="button" id="penClear">🧹 清除全部標註</button>
           <button type="button" id="penDone">✕ 結束畫筆</button>
         </div>
 
-        <div class="stage-wrap" id="stageWrap">
-          <canvas id="drawCanvas"></canvas>
-          <article aria-labelledby="stem">
-            <div id="groupBox" hidden>
-              <div id="groupLabel"></div>
-              <div id="groupStem"></div>
-              <img id="groupFigure" hidden alt="題組共用圖">
-              <div id="groupTable" class="table-wrap" hidden></div>
+        <div class="dual-stage" id="dualStage">
+          <!-- 左欄 -->
+          <section class="pane is-active" id="paneLeft" data-side="left" aria-label="左側檢討欄">
+            <div class="pane-header" id="paneHeaderLeft">
+              <div class="pane-title-wrap">
+                <span class="pane-side-tag">左側</span>
+                <span id="paneBadgeLeft">等待題目</span>
+              </div>
+              <div class="pane-actions">
+                <button type="button" id="paneRevealLeft" class="btn-primary" aria-pressed="false">顯示正解</button>
+                <button type="button" id="paneClearLeft" title="只清除左側批註">🧹 清除批註</button>
+              </div>
             </div>
-            <h2 id="stem" tabindex="-1"></h2>
-            <img id="figure" hidden alt="題目圖表">
-            <div id="tableBox" class="table-wrap" hidden></div>
-            <div class="options" id="options"></div>
-            <p class="meta" id="answerMeta" role="status"></p>
-          </article>
+            <div class="pane-stage" id="paneStageLeft">
+              <canvas class="pane-canvas" id="drawCanvasLeft"></canvas>
+              <div class="pane-empty" id="paneEmptyLeft">
+                <div>左側檢討欄</div>
+              </div>
+              <article class="pane-article" id="paneArticleLeft" hidden>
+                <div class="group-box" id="groupBoxLeft" hidden>
+                  <div class="group-label" id="groupLabelLeft"></div>
+                  <div class="group-stem" id="groupStemLeft"></div>
+                  <img class="pane-figure" id="groupFigureLeft" hidden alt="題組共用圖">
+                  <div class="table-wrap" id="groupTableLeft" hidden></div>
+                </div>
+                <h2 id="stemLeft" tabindex="-1"></h2>
+                <img class="pane-figure" id="figureLeft" hidden alt="題目圖表">
+                <div class="table-wrap" id="tableBoxLeft" hidden></div>
+                <div class="options" id="optionsLeft"></div>
+                <p class="meta" id="answerMetaLeft" role="status"></p>
+              </article>
+            </div>
+          </section>
+
+          <!-- 右欄 -->
+          <section class="pane" id="paneRight" data-side="right" aria-label="右側檢討欄">
+            <div class="pane-header" id="paneHeaderRight">
+              <div class="pane-title-wrap">
+                <span class="pane-side-tag">右側</span>
+                <span id="paneBadgeRight">等待下一題</span>
+              </div>
+              <div class="pane-actions">
+                <button type="button" id="paneRevealRight" class="btn-primary" aria-pressed="false" disabled>顯示正解</button>
+                <button type="button" id="paneClearRight" title="只清除右側批註">🧹 清除批註</button>
+              </div>
+            </div>
+            <div class="pane-stage" id="paneStageRight">
+              <canvas class="pane-canvas" id="drawCanvasRight"></canvas>
+              <div class="pane-empty" id="paneEmptyRight">
+                <div>下一題將顯示於右側</div>
+                <div class="meta">點擊上方「下一題 ▶」或題號，左右欄會輪流更新並自動清除該欄批註</div>
+              </div>
+              <article class="pane-article" id="paneArticleRight" hidden>
+                <div class="group-box" id="groupBoxRight" hidden>
+                  <div class="group-label" id="groupLabelRight"></div>
+                  <div class="group-stem" id="groupStemRight"></div>
+                  <img class="pane-figure" id="groupFigureRight" hidden alt="題組共用圖">
+                  <div class="table-wrap" id="groupTableRight" hidden></div>
+                </div>
+                <h2 id="stemRight" tabindex="-1"></h2>
+                <img class="pane-figure" id="figureRight" hidden alt="題目圖表">
+                <div class="table-wrap" id="tableBoxRight" hidden></div>
+                <div class="options" id="optionsRight"></div>
+                <p class="meta" id="answerMetaRight" role="status"></p>
+              </article>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -314,7 +461,7 @@
             <tbody id="statsTableBody"></tbody>
           </table>
         </div>
-        <p class="meta" style="margin-top:.5rem;">💡 提示：點擊表格任一題即可直接跳轉至該題「逐題檢討」畫面（綠底為正解、紅底為最多人誤選項目）。</p>
+        <p class="meta" style="margin-top:.5rem;">💡 提示：點擊表格任一題即可直接跳轉至該題「雙欄檢討」畫面（綠底為正解、紅底為最多人誤選項目）。</p>
       </div>
     </section>
   </main>
