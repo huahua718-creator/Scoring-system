@@ -241,7 +241,9 @@ function render() {
   });
 
   id("answerMeta").textContent = `未作答 ${question.blank} 人（${percent(question.blank)}%）` +
-    (reveal && question.wrong !== null ? `　·　答錯（含未作答）${question.wrong} 人（${percent(question.wrong)}%）` : "");
+    (reveal && question.correct === "*"
+      ? "　·　🎁 本題送分（全體給分）"
+      : (reveal && question.wrong !== null ? `　·　答錯（含未作答）${question.wrong} 人（${percent(question.wrong)}%）` : ""));
   requestAnimationFrame(resizeDrawCanvas);
 }
 
@@ -284,9 +286,10 @@ function renderStatsOverview() {
   const tbody = id("statsTableBody");
   tbody.replaceChildren(...qs.map(q => {
     const tr = document.createElement("tr");
-    const errRate = q.wrong !== null && report.count ? percent(q.wrong) : null;
-    const okRate = errRate !== null ? Math.round((100 - errRate) * 10) / 10 : null;
-    const correctIdx = q.correct ? LETTERS.indexOf(q.correct) : -1;
+    const isBonus = q.correct === "*";
+    const errRate = isBonus ? 0 : (q.wrong !== null && report.count ? percent(q.wrong) : null);
+    const okRate = isBonus ? 100 : (errRate !== null ? Math.round((100 - errRate) * 10) / 10 : null);
+    const correctIdx = isBonus ? -1 : (q.correct ? LETTERS.indexOf(q.correct) : -1);
 
     // 找出最多人誤選的誘答選項
     let topDistractorIdx = -1, topDistractorCnt = 0;
@@ -300,7 +303,7 @@ function renderStatsOverview() {
     const errClass = errRate === null ? "" : (errRate >= 50 ? "high" : (errRate >= 25 ? "mid" : "low"));
     tr.append(
       node("td", "", `第 ${q.number} 題`),
-      node("td", "cell-correct", q.correct || "—"),
+      node("td", "cell-correct", isBonus ? "送分" : (q.correct || "—")),
       node("td", "", okRate !== null ? `${okRate}%` : "—")
     );
     const errTd = document.createElement("td");

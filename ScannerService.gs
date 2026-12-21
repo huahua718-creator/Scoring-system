@@ -749,7 +749,8 @@ function buildScannerReview_(payload) {
         })
       : options.map(() => "");
     const stem = String(question.stem || "").trim();
-    const correct = String((payload.answerKey || {})[number] || "");
+    const rawKeyAns = String((payload.answerKey || {})[number] || question.correct || "").trim();
+    const correct = /^([A-E]|\*)$/.test(rawKeyAns) ? rawKeyAns : "";
     const figure = String(question.figure || "");
     const shared = groupShared.get(number) || {};
     const groupFigure = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(String(question.groupFigure || ""))
@@ -759,7 +760,7 @@ function buildScannerReview_(payload) {
     if (!Number.isInteger(number) || number < 1 || number > 40 || allowed.has(number) ||
         !stem || stem.length > 12000 || options.length < 2 || options.length > 5 ||
         options.some((option, i) => (!option && !optionFigures[i]) || option.length > 6000) ||
-        correct !== question.correct || correct.length !== 1 || !choices.slice(0, options.length).includes(correct) ||
+        !correct || (correct !== "*" && !choices.slice(0, options.length).includes(correct)) ||
         (figure && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(figure)) || figureSize > 8000000) {
       throw new Error("試卷題幹、選項或正解與目前版本不符。請回測驗設定核對已套用的試卷。");
     }
@@ -788,7 +789,7 @@ function buildScannerReview_(payload) {
     for (const number of questionNumbers) {
       if (!Number.isInteger(number) || number < 1 || number > 40) continue;
       const correct = String((payload.answerKey || {})[number] || "");
-      allowed.set(number, { number, stem: "", options: ["", "", "", "", ""], correct: /^[A-E]$/.test(correct) ? correct : "" });
+      allowed.set(number, { number, stem: "", options: ["", "", "", "", ""], correct: /^([A-E]|\*)$/.test(correct) ? correct : "" });
     }
   }
   const bySeat = new Map();
@@ -806,7 +807,9 @@ function buildScannerReview_(payload) {
       if (index === -1) blank++;
       else counts[index]++;
     }
-    const wrong = question.correct ? count - counts[choices.indexOf(question.correct)] : null;
+    const wrong = question.correct === "*"
+      ? 0
+      : (question.correct && choices.indexOf(question.correct) !== -1 ? count - counts[choices.indexOf(question.correct)] : null);
     return { ...question, counts, blank, wrong };
   });
   const clsPrefix = payload.targetTab ? `${String(payload.targetTab).trim()}｜` : "";

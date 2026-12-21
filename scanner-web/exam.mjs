@@ -1473,7 +1473,7 @@ function renderSubmittedReview(report, token, api, retry) {
   body.replaceChildren();
   for (const question of rows) {
     const tr = element("tr", "border-b border-slate-200");
-    const values = [`第 ${question.number} 題${question.stem ? "\n" + question.stem : ""}`, question.correct || "—",
+    const values = [`第 ${question.number} 題${question.stem ? "\n" + question.stem : ""}`, question.correct === "*" ? "送分" : (question.correct || "—"),
       ...question.counts.map(value => `${value}（${percent(value)}）`), question.blank,
       question.wrong === null ? "—" : `${question.wrong}（${percent(question.wrong)}）`];
     values.forEach((value, index) => tr.append(element("td", index === 0 ? "min-w-[12rem] whitespace-pre-line p-2" : "whitespace-nowrap p-2", value)));
@@ -1542,11 +1542,37 @@ export function setupExamWorkflow() {
     finally { button.disabled = false; }
   };
   window.scannerExam = {
+    syncAnswerKey(answers) {
+      if (!version || !Array.isArray(version.questions) || !answers || typeof answers !== "object") return;
+      let changed = false;
+      version.questions.forEach(question => {
+        const nextAns = answers[question.number] !== undefined ? String(answers[question.number] || "") : undefined;
+        if (nextAns !== undefined && /^([A-E]|\*|)$/.test(nextAns) && question.correct !== nextAns) {
+          question.correct = nextAns;
+          changed = true;
+        }
+      });
+      if (changed) {
+        try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
+      }
+    },
     currentQuestions(name, answers) {
       if (!version) return [];
-      if (version.title !== name || version.questions.some(question => answers[question.number] !== question.correct) ||
+      if (version.title !== name ||
           Object.entries(answers).some(([number, answer]) => answer && !version.questions.some(question => question.number === Number(number)))) {
-        throw new Error("目前的測驗名稱或正解和已套用的試卷不同。請先核對試卷版本。");
+        throw new Error("目前的測驗名稱或題號範圍和已套用的試卷不同。請先核對試卷版本。");
+      }
+      // 支援檢討後於手機端修正正解或設定送分 ("*")，同步覆蓋回試卷版本並儲存
+      let changed = false;
+      version.questions.forEach(question => {
+        const nextAns = String((answers && answers[question.number]) || "");
+        if (/^([A-E]|\*)$/.test(nextAns) && question.correct !== nextAns) {
+          question.correct = nextAns;
+          changed = true;
+        }
+      });
+      if (changed) {
+        try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
       }
       return version.questions;
     },

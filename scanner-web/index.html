@@ -260,8 +260,8 @@
         <div id="gasExamLibStatus" role="status" class="text-xs text-slate-600"></div>
       </div>
 
-      <!-- 跨裝置試卷雲端接力（筆電上傳編修 ➔ 產生 QR Code / 6 碼 ➔ 手機直接載入讀卡） -->
-      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-indigo-200 space-y-2.5">
+      <!-- 跨裝置試卷雲端接力（筆電上傳編修 ➔ 產生 QR Code / 6 碼 ➔ 手機直接載入讀卡；連線 GAS 時自動隱藏） -->
+      <div id="cloudRelayCard" class="bg-white rounded-xl p-3.5 shadow-sm border border-indigo-200 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="font-bold text-indigo-950 text-sm">☁️ 跨裝置試卷接力（筆電 ➔ 手機）</h2>
@@ -694,6 +694,20 @@
         <div id="scanReviewList" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
       </section>
 
+      <!-- 檢討後快速修正正解／送分（改完立即重算全班分數並可一鍵重新送出） -->
+      <details id="quickAnswerAdjustPanel" class="rounded-xl border border-amber-300 bg-amber-50/70 p-3 shadow-sm">
+        <summary class="cursor-pointer select-none text-xs sm:text-sm font-extrabold text-amber-950">🔧 檢討後修正正解／送分（改完立即重算全班分數）</summary>
+        <p class="mt-1.5 text-[11px] sm:text-xs text-amber-900/90 leading-relaxed">
+          發現原正解有誤或需要全體送分時，可直接於下方點選新選項或「<strong>送分</strong>」。完成後按「套用並更新」即可覆蓋原成績與更新檢討頁。
+        </p>
+        <div id="quickAnswerAdjustGrid" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button type="button" id="btnApplyAdjustedAnswers" onclick="applyAdjustedAnswersAndResubmit()" class="flex-1 min-w-[200px] py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs sm:text-sm shadow">
+            🔄 套用新答案並更新成績與檢討頁
+          </button>
+        </div>
+      </details>
+
       <!-- KPI 統計摘要 -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
@@ -817,6 +831,7 @@
     <div class="flex items-start justify-between gap-3">
       <h2 id="recordPhotoTitle" class="font-extrabold">辨識照片</h2>
       <div class="flex shrink-0 gap-2">
+        <button id="recordPhotoConfirmRemove" type="button" class="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white">✅ 確認移除</button>
         <button id="recordPhotoEdit" type="button" class="rounded-lg bg-blue-50 px-3 py-1.5 text-sm font-bold text-blue-800">微調</button>
         <form method="dialog"><button class="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-bold">關閉</button></form>
       </div>
@@ -1141,9 +1156,12 @@
       const refreshBtn = document.getElementById("btnRefreshGasSheets");
       const uploadBtn = document.getElementById("btnBatchUpload");
       const gasExamLibCard = document.getElementById("gasExamLibraryCard");
+      const cloudRelayCard = document.getElementById("cloudRelayCard");
       const tab0SaveDriveBtn = document.getElementById("btnSaveExamToDriveFromTab0");
       const loadGasReviewsBtn = document.getElementById("btnLoadGasReviews");
       const publishReviewBtn = document.getElementById("btnPublishCloudReview");
+
+      if (cloudRelayCard) cloudRelayCard.classList.toggle("hidden", connected);
 
       if (connected) {
         headerBadge.innerText = "系統連線";
@@ -1831,13 +1849,14 @@
         const pts = map[q];
         const scored = pts !== undefined;
         return `
-          <div class="flex items-center justify-between px-2 py-1 rounded-lg border ${scored ? "bg-white border-slate-200" : "bg-slate-100 border-slate-200 opacity-55"}">
-            <div class="flex items-center gap-1.5 min-w-[66px]">
+          <div class="flex items-center justify-between gap-1 px-2 py-1 rounded-lg border ${scored ? "bg-white border-slate-200" : "bg-slate-100 border-slate-200 opacity-55"}">
+            <div class="flex items-center gap-1 min-w-[58px]">
               <span class="text-xs font-extrabold text-slate-700 w-6 text-right">${q}.</span>
               <span class="text-[10px] px-1 rounded ${scored ? "bg-blue-50 text-blue-700 font-bold" : "bg-slate-200 text-slate-500"}">${scored ? pts + "分" : "不計"}</span>
             </div>
-            <div class="flex gap-1">
+            <div class="flex gap-1 items-center">
               ${CHOICES.map(ch => `<button type="button" onclick="toggleAnswerKey(${q},'${ch}')" class="ans-btn ${cur === ch ? "selected" : ""}">${ch}</button>`).join("")}
+              <button type="button" onclick="toggleAnswerKey(${q},'*')" title="本題送分（全體給分）" class="px-1.5 h-7 rounded-md border text-[11px] font-bold transition-colors ${cur === "*" ? "bg-amber-500 text-white border-amber-600 shadow-sm" : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"}">送分</button>
             </div>
           </div>
         `;
@@ -1850,13 +1869,59 @@
       document.getElementById("ansKeySetCount").innerText = setCount;
     }
 
+    function renderQuickAnswerAdjustGrid() {
+      const box = document.getElementById("quickAnswerAdjustGrid");
+      if (!box) return;
+      const { map } = getQuestionPointsMap();
+      const qList = Object.keys(map).map(Number).sort((a, b) => a - b);
+      if (qList.length === 0) {
+        box.innerHTML = `<div class="text-xs text-slate-500 py-2">尚未設定計分題目。</div>`;
+        return;
+      }
+      box.innerHTML = qList.map(q => {
+        const cur = answerKey[String(q)] || "";
+        const pts = map[q];
+        return `
+          <div class="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg border border-amber-200 bg-white">
+            <div class="flex items-center gap-1 min-w-[60px]">
+              <span class="text-xs font-extrabold text-slate-800 w-6 text-right">${q}.</span>
+              <span class="text-[10px] px-1 rounded bg-blue-50 text-blue-700 font-bold">${pts}分</span>
+            </div>
+            <div class="flex gap-1 items-center">
+              ${CHOICES.map(ch => `<button type="button" onclick="toggleAnswerKey(${q},'${ch}')" class="ans-btn ${cur === ch ? "selected" : ""}">${ch}</button>`).join("")}
+              <button type="button" onclick="toggleAnswerKey(${q},'*')" title="本題送分（全體給分）" class="px-1.5 h-7 rounded-md border text-[11px] font-bold transition-colors ${cur === "*" ? "bg-amber-500 text-white border-amber-600 shadow-sm" : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"}">送分</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function applyAdjustedAnswersAndResubmit() {
+      if (scannedRecords.length === 0) {
+        alert("⚠️ 目前尚無已掃描的讀卡紀錄！");
+        return;
+      }
+      if (!validateScoringRules().valid) return;
+      recalcAllRecordsScores();
+      renderStatsDashboard();
+      if (gasApiUrl) {
+        uploadClassScoresToGas();
+      } else {
+        const pubBtn = document.getElementById("btnPublishCloudReview");
+        if (pubBtn) pubBtn.click();
+      }
+    }
+
     function toggleAnswerKey(q, ch) {
       const k = String(q);
       answerKey[k] = (answerKey[k] === ch) ? "" : ch;
       if (!answerKey[k]) delete answerKey[k];
+      if (window.scannerExam?.syncAnswerKey) window.scannerExam.syncAnswerKey(answerKey);
       renderAnswerKeyGrid();
+      renderQuickAnswerAdjustGrid();
       recalcAllRecordsScores();
       persistSetupState();
+      if (document.getElementById("tab-stats")?.classList.contains("active")) renderStatsDashboard();
     }
 
     function applyQuickAnswerPaste() {
@@ -2733,6 +2798,11 @@
         const stuAns = answers[String(q)] || "";
         const correctAns = answerKey[String(q)] || "";
         const pts = ptsMap[q];
+        if (correctAns === "*") {
+          // 送分題：無論學生作答為何（含漏畫）皆給滿該題分數且不記為錯誤／漏畫警告
+          total += pts;
+          return;
+        }
         if (!stuAns) {
           blankWarnings.push(`第${q}題漏畫`);
           if (correctAns) wrongQuestions.push(q);
@@ -2799,12 +2869,12 @@
         } else if (res.val) {
           const picked = res.scored.find(b => b.val === res.val);
           if (picked) {
-            ctx.save(); ctx.strokeStyle = (correctAns && res.val === correctAns) ? "#16a34a" : "#dc2626"; ctx.lineWidth = 2.5;
+            ctx.save(); ctx.strokeStyle = (correctAns && (correctAns === "*" || res.val === correctAns)) ? "#16a34a" : "#dc2626"; ctx.lineWidth = 2.5;
             ctx.beginPath(); ctx.arc(picked.cx * sx, picked.cy * sy, Math.max(5, picked.rx * sx), 0, Math.PI * 2); ctx.stroke();
             ctx.restore();
           }
         }
-        if (correctAns && res.val !== correctAns) {
+        if (correctAns && correctAns !== "*" && res.val !== correctAns) {
           const rightBubble = res.scored.find(b => b.val === correctAns);
           if (rightBubble) {
             ctx.save(); ctx.fillStyle = "#2563eb";
@@ -2864,12 +2934,28 @@
     }
 
     function scanReviewDetails(record) {
+      if (record?.reviewConfirmed === true) return [];
       const seatWarning = getSeatWarning(record);
       return [...(seatWarning ? [seatWarning] : []), ...(record.warnings || [])];
     }
 
     function needsScanReview(record) {
+      if (record?.reviewConfirmed === true) return false;
       return Boolean(getSeatWarning(record) || record.warnings?.length);
+    }
+
+    function confirmScanReviewCard(index) {
+      const record = scannedRecords[index];
+      if (!record) return;
+      record.warnings = [];
+      record.reviewConfirmed = true;
+      if (record.photoId) {
+        deleteRecordPhoto(record.photoId);
+        record.photoId = "";
+      }
+      persistRecords();
+      if (index === latestRecordIndex) updateCameraRecordBar(record);
+      renderStatsDashboard();
     }
 
     function finishScan() {
@@ -2894,6 +2980,13 @@
         dialog.close();
         openRecordEditor(index);
       };
+      const confirmRemoveBtn = document.getElementById("recordPhotoConfirmRemove");
+      if (confirmRemoveBtn) {
+        confirmRemoveBtn.onclick = () => {
+          dialog.close();
+          confirmScanReviewCard(index);
+        };
+      }
       document.getElementById("recordPhotoTitle").textContent = formatStudentId(record) + "｜辨識照片";
       image.classList.add("hidden");
       image.removeAttribute("src");
@@ -2959,23 +3052,37 @@
         detail.textContent = scanReviewDetails(record).join("、");
         card.append(label, detail);
         list.append(card);
-        if (!record.photoId) continue;
-
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "block w-full rounded-lg border border-slate-200 p-1 text-xs font-bold text-blue-800";
-        button.textContent = "辨識照片";
-        button.onclick = () => openRecordPhoto(index);
-        card.append(button);
-        readRecordPhoto(record.photoId).then(photo => {
-          if (!photo || !button.isConnected) return;
-          const image = document.createElement("img");
-          image.alt = "";
-          image.loading = "lazy";
-          image.className = "mx-auto mb-1 h-28 max-w-full object-contain";
-          image.src = photo.src;
-          button.prepend(image);
-        });
+        if (record.photoId) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "block w-full rounded-lg border border-slate-200 p-1 text-xs font-bold text-blue-800";
+          button.textContent = "辨識照片";
+          button.onclick = () => openRecordPhoto(index);
+          card.append(button);
+          readRecordPhoto(record.photoId).then(photo => {
+            if (!photo || !button.isConnected) return;
+            const image = document.createElement("img");
+            image.alt = "";
+            image.loading = "lazy";
+            image.className = "mx-auto mb-1 h-28 max-w-full object-contain";
+            image.src = photo.src;
+            button.prepend(image);
+          });
+        }
+        const actions = document.createElement("div");
+        actions.className = "mt-1.5 flex gap-1.5";
+        const confirmBtn = document.createElement("button");
+        confirmBtn.type = "button";
+        confirmBtn.className = "flex-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[11px] font-bold text-white";
+        confirmBtn.textContent = "✅ 確認移除";
+        confirmBtn.onclick = () => confirmScanReviewCard(index);
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2 py-1 text-[11px] font-bold text-blue-800";
+        editBtn.textContent = "✏️ 微調";
+        editBtn.onclick = () => openRecordEditor(index);
+        actions.append(confirmBtn, editBtn);
+        card.append(actions);
       }
     }
 
@@ -3143,7 +3250,7 @@
       const wrongStats = [];
       Object.keys(ptsMap).map(Number).forEach(q => {
         const right = answerKey[String(q)] || "";
-        if (!right) return;
+        if (!right || right === "*") return;
         let wrongCnt = 0;
         const choiceCounts = {};
         scannedRecords.forEach(r => {
@@ -3161,6 +3268,7 @@
 
     function renderStatsDashboard() {
       renderScanReview();
+      renderQuickAnswerAdjustGrid();
       const s = computeClassSummary();
       document.getElementById("statCount").innerText = s.count;
       document.getElementById("statAvg").innerText = s.count > 0 ? s.average : "-";
@@ -3204,7 +3312,7 @@
         ? `<div class="text-slate-400 py-4 text-center">尚無錯題統計資料</div>`
         : s.topWrong.map((item, idx) => `
           <div class="flex items-center justify-between bg-rose-50/70 border border-rose-200 rounded-lg px-2.5 py-1.5">
-            <div><span class="font-extrabold text-rose-700">#${idx + 1} 第 ${item.q} 題</span> <span class="text-slate-500">(正解：${answerKey[String(item.q)] || "-"})</span></div>
+            <div><span class="font-extrabold text-rose-700">#${idx + 1} 第 ${item.q} 題</span> <span class="text-slate-500">(正解：${answerKey[String(item.q)] === "*" ? "送分" : (answerKey[String(item.q)] || "-")})</span></div>
             <div class="text-right"><span class="font-extrabold text-rose-600">錯 ${item.rate}%</span> <span class="ml-1 text-[11px] bg-white border border-rose-200 px-1.5 py-0.5 rounded">最多誤選 ${item.topChoice}</span></div>
           </div>
         `).join("");
@@ -3252,7 +3360,7 @@
       const sortedRecs = [...scannedRecords].sort((a, b) => (parseInt(a.studentKey, 10) || 999) - (parseInt(b.studentKey, 10) || 999));
 
       // Sheet 1: 成績明細與逐題作答
-      const detailHeader = ["年級", "班級", "座號", "姓名", "總分", "錯題數", "錯題題號", ...qList.map(q => `Q${q}(${answerKey[String(q)] || "-"})`)];
+      const detailHeader = ["年級", "班級", "座號", "姓名", "總分", "錯題數", "錯題題號", ...qList.map(q => `Q${q}(${answerKey[String(q)] === "*" ? "送分" : (answerKey[String(q)] || "-")})`)];
       const detailRows = sortedRecs.map(r => [
         r.grade || "",
         r.classNo || "",

@@ -13,7 +13,7 @@ function sanitizeReviewQuestion(q) {
     stem: String(q.stem || "").slice(0, 12000),
     options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
     optionFigures: Array.isArray(q.optionFigures) ? q.optionFigures.slice(0, 5).map(sanitizeImg) : [],
-    correct: /^[A-E]$/.test(String(q.correct || "")) ? String(q.correct) : "",
+    correct: /^([A-E]|\*)$/.test(String(q.correct || "")) ? String(q.correct) : "",
     figure: sanitizeImg(q.figure),
     // 一律轉成嚴格白名單結構化表格，同時相容舊版 tableHtml 並移除原始未清理 HTML
     tableData: normalizeTableSource(q.tableData || q.tableHtml),

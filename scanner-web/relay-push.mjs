@@ -182,7 +182,7 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
     });
     [...nums].filter(n => Number.isInteger(n) && n >= 1 && n <= 40).sort((a, b) => a - b).forEach(n => {
       const c = String((setupData.answerKey || {})[n] || "");
-      allowed.set(n, { number: n, stem: "", options: ["", "", "", "", ""], correct: /^[A-E]$/.test(c) ? c : "", figure: "" });
+      allowed.set(n, { number: n, stem: "", options: ["", "", "", "", ""], correct: /^([A-E]|\*)$/.test(c) ? c : "", figure: "" });
     });
   }
 
@@ -202,7 +202,9 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
       if (idx === -1) blank++;
       else counts[idx]++;
     }
-    const wrong = q.correct ? count - counts[choices.indexOf(q.correct)] : null;
+    const wrong = q.correct === "*"
+      ? 0
+      : (q.correct && choices.indexOf(q.correct) !== -1 ? count - counts[choices.indexOf(q.correct)] : null);
     return { ...q, counts, blank, wrong };
   });
 
