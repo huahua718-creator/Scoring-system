@@ -37,7 +37,7 @@
 * **📺 免登入大屏逐題檢討頁 & 一鍵直推教室大屏（`screen-remote` / `screen-pusher`）**：
   * 連線版直接存於個人 Google Drive（`review.html#api=<GAS網址>&token=<token>`，並可隨時從「🔄 載入個人雲端檢討紀錄」找回隔天檢討）；單機版使用 Vercel Blob（`review.html#cloud=<token>`，30 天有效）。兩種模式皆**去識別化且完全免登入**。
   * 檢討頁支援**全卷統計總表**、**完整題幹／附圖／資料表格（XSS 安全渲染）**、**依題號／依錯誤率排序**、字級調整、內建手繪標註、避讓 Screen Pusher 工具列，以及一鍵匯出 PDF 備援。
-  * 內建 **「📺 一鍵推送至教室大屏」**，輸入大屏 6 位數房間碼即可自動相容推送至 [`screen-remote`](https://screen-remote.vercel.app/screen.html) 與 [`screen-pusher`](https://screen-pusher.vercel.app/screen.html)（尊重防搶控鎖定）。
+  * 內建 **「📺 一鍵推送至教室大屏」**，輸入大屏 6 位數房間碼即可自動相容推送至 [`screen-remote`](https://remote.huabamagic.com/screen.html) 與 [`screen-pusher`](https://screen-pusher.vercel.app/screen.html)（尊重防搶控鎖定）。
 
 ### 2. 🌟 教師全功能主控台 (`TeacherHub`)
 * **多合一整合工作站**：單一現代化網頁介面（支援手機版響應式精簡按鈕），無縫切換核心教學工具：
