@@ -7,7 +7,7 @@
 
 ## 📋 線上入口與範本（立即使用）
 
-* **⚡ OMR 極速讀卡、試卷處理與大屏檢討網頁（Vercel 獨立版・免登入即可單機使用）**：👉 **[https://scoringsystem-psi.vercel.app/](https://scoringsystem-psi.vercel.app/)**
+* **⚡ OMR 極速讀卡、試卷處理與大屏檢討網頁（Vercel 獨立版・免登入即可單機使用）**：👉 **[https://omr.huabamagic.com/](https://omr.huabamagic.com/)**
   * 支援免安裝開箱即用：下載並列印 v4 答案卡 PDF、匯入試卷重排選項、手機原生後置鏡頭極速讀卡、匯出雙工作表 Excel (`.xlsx`)、以及一鍵推播逐題檢討頁至大屏；若從 `TeacherHub` 開啟則自動帶入 `?api=` 直連您的 Google 試算表。
 * **📄 官方示範試算表範本**：👉 **[新成績系統範本（點擊建立副本）](https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy)**
   * 💡 點擊上方連結建立副本至您的雲端硬碟；點選選單 **「🌟 教師主控台」** $\rightarrow$ **「🛠️ 一鍵初始化系統與雲端資料夾 (System_Settings)」** 即可自動在您的 Google 雲端硬碟建立 4 個標準資料夾並自動填入所有資料夾 ID，再視需要執行 **「🧹 清理範本示範資料」** 即可開學正式使用！
@@ -19,7 +19,7 @@
 
 ### 1. ⚡ OMR 極速答案卡讀卡、試卷處理與大屏檢討網頁 (`scanner-web` / Vercel PWA)
 * **雙模式架構（獨立單機版 ＋ 個人 Google 雲端連線版）＋ PWA 主畫面安裝**：
-  * **🟢 獨立單機版（公開分享給任何老師）**：直接開啟 [https://scoringsystem-psi.vercel.app/](https://scoringsystem-psi.vercel.app/)，免登入、免建立 Google 試算表即可下載答案卡、讀卡統計、匯出雙工作表 **Excel (`.xlsx`) / CSV**，並免費使用 Vercel Blob 6 碼試卷接力（14 天）與免登入雲端檢討頁（30 天）。
+  * **🟢 獨立單機版（公開分享給任何老師）**：直接開啟 [https://omr.huabamagic.com/](https://omr.huabamagic.com/)，免登入、免建立 Google 試算表即可下載答案卡、讀卡統計、匯出雙工作表 **Excel (`.xlsx`) / CSV**，並免費使用 Vercel Blob 6 碼試卷接力（14 天）與免登入雲端檢討頁（30 天）。
   * **🔗 成績系統連線版（動態 `?api=` 綁定）**：由 `TeacherHub` 點擊「⚡ OMR 答案卡讀卡」自動帶入該教師專屬 GAS 網址（相容一般帳號與學校 Google Workspace 網域），自動載入班級名冊、教師名稱（`TEACHER_NAME`）與**個人 Google Drive 雲端試卷庫**；送出時經 `TEACHER_PIN` 驗證批次寫回 Google 試算表，並將檢討頁永久存於教師自己的 Google Drive（不佔用開發者雲端額度）。
   * **📱 PWA 支援**：OMR 讀卡頁與 `TeacherHub`（透過 `hub.html` 動態 manifest）皆可加入手機主畫面如原生 App 般全螢幕啟動。
 * **📄 獨立「0. 試卷處理」分頁（Word `.docx` / PDF / 圖檔匯入、選項重排與雙版本輸出）**：
@@ -139,7 +139,7 @@
   | `EXAM_FOLDER_ID` | *(自動建立填入)* | `04_考卷試卷庫` OMR 個人雲端試卷與檢討頁資料夾 ID（若留空自動退回存至 `BACKUP_FOLDER_ID`） |
   | `LOGO_KEYWORD` | `logo` | 校徽圖片檔名關鍵字 (例如 `school_logo.png`) |
   | `TEACHER_NAME` | *(選填)* | 教師名稱（顯示於 TeacherHub 與 OMR 網頁標題，例如 `華爸`） |
-  | `VERCEL_SCANNER_URL` | `https://scoringsystem-psi.vercel.app` | Vercel 獨立 OMR 讀卡與試卷網頁網址 (TeacherHub 自動帶 `?api=` 跳轉) |
+  | `VERCEL_SCANNER_URL` | `https://omr.huabamagic.com` | Vercel 獨立 OMR 讀卡與試卷網頁網址 (TeacherHub 自動帶 `?api=` 跳轉) |
 
 ---
 
@@ -227,8 +227,8 @@
 
 | 使用者角色 / 功能 | 存取網址格式 | 說明 |
 | :--- | :--- | :--- |
-| **OMR 極速讀卡與試卷處理網頁 (Vercel)** | `https://scoringsystem-psi.vercel.app/` | 獨立單機免費使用（含答案卡下載、試卷重排、跨裝置 6 碼接力、Excel 匯出與大屏推播） |
-| **OMR 讀卡連線成績系統副本** | `https://scoringsystem-psi.vercel.app/?api=<GAS網址>` | 由 `TeacherHub` 自動帶入，連線至各教師自己的 Google 試算表 |
+| **OMR 極速讀卡與試卷處理網頁 (Vercel)** | `https://omr.huabamagic.com/` | 獨立單機免費使用（含答案卡下載、試卷重排、跨裝置 6 碼接力、Excel 匯出與大屏推播） |
+| **OMR 讀卡連線成績系統副本** | `https://omr.huabamagic.com/?api=<GAS網址>` | 由 `TeacherHub` 自動帶入，連線至各教師自己的 Google 試算表 |
 | **免登入大屏逐題檢討頁（連線版 / 單機版）** | `review.html#api=<GAS網址>&token=<token>` 或 `review.html#cloud=<token>` | 連線版永久存於教師個人 Google Drive、單機版存於 Vercel Blob（30 天）；教室大屏皆免登入檢視並支援直推 `screen-remote` |
 | **教師全功能主控台 (GAS)** | `https://script.google.com/macros/s/.../exec` | 系統預設首頁，外部存取受 PIN 碼保護 |
 | **家長/學生查詢端 (GAS)** | `https://script.google.com/macros/s/.../exec?view=student` | 專屬安全路由，僅能透過座號與密碼查閱個人成績 |
