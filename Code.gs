@@ -741,19 +741,29 @@ function importDailyScores() {
 /**
  * 批次處理「成績上傳資料夾」中的 Excel / Google Sheets 檔案
  */
+/**
+ * 批次處理「成績上傳資料夾」中的 Excel / Google Sheets 檔案
+ * 區分 FULL_SUCCESS（全部分頁成功才移檔）、PARTIAL_SUCCESS（保留原檔待補）與 FAILED/NO_OP，
+ * 並搭配隱藏分頁 [自動匯入紀錄] 確保重試與移檔失敗皆不重複寫入。
+ */
 function processExcelFiles() {
   Logger.log(">>> 開始執行 processExcelFiles()");
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const folder = DriveApp.getFolderById(getActiveUploadFolderId());
   const processedFolder = DriveApp.getFolderById(getActiveBackupFolderId());
+  const importedKeys = loadAutoImportKeySet_(ss);
   const files = folder.getFiles();
   const logs = [];
 
   while (files.hasNext()) {
     const file = files.next();
+    const fileId = file.getId();
     const fileName = file.getName();
     const mimeType = file.getMimeType();
-    
+    const lastUpdatedMs = (typeof file.getLastUpdated === "function" && file.getLastUpdated())
+      ? file.getLastUpdated().getTime()
+      : 0;
+
     // 檢查是否為 Excel 或 Google Sheets
     const isExcel = fileName.toLowerCase().endsWith(".xlsx") || fileName.toLowerCase().endsWith(".xls") || mimeType === MimeType.MICROSOFT_EXCEL;
     const isGoogleSheet = mimeType === MimeType.GOOGLE_SHEETS;
@@ -765,47 +775,87 @@ function processExcelFiles() {
       try {
         // 若為 Excel 檔案，需先透過 API 轉為臨時 Google 試算表才能讀取內容
         if (isExcel) {
-          targetSS = convertExcelToGoogleSheet(file.getId());
+          targetSS = convertExcelToGoogleSheet(fileId);
           isTempFile = true;
         } else {
           targetSS = SpreadsheetApp.open(file);
         }
 
         const sourceSheets = targetSS.getSheets();
-        let totalImportedCols = 0;
-        let processedTabNames = [];
-        let skippedTabNames = [];
+        let newlyImportedCols = 0;
+        let alreadyImportedCols = 0;
+        const processedTabNames = [];
+        const alreadyTabNames = [];
+        const skippedTabNames = [];
+        const noMatchTabNames = [];
+        const failedTabNames = [];
+        const warnings = [];
+        const importCtx = { fileId, fileName, lastUpdatedMs, importedKeys };
 
         // 逐一解析 Excel 裡面的所有分頁 (Tabs)
         for (const sourceSheet of sourceSheets) {
-          const res = importSingleExcelSheetWithRouting(sourceSheet, ss);
-          if (res.status === "SUCCESS") {
-            totalImportedCols += res.cols;
-            processedTabNames.push(sourceSheet.getName().trim());
-          } else if (res.status === "SKIPPED") {
-            skippedTabNames.push(sourceSheet.getName().trim());
+          const tabName = sourceSheet.getName().trim();
+          try {
+            const res = importSingleExcelSheetWithRouting(sourceSheet, ss, importCtx);
+            if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+              warnings.push(...res.warnings.map(w => `[${tabName}] ${w}`));
+            }
+            if (res.status === "SUCCESS") {
+              newlyImportedCols += res.cols || 0;
+              alreadyImportedCols += res.alreadyImportedCols || 0;
+              processedTabNames.push(tabName);
+            } else if (res.status === "ALREADY_IMPORTED") {
+              alreadyImportedCols += res.alreadyImportedCols || 0;
+              alreadyTabNames.push(tabName);
+            } else if (res.status === "SKIPPED") {
+              skippedTabNames.push(tabName);
+            } else if (res.status === "NO_MATCH") {
+              noMatchTabNames.push(tabName);
+            }
+          } catch (tabErr) {
+            failedTabNames.push(`${tabName}(${tabErr.message})`);
           }
         }
 
-        if (totalImportedCols > 0) {
-          let logMsg = `✅ 檔案 [${fileName}] 處理完成 (匯入分頁: ${processedTabNames.join(", ")}，共 ${totalImportedCols} 個欄位)`;
-          if (skippedTabNames.length > 0) {
-            logMsg += ` ⚠️ 跳過無對應分頁: [${skippedTabNames.join(", ")}]`;
+        const hasAnySuccess = (newlyImportedCols > 0 || alreadyImportedCols > 0);
+        const hasPendingOrError = (skippedTabNames.length > 0 || noMatchTabNames.length > 0 || failedTabNames.length > 0);
+        const warnSuffix = warnings.length > 0 ? `\n   ↳ 提醒：${warnings.join("；")}` : "";
+
+        if (hasAnySuccess && !hasPendingOrError) {
+          // 完整成功（含先前已完整寫入、僅差補移檔的情況）
+          let moveNote = "";
+          try {
+            file.moveTo(processedFolder);
+          } catch (moveErr) {
+            moveNote = `（⚠️ 寫入已完成，但移動檔案至備份區失敗：${moveErr.message}；下次重試不會重複寫入）`;
           }
-          logs.push(logMsg);
-          // 只有確實寫入欄位時才移至已處理資料夾
-          file.moveTo(processedFolder);
+          const parts = [];
+          if (processedTabNames.length > 0) parts.push(`新匯入分頁: ${processedTabNames.join(", ")}（共 ${newlyImportedCols} 欄）`);
+          if (alreadyTabNames.length > 0) parts.push(`已匯入略過: ${alreadyTabNames.join(", ")}（${alreadyImportedCols} 欄）`);
+          logs.push(`✅【完整成功】檔案 [${fileName}] 處理完成（${parts.join("；")}）${moveNote}${warnSuffix}`);
+        } else if (hasAnySuccess && hasPendingOrError) {
+          // 部分成功：已成功分頁已寫入 [自動匯入紀錄]，原始檔必須保留於上傳區
+          const pendingParts = [];
+          if (skippedTabNames.length > 0) pendingParts.push(`無對應分頁: [${skippedTabNames.join(", ")}]`);
+          if (noMatchTabNames.length > 0) pendingParts.push(`座號不匹配未建欄: [${noMatchTabNames.join(", ")}]`);
+          if (failedTabNames.length > 0) pendingParts.push(`失敗: [${failedTabNames.join(", ")}]`);
+          const doneParts = [];
+          if (processedTabNames.length > 0) doneParts.push(`新匯入: [${processedTabNames.join(", ")}]（${newlyImportedCols} 欄）`);
+          if (alreadyTabNames.length > 0) doneParts.push(`前次已匯入: [${alreadyTabNames.join(", ")}]（${alreadyImportedCols} 欄）`);
+          logs.push(`⚠️【部分成功】檔案 [${fileName}]（${doneParts.join("；")}；未完成：${pendingParts.join("；")}）— 原始檔已保留於上傳資料夾，補齊缺失分頁後重試只會補寫未完成分頁，不會重複建欄！${warnSuffix}`);
         } else {
-          let warnMsg = `⚠️ 檔案 [${fileName}] 未寫入任何有效成績欄位（已保留於上傳資料夾，請檢查分頁名稱或格式）`;
-          if (skippedTabNames.length > 0) {
-            warnMsg += `；跳過無對應分頁: [${skippedTabNames.join(", ")}]`;
-          }
-          logs.push(warnMsg);
+          // 失敗或無任何有效成績寫入：保留原檔
+          const reasonParts = [];
+          if (skippedTabNames.length > 0) reasonParts.push(`無對應分頁: [${skippedTabNames.join(", ")}]`);
+          if (noMatchTabNames.length > 0) reasonParts.push(`座號不匹配未建欄: [${noMatchTabNames.join(", ")}]`);
+          if (failedTabNames.length > 0) reasonParts.push(`失敗: [${failedTabNames.join(", ")}]`);
+          const reasonTxt = reasonParts.length > 0 ? `；${reasonParts.join("；")}` : "";
+          logs.push(`❌【未匯入】檔案 [${fileName}] 未寫入任何有效成績欄位（已保留於上傳資料夾，請檢查分頁名稱、座號或格式）${reasonTxt}${warnSuffix}`);
         }
 
       } catch (err) {
         Logger.log(`❌ 處理檔案 [${fileName}] 失敗: ${err.message}`);
-        logs.push(`❌ 檔案 [${fileName}] 處理失敗: ${err.message}`);
+        logs.push(`❌【失敗】檔案 [${fileName}] 處理失敗: ${err.message}`);
       } finally {
         // 若使用了臨時轉換檔，務必清理刪除
         if (isTempFile && targetSS) {
@@ -823,15 +873,16 @@ function processExcelFiles() {
 /**
  * 處理單一 Excel 分頁並將成績路由至對應的目標分頁
  * @param {Sheet} sourceSheet - Excel 內的單一分頁
- * @param {Spreadsheet} targetSS - 系統活頁簿 (getActiveSpreadsheet)
- * @return {Object} 處理結果 { status: "SUCCESS"|"SKIPPED"|"NONE", cols: 寫入欄位數 }
+ * @param {Spreadsheet} ss - 系統活頁簿 (getActiveSpreadsheet)
+ * @param {Object} [importCtx] - 冪等追蹤資訊 { fileId, fileName, lastUpdatedMs, importedKeys }
+ * @return {Object} 處理結果 { status: "SUCCESS"|"ALREADY_IMPORTED"|"SKIPPED"|"NO_MATCH"|"NONE", cols, alreadyImportedCols, warnings }
  */
-function importSingleExcelSheetWithRouting(sourceSheet, ss) {
+function importSingleExcelSheetWithRouting(sourceSheet, ss, importCtx) {
   const tabName = sourceSheet.getName().trim();
   const lastCol = sourceSheet.getLastColumn();
   const lastRow = sourceSheet.getLastRow();
 
-  if (lastRow < 4) return { status: "NONE", cols: 0 };
+  if (lastRow < 4) return { status: "NONE", cols: 0, alreadyImportedCols: 0, warnings: [] };
 
   const isMainSheet = isHomeroomSheetName(tabName);
   let targetSheet = null;
@@ -841,14 +892,14 @@ function importSingleExcelSheetWithRouting(sourceSheet, ss) {
     targetSheet = ss.getSheetByName(tabName) || findMatchingHomeroomSheet(ss, srcA1Class);
     if (!targetSheet) {
       Logger.log(`⚠️ 系統中無對應導師總表分頁 [${tabName}]，跳過寫入。`);
-      return { status: "SKIPPED", cols: 0 };
+      return { status: "SKIPPED", cols: 0, alreadyImportedCols: 0, warnings: [] };
     }
   } else {
     targetSheet = ss.getSheetByName(tabName);
     // 【核心防呆】：若系統中無此專任分頁，跳過寫入
     if (!targetSheet) {
       Logger.log(`⚠️ 系統中無專任分頁 [${tabName}]，跳過寫入。`);
-      return { status: "SKIPPED", cols: 0 };
+      return { status: "SKIPPED", cols: 0, alreadyImportedCols: 0, warnings: [] };
     }
   }
 
@@ -856,69 +907,86 @@ function importSingleExcelSheetWithRouting(sourceSheet, ss) {
   const startReadCol = isMainSheet ? 4 : 3;
   const seatColIdx = isMainSheet ? 2 : 1; // 導師總表座號在 B 欄(2)，專任座號在 A 欄(1)
 
-  if (lastCol < startReadCol) return { status: "NONE", cols: 0 };
+  if (lastCol < startReadCol) return { status: "NONE", cols: 0, alreadyImportedCols: 0, warnings: [] };
 
-  // 1. 【修復點】：1~3 列全數使用 getDisplayValues() 確保讀取到的都是畫面上的「純文字」
+  // 1. 1~3 列全數使用 getDisplayValues() 確保讀取到的都是畫面上的「純文字」
   const headers = sourceSheet.getRange(1, startReadCol, 1, lastCol - startReadCol + 1).getDisplayValues()[0];
   const ranges = sourceSheet.getRange(2, startReadCol, 1, lastCol - startReadCol + 1).getDisplayValues()[0];
   const times = sourceSheet.getRange(3, startReadCol, 1, lastCol - startReadCol + 1).getDisplayValues()[0];
 
   // 讀取學生資料區域
   const studentData = sourceSheet.getRange(4, 1, lastRow - 3, lastCol).getValues();
-
+  const ctx = importCtx || null;
+  const warnings = [];
   let importedCols = 0;
+  let alreadyImportedCols = 0;
+  let noMatchCols = 0;
 
   for (let c = 0; c < headers.length; c++) {
     const headerTitle = String(headers[c] || "").trim();
     if (!headerTitle) continue;
 
+    const importKey = (ctx && ctx.fileId)
+      ? buildAutoImportKey_(ctx.fileId, ctx.lastUpdatedMs || 0, tabName, c)
+      : "";
+    if (importKey && ctx.importedKeys && ctx.importedKeys.has(importKey)) {
+      alreadyImportedCols++;
+      continue;
+    }
+
     const examRange = String(ranges[c] || "").trim() || "無範圍";
     const rawTime = String(times[c] || "").trim();
     const timeStr = rawTime !== "" ? rawTime : Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
 
-    // 建立座號對應成績 Map
-    const scoreMap = new Map();
-    for (let r = 0; r < studentData.length; r++) {
-      const seat = parseInt(studentData[r][seatColIdx - 1], 10);
-      const rawScore = studentData[r][startReadCol - 1 + c];
-      const scoreStr = String(rawScore !== null && rawScore !== undefined ? rawScore : "").trim();
-
-      // 2. 【修復點】：剔除空白字串，防止空格被 Number() 自動轉為 0 分
-      if (!isNaN(seat) && seat > 0 && scoreStr !== "" && !isNaN(Number(scoreStr))) {
-        scoreMap.set(seat, Number(scoreStr));
-      }
+    // 2. 使用共用成績驗證器（區分零分、空白、缺考、重複座號衝突、非有限與超界數值）
+    const rawEntries = studentData.map(row => ({
+      seat: row[seatColIdx - 1],
+      score: row[startReadCol - 1 + c]
+    }));
+    const vRes = parseAndValidateScoreEntries_(rawEntries, { mode: "auto", maxScore: 200, warnOver: 100 });
+    const colWarnings = formatScoreValidationWarnings_(vRes);
+    if (colWarnings.length > 0) {
+      warnings.push(`欄「${headerTitle}/${examRange}」：${colWarnings.join("、")}`);
     }
+    if (vRes.scoreMap.size === 0) continue;
 
-    if (scoreMap.size === 0) continue;
-
-    // 寫入目標 Google 試算表
-    const targetLastCol = targetSheet.getLastColumn();
-    const minStartCol = isMainSheet ? 4 : 3;
-    const targetCol = (targetLastCol < minStartCol - 1) ? minStartCol : targetLastCol + 1;
-
-    // 3. 【修復點】：寫入目標表前，先設置儲存格為純文字 (@)，並以 String() 轉型寫入
-    targetSheet.getRange(1, targetCol).setNumberFormat("@").setValue(headerTitle);
-    targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examRange);
-    targetSheet.getRange(3, targetCol).setNumberFormat("@").setValue(timeStr);
-
-    // 4. 寫入學生成績
-    const seatSearchCol = isMainSheet ? 2 : 1;
-    const studentEndRow = getStudentEndRow(targetSheet, seatSearchCol, isMainSheet ? 3 : 2);
-    const totalStudents = studentEndRow - 3;
-
-    if (totalStudents > 0) {
-      const seatList = targetSheet.getRange(4, seatSearchCol, totalStudents, 1).getValues();
-      const outputScores = seatList.map(r => {
-        const seatNum = parseInt(r[0], 10);
-        return [scoreMap.has(seatNum) ? scoreMap.get(seatNum) : ""];
-      });
-      targetSheet.getRange(4, targetCol, outputScores.length, 1).setValues(outputScores);
+    // 3. 共用「先預檢再寫入」，0 命中絕不建立空白測驗欄位
+    const writeRes = writeScoresColumnToSheet_(targetSheet, isMainSheet, headerTitle, examRange, timeStr, vRes.scoreMap);
+    if (!writeRes || writeRes.writtenCount === 0) {
+      noMatchCols++;
+      warnings.push(`欄「${headerTitle}/${examRange}」無任何座號匹配，未建立空欄`);
+      continue;
     }
 
     importedCols++;
+    if (importKey) {
+      recordAutoImportEntry_(ss, {
+        importKey,
+        sourceType: "EXCEL",
+        fileId: ctx.fileId,
+        fileName: ctx.fileName || "",
+        lastUpdatedMs: ctx.lastUpdatedMs || 0,
+        sourceTab: tabName,
+        colIndex: c,
+        targetSheet: targetSheet.getName(),
+        targetCol: writeRes.colLetter || "",
+        writtenCount: writeRes.writtenCount,
+        status: "WRITTEN"
+      });
+      if (ctx.importedKeys) ctx.importedKeys.add(importKey);
+    }
   }
 
-  return { status: "SUCCESS", cols: importedCols };
+  if (importedCols > 0) {
+    return { status: "SUCCESS", cols: importedCols, alreadyImportedCols, warnings };
+  }
+  if (alreadyImportedCols > 0) {
+    return { status: "ALREADY_IMPORTED", cols: 0, alreadyImportedCols, warnings };
+  }
+  if (noMatchCols > 0) {
+    return { status: "NO_MATCH", cols: 0, alreadyImportedCols: 0, warnings };
+  }
+  return { status: "NONE", cols: 0, alreadyImportedCols: 0, warnings };
 }
 
 /**
@@ -1129,13 +1197,25 @@ function importScoresFromHandwrittenImage(fileId) {
 
       const parsedData = JSON.parse(responseText);
       
-      let rawClass = parsedData.className ? parsedData.className.trim() : "";
+      let rawClass = parsedData.className ? String(parsedData.className).trim() : "";
       let recognizedClass = normalizeClassName(rawClass);
 
-      if (!recognizedClass) recognizedClass = mainClassName;
+      // P1-04（選項 A）：僅在「全試算表僅有單一導師總表、完全無任何科任或第二個班級分頁」時才預設導師班；
+      // 若系統有多個班級分頁，班級辨識失敗一律跳過並保留原檔，杜絕跨班誤登！
+      const nonMainSheetsCount = manualSheetsForMatch.filter(s => !s.isMainSheet).length;
+      const mainSheetsCount = manualSheetsForMatch.filter(s => s.isMainSheet).length;
+      const hasMultipleClasses = (nonMainSheetsCount > 0) || (mainSheetsCount > 1) || (manualSheetsForMatch.length > 1);
+      if (!recognizedClass) {
+        if (!hasMultipleClasses && mainSheet && mainClassName) {
+          recognizedClass = mainClassName;
+        } else {
+          Logger.log(`⚠️ 照片 [${imageFile.getName()}] 未辨識出班級名稱且系統含多班分頁，為避免跨班誤登已跳過。`);
+          return `⚠️ 照片未辨識出班級名稱，因系統含多個班級分頁，為避免跨班誤登已跳過不寫入（檔案保留於原處，請補標班級或改由 TeacherHub 人工確認匯入）。`;
+        }
+      }
 
-      const subject = parsedData.subject ? parsedData.subject.substring(0, 2).trim() : "理化";
-      const evalType = parsedData.type ? parsedData.type.trim() : "小考";
+      const subject = parsedData.subject ? String(parsedData.subject).substring(0, 2).trim() : "理化";
+      const evalType = parsedData.type ? String(parsedData.type).trim() : "小考";
       const todayStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd");
       const columns = parsedData.columns || [];
 
@@ -1153,7 +1233,7 @@ function importScoresFromHandwrittenImage(fileId) {
 
       // 0. 強化比對：透過 findMatchedSheetObjForSplitOcr_ 相容三碼／五碼／正規化班級名稱
       const fuzzyMatchedObj = (typeof findMatchedSheetObjForSplitOcr_ === "function")
-        ? findMatchedSheetObjForSplitOcr_(manualSheetsForMatch, rawClass, subject, mainClassName, false)
+        ? findMatchedSheetObjForSplitOcr_(manualSheetsForMatch, rawClass || recognizedClass, subject, mainClassName, false)
         : null;
       if (fuzzyMatchedObj && fuzzyMatchedObj.sheetName) {
         const fuzzySheet = ss.getSheetByName(fuzzyMatchedObj.sheetName);
@@ -1162,7 +1242,7 @@ function importScoresFromHandwrittenImage(fileId) {
 
       // 1. 若辨識出的班級為任一導師總表分頁的班級 (相容「導師成績總表」與「班級+導師(成績)總表」)
       const matchedHomeroom = findMatchingHomeroomSheet(ss, recognizedClass, false) ||
-        (recognizedClass === mainClassName ? mainSheet : null);
+        (!hasMultipleClasses && recognizedClass === mainClassName ? mainSheet : null);
       if (matchedHomeroom) {
         pushTarget_(matchedHomeroom, "MAIN");
       }
@@ -1184,59 +1264,103 @@ function importScoresFromHandwrittenImage(fileId) {
         return `⚠️ 辨識班級科目為 [${specialSheetName}]，因系統中無此專任分頁，已跳過不填入（檔案未移動，請檢查分頁）。`;
       }
 
+      const lastUpdatedMs = (typeof imageFile.getLastUpdated === "function" && imageFile.getLastUpdated())
+        ? imageFile.getLastUpdated().getTime()
+        : 0;
+      const importedKeys = loadAutoImportKeySet_(ss);
+      const imageWarnings = [];
       let totalImportedCols = 0;
+      let totalAlreadyImported = 0;
       let totalScoresCount = 0;
       let totalWrittenCells = 0;
 
-      for (const colData of columns) {
-        const rawRange = colData.range || "無範圍";
-        const examRange = isExamRangeLabel_(evalType) ? ensureExamRangePrefix_(rawRange, true, evalType) : rawRange;
-        const scoreMap = new Map();
+      for (let colIdx = 0; colIdx < columns.length; colIdx++) {
+        const colData = columns[colIdx];
+        if (!colData || typeof colData !== "object") continue;
+        const colType = String(colData.type || evalType || "小考").trim() || "小考";
+        const rawRange = String(colData.range || "無範圍").trim() || "無範圍";
+        const examRange = isExamRangeLabel_(colType) ? ensureExamRangePrefix_(rawRange, true, colType) : rawRange;
+        const colDate = /^\d{4}-\d{2}-\d{2}$/.test(String(colData.date || "").trim())
+          ? String(colData.date).trim()
+          : todayStr;
 
-        if (colData.scores && Array.isArray(colData.scores)) {
-          colData.scores.forEach(item => {
-            if (item.seat !== undefined && item.seat !== null && item.score !== null && item.score !== undefined) {
-              const numericSeat = parseInt(item.seat, 10);
-              const numericScore = Number(item.score);
-              if (!isNaN(numericSeat) && !isNaN(numericScore)) {
-                scoreMap.set(numericSeat, numericScore);
-              }
-            }
-          });
+        const vRes = parseAndValidateScoreEntries_(
+          Array.isArray(colData.scores) ? colData.scores : [],
+          { mode: "auto", maxScore: 200, warnOver: 100 }
+        );
+        const colWarns = formatScoreValidationWarnings_(vRes);
+        if (colWarns.length > 0) {
+          imageWarnings.push(`欄「${examRange}」：${colWarns.join("、")}`);
         }
+        if (vRes.scoreMap.size === 0) continue;
 
-        if (scoreMap.size === 0) continue;
+        let colAnyWritten = false;
+        let colAnyAlready = false;
 
         for (const config of targetSheetsConfig) {
           const targetSheet = config.sheet;
+          const targetName = targetSheet.getName();
+          const importKey = buildAutoImportKey_(fileId, lastUpdatedMs, targetName, colIdx);
+          if (importedKeys.has(importKey)) {
+            colAnyAlready = true;
+            continue;
+          }
           const isMain = config.mode === "MAIN";
-          const row1Val = isMain ? subject : evalType;
-          const writeRes = writeScoresColumnToSheet_(targetSheet, isMain, row1Val, examRange, todayStr, scoreMap);
-          totalWrittenCells += (writeRes && writeRes.writtenCount) ? writeRes.writtenCount : 0;
+          const row1Val = isMain ? subject : colType;
+          const writeRes = writeScoresColumnToSheet_(targetSheet, isMain, row1Val, examRange, colDate, vRes.scoreMap);
+          if (writeRes && writeRes.writtenCount > 0) {
+            totalWrittenCells += writeRes.writtenCount;
+            colAnyWritten = true;
+            recordAutoImportEntry_(ss, {
+              importKey,
+              sourceType: "IMAGE",
+              fileId,
+              fileName: imageFile.getName(),
+              lastUpdatedMs,
+              sourceTab: targetName,
+              colIndex: colIdx,
+              targetSheet: targetName,
+              targetCol: writeRes.colLetter || "",
+              writtenCount: writeRes.writtenCount,
+              status: "WRITTEN"
+            });
+            importedKeys.add(importKey);
+          }
         }
 
-        totalImportedCols++;
-        totalScoresCount += scoreMap.size;
+        if (colAnyWritten) {
+          totalImportedCols++;
+          totalScoresCount += vRes.scoreMap.size;
+        } else if (colAnyAlready) {
+          totalAlreadyImported++;
+        }
       }
 
-      // 只有確實寫入有效欄位與儲存格時才移動檔案至備份區
-      if (totalImportedCols === 0 || totalWrittenCells === 0) {
-        const targetNames = targetSheetsConfig.map(c => c.sheet.getName()).join(" & ");
-        Logger.log(`⚠️ 照片 [${imageFile.getName()}] 辨識 ${totalScoresCount} 筆，但實際寫入 [${targetNames}] 為 0 格（保留原檔）。`);
-        return `⚠️ 已辨識 [${targetNames}] ${totalScoresCount} 筆資料，但座號未能對應寫入（0 格），檔案已保留於上傳資料夾，請確認班級座號名冊。`;
+      const warnTxt = imageWarnings.length > 0 ? `（提醒：${imageWarnings.join("；")}）` : "";
+      const writtenSheetNames = targetSheetsConfig.map(c => c.sheet.getName()).join(" & ");
+
+      // 只有確實寫入有效欄位（含前次已寫入但尚未移檔）才移動檔案至備份區
+      if (totalImportedCols === 0 && totalAlreadyImported === 0) {
+        Logger.log(`⚠️ 照片 [${imageFile.getName()}] 辨識 ${totalScoresCount} 筆，但實際寫入 [${writtenSheetNames}] 為 0 格（保留原檔）。`);
+        return `⚠️ 已辨識 [${writtenSheetNames}]，但座號未能對應寫入（0 格，未建立空白欄位），檔案已保留於上傳資料夾，請確認班級座號名冊。${warnTxt}`;
       }
 
+      let moveNote = "";
       try {
         const processedFolder = DriveApp.getFolderById(getActiveBackupFolderId());
         imageFile.moveTo(processedFolder);
         Logger.log(`📦 已成功將檔案 [${imageFile.getName()}] 移動至備份資料夾`);
       } catch (moveErr) {
         Logger.log(`⚠️ 移動檔案失敗: ${moveErr.message}`);
+        moveNote = `（⚠️ 移至備份區失敗：${moveErr.message}；已建立匯入紀錄，下次重試不會重複寫入）`;
       }
 
-      const writtenSheetNames = targetSheetsConfig.map(c => c.sheet.getName()).join(" & ");
+      if (totalImportedCols === 0 && totalAlreadyImported > 0) {
+        return `[${writtenSheetNames}] 先前已完整登錄（${totalAlreadyImported} 欄略過不重複寫入）${moveNote}${warnTxt}`;
+      }
+
       Logger.log(`🎉 成功寫入分頁 [${writtenSheetNames}]！`);
-      return `[${writtenSheetNames}] 成功登錄 ${totalImportedCols} 個欄位 (共辨識 ${totalScoresCount} 筆、實際寫入 ${totalWrittenCells} 格)`;
+      return `[${writtenSheetNames}] 成功登錄 ${totalImportedCols} 個欄位 (共辨識 ${totalScoresCount} 筆、實際寫入 ${totalWrittenCells} 格)${moveNote}${warnTxt}`;
 
     } catch (err) {
       Logger.log(`❌ 模型 [${activeModel}] 執行失敗: ${err.message}`);
@@ -4807,6 +4931,7 @@ function recognizeUploadedImages(imagesData) {
 
     const parsedColumns = [];
     const allSeatsSet = new Set(rosterSeats);
+    const cardWarnings = [];
     let totalValidScores = 0;
 
     rawColumns.forEach((col, cIdx) => {
@@ -4816,22 +4941,22 @@ function recognizeUploadedImages(imagesData) {
       const colRange = isExamRangeLabel_(colType) ? ensureExamRangePrefix_(rawRange, true, colType) : rawRange;
       const rawDate = String(col.date || "").trim();
       const colDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayStr;
-      const colScoreMap = {};
-      let colValidCount = 0;
 
-      if (Array.isArray(col.scores)) {
-        col.scores.forEach(item => {
-          if (item && item.seat !== undefined && item.seat !== null && item.score !== null && item.score !== undefined && String(item.score).trim() !== "") {
-            const seatNum = parseInt(item.seat, 10);
-            const scoreVal = Number(item.score);
-            if (!isNaN(seatNum) && seatNum > 0 && !isNaN(scoreVal)) {
-              colScoreMap[String(seatNum)] = scoreVal;
-              allSeatsSet.add(seatNum);
-              colValidCount++;
-            }
-          }
-        });
+      const vRes = parseAndValidateScoreEntries_(
+        Array.isArray(col.scores) ? col.scores : [],
+        { mode: "interactive", maxScore: 200, warnOver: 100 }
+      );
+      const colWarns = formatScoreValidationWarnings_(vRes);
+      if (colWarns.length > 0) {
+        cardWarnings.push(`第 ${cIdx + 1} 欄（${colRange}）：${colWarns.join("、")}`);
       }
+
+      const colScoreMap = {};
+      vRes.scoreMap.forEach((val, seatNum) => {
+        colScoreMap[String(seatNum)] = val;
+        allSeatsSet.add(seatNum);
+      });
+      const colValidCount = vRes.scoreMap.size;
 
       if (colValidCount > 0 || rawColumns.length === 1) {
         totalValidScores += colValidCount;
@@ -4862,6 +4987,7 @@ function recognizeUploadedImages(imagesData) {
     singleResult.columnCount = parsedColumns.length;
     singleResult.columns = parsedColumns;
     singleResult.roster = rosterList;
+    singleResult.warnings = cardWarnings;
     singleResult.className = recognizedClass;
     singleResult.subject = subject;
     singleResult.matchedSheetName = matchedSheetObj ? matchedSheetObj.sheetName : "";
@@ -5019,15 +5145,24 @@ function recognizeSplitScoreImages(imagesData) {
 
     const ocrRowMap = new Map();
     const rawScores = Array.isArray(parsedData.scores) ? parsedData.scores : [];
-    rawScores.forEach(item => {
-      const seatNum = parseInt(item.seat, 10);
-      if (isNaN(seatNum) || seatNum <= 0) return;
+    const mcRes = parseAndValidateScoreEntries_(
+      rawScores.map(item => ({ seat: item && item.seat, score: item && item.mc })),
+      { mode: "interactive", maxScore: 200, warnOver: 100 }
+    );
+    const nonMcRes = parseAndValidateScoreEntries_(
+      rawScores.map(item => ({ seat: item && item.seat, score: item && item.nonMc })),
+      { mode: "interactive", maxScore: 200, warnOver: 100 }
+    );
+    const splitWarnings = [];
+    const mcWarns = formatScoreValidationWarnings_(mcRes);
+    const nonMcWarns = formatScoreValidationWarnings_(nonMcRes);
+    if (mcWarns.length > 0) splitWarnings.push(`選擇欄：${mcWarns.join("、")}`);
+    if (nonMcWarns.length > 0) splitWarnings.push(`非選欄：${nonMcWarns.join("、")}`);
 
-      const mcRaw = (item.mc !== undefined && item.mc !== null && item.mc !== "") ? Number(item.mc) : null;
-      const nonMcRaw = (item.nonMc !== undefined && item.nonMc !== null && item.nonMc !== "") ? Number(item.nonMc) : null;
-      const mc = (mcRaw !== null && !isNaN(mcRaw)) ? Math.round(mcRaw * 10) / 10 : null;
-      const nonMc = (nonMcRaw !== null && !isNaN(nonMcRaw)) ? Math.round(nonMcRaw * 10) / 10 : null;
-
+    const splitSeats = new Set([...Array.from(mcRes.scoreMap.keys()), ...Array.from(nonMcRes.scoreMap.keys())]);
+    splitSeats.forEach(seatNum => {
+      const mc = mcRes.scoreMap.has(seatNum) ? Math.round(mcRes.scoreMap.get(seatNum) * 10) / 10 : null;
+      const nonMc = nonMcRes.scoreMap.has(seatNum) ? Math.round(nonMcRes.scoreMap.get(seatNum) * 10) / 10 : null;
       if (mc !== null || nonMc !== null) {
         ocrRowMap.set(seatNum, { mc: mc, nonMc: nonMc });
       }
@@ -5051,6 +5186,7 @@ function recognizeSplitScoreImages(imagesData) {
 
     singleResult.recognizedSuccess = (ocrRowMap.size > 0);
     singleResult.recognizedCount = ocrRowMap.size;
+    singleResult.warnings = splitWarnings;
     singleResult.className = recognizedClass;
     singleResult.subject = subject;
     singleResult.matchedSheetName = matchedSheetObj ? matchedSheetObj.sheetName : "";
@@ -5111,18 +5247,13 @@ function saveConfirmedOcrScores(confirmedList, options) {
       continue;
     }
 
-    // 建立座號對成績 Map
-    const scoreMap = new Map();
-    scores.forEach(s => {
-      const seat = parseInt(s.seat, 10);
-      const score = Number(s.score);
-      if (!isNaN(seat) && !isNaN(score)) {
-        scoreMap.set(seat, score);
-      }
-    });
+    // 建立座號對成績 Map（統一驗證器：杜絕空白轉 0、攔截負分/超界/非有限數值）
+    const vRes = parseAndValidateScoreEntries_(scores, { mode: "interactive", maxScore: 200, warnOver: 100 });
+    const scoreMap = vRes.scoreMap;
+    const itemWarns = formatScoreValidationWarnings_(vRes);
 
     if (scoreMap.size === 0) {
-      logs.push(`⚠️ 班級 [${className}] ${subject} 無有效分數，已略過。`);
+      logs.push(`⚠️ 班級 [${className}] ${subject} 無有效分數，已略過。${itemWarns.length ? "（" + itemWarns.join("、") + "）" : ""}`);
       continue;
     }
 
@@ -5137,7 +5268,11 @@ function saveConfirmedOcrScores(confirmedList, options) {
         ((className === mainClassName && mainSheet) ? mainSheet : null));
     if (matchedHomeroomSheet) {
       const hrRes = writeScoresColumnToSheet_(matchedHomeroomSheet, true, subject, examRange, examDate, scoreMap);
-      writtenTargets.push(`${matchedHomeroomSheet.getName()} (第 ${hrRes.colLetter} 欄)`);
+      if (hrRes && hrRes.writtenCount > 0) {
+        writtenTargets.push(`${matchedHomeroomSheet.getName()} (第 ${hrRes.colLetter} 欄，${hrRes.writtenCount} 筆)`);
+      } else {
+        logs.push(`⚠️ ${matchedHomeroomSheet.getName()} 無匹配座號，未建立空白欄位。`);
+      }
     }
 
     // 2. 搜尋或寫入專任班級分頁 (優先使用前端明確選擇的 targetSheetName，否則比對 班級+科目)
@@ -5148,7 +5283,11 @@ function saveConfirmedOcrScores(confirmedList, options) {
 
     if (specialSheet) {
       const spRes = writeScoresColumnToSheet_(specialSheet, false, evalType, examRange, examDate, scoreMap);
-      writtenTargets.push(`科任分頁 [${specialSheet.getName()}] (第 ${spRes.colLetter} 欄)`);
+      if (spRes && spRes.writtenCount > 0) {
+        writtenTargets.push(`科任分頁 [${specialSheet.getName()}] (第 ${spRes.colLetter} 欄，${spRes.writtenCount} 筆)`);
+      } else {
+        logs.push(`⚠️ 科任分頁 [${specialSheet.getName()}] 無匹配座號，未建立空白欄位。`);
+      }
     }
 
     // 3. 檢查 System_Settings 是否有跨檔導師試算表需要同步
@@ -5309,9 +5448,206 @@ function ensureExamRangePrefix_(rangeText, forcePrefix, evalType) {
 }
 
 /**
- * 共用寫入工具：將單欄成績與純文字標題寫入指定分頁最新欄位
+ * 共用成績驗證器（P1-03）：統一區分零分、空白／空格、缺考文字、重複座號衝突、非有限數值與超界數值
+ * @param {Array<{seat, score}>} rawEntries
+ * @param {{mode?: "auto"|"interactive", maxScore?: number, warnOver?: number}} [options]
+ */
+function parseAndValidateScoreEntries_(rawEntries, options) {
+  const opts = options || {};
+  const mode = opts.mode === "interactive" ? "interactive" : "auto";
+  const maxScore = Number.isFinite(Number(opts.maxScore)) ? Number(opts.maxScore) : 200;
+  const warnOver = Number.isFinite(Number(opts.warnOver)) ? Number(opts.warnOver) : 100;
+
+  const scoreMap = new Map();
+  const seenValuesBySeat = new Map();
+  const conflictSeatSet = new Set();
+  const absentSeats = [];
+  const invalidEntries = [];
+  const over100Seats = [];
+  const ABSENT_RE = /^(缺|缺考|請假|病假|公假|事假|喪假|免考|abs|absent|n\/a|na)$/i;
+
+  (Array.isArray(rawEntries) ? rawEntries : []).forEach(item => {
+    if (!item || typeof item !== "object") return;
+    const rawSeatStr = String(item.seat !== undefined && item.seat !== null ? item.seat : "").trim();
+    const rawScoreVal = item.score;
+
+    // 空白／空格／破折號一律略過（絕不轉為 0 分）
+    if (rawScoreVal === null || rawScoreVal === undefined) return;
+    if (typeof rawScoreVal === "boolean") {
+      invalidEntries.push({ seat: rawSeatStr, raw: String(rawScoreVal), reason: "非數值" });
+      return;
+    }
+    const rawScoreStr = String(rawScoreVal).trim();
+    if (rawScoreStr === "" || rawScoreStr === "-" || rawScoreStr === "—" || rawScoreStr === "–") return;
+
+    // 檢查座號是否為正整數
+    const seatNum = /^\d+$/.test(rawSeatStr) ? parseInt(rawSeatStr, 10) : NaN;
+    if (!Number.isInteger(seatNum) || seatNum <= 0) {
+      invalidEntries.push({ seat: rawSeatStr, raw: rawScoreStr, reason: "座號無效" });
+      return;
+    }
+
+    // 缺考／請假標記：留空不計 0 分，不視為錯誤
+    if (ABSENT_RE.test(rawScoreStr)) {
+      if (!absentSeats.includes(seatNum)) absentSeats.push(seatNum);
+      return;
+    }
+
+    const num = Number(rawScoreStr);
+    if (!Number.isFinite(num)) {
+      invalidEntries.push({ seat: seatNum, raw: rawScoreStr, reason: "非有限數值" });
+      return;
+    }
+    if (num < 0 || num > maxScore) {
+      invalidEntries.push({ seat: seatNum, raw: rawScoreStr, reason: `超出範圍 (0~${maxScore})` });
+      return;
+    }
+
+    // 重複座號偵測：同分去重；異分衝突於 auto 模式移除該座號不靜默覆寫，interactive 模式標記提示
+    if (!seenValuesBySeat.has(seatNum)) {
+      seenValuesBySeat.set(seatNum, [num]);
+      scoreMap.set(seatNum, num);
+    } else {
+      const vals = seenValuesBySeat.get(seatNum);
+      if (vals.indexOf(num) === -1) {
+        vals.push(num);
+        conflictSeatSet.add(seatNum);
+        if (mode === "auto") {
+          scoreMap.delete(seatNum);
+        } else {
+          scoreMap.set(seatNum, num);
+        }
+      }
+    }
+
+    if (num > warnOver && !over100Seats.includes(seatNum)) {
+      over100Seats.push(seatNum);
+    }
+  });
+
+  const duplicateConflicts = Array.from(conflictSeatSet)
+    .sort((a, b) => a - b)
+    .map(seat => ({ seat, values: seenValuesBySeat.get(seat) }));
+
+  return {
+    scoreMap,
+    validCount: scoreMap.size,
+    absentSeats,
+    invalidEntries,
+    duplicateConflicts,
+    over100Seats: over100Seats.filter(seat => scoreMap.has(seat))
+  };
+}
+
+function formatScoreValidationWarnings_(vRes) {
+  if (!vRes) return [];
+  const msgs = [];
+  if (vRes.duplicateConflicts && vRes.duplicateConflicts.length > 0) {
+    const detail = vRes.duplicateConflicts.map(d => `${d.seat}號(${d.values.join("/")})`).join("、");
+    msgs.push(`重複座號衝突：${detail}`);
+  }
+  if (vRes.invalidEntries && vRes.invalidEntries.length > 0) {
+    const detail = vRes.invalidEntries.slice(0, 5).map(e => `${e.seat || "?"}號=${e.raw}(${e.reason})`).join("、");
+    msgs.push(`已略過無效資料 ${vRes.invalidEntries.length} 筆：${detail}`);
+  }
+  if (vRes.over100Seats && vRes.over100Seats.length > 0) {
+    msgs.push(`超過 100 分提醒：${vRes.over100Seats.join("、")}號`);
+  }
+  if (vRes.absentSeats && vRes.absentSeats.length > 0) {
+    msgs.push(`缺考／請假留白：${vRes.absentSeats.join("、")}號`);
+  }
+  return msgs;
+}
+
+/**
+ * 隱藏工作表 [自動匯入紀錄]（P1-01 冪等防重複索引）
+ */
+function buildAutoImportKey_(fileId, lastUpdatedMs, tabOrTarget, colIndex) {
+  return `${String(fileId || "").trim()}::${String(lastUpdatedMs || 0)}::${String(tabOrTarget || "").trim()}::${String(colIndex)}`;
+}
+
+function getOrCreateAutoImportLogSheet_(ss) {
+  const SHEET_NAME = "[自動匯入紀錄]";
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    if (typeof sheet.hideSheet === "function") sheet.hideSheet();
+    sheet.appendRow([
+      "importKey", "sourceType", "fileId", "fileName", "lastUpdatedMs",
+      "sourceTab", "colIndex", "targetSheet", "targetCol", "writtenCount", "status", "loggedAt"
+    ]);
+  }
+  return sheet;
+}
+
+function loadAutoImportKeySet_(ss) {
+  const keys = new Set();
+  const sheet = ss.getSheetByName("[自動匯入紀錄]");
+  if (!sheet || sheet.getLastRow() < 2) return keys;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 11).getDisplayValues();
+  rows.forEach(r => {
+    const key = String(r[0] || "").trim();
+    const status = String(r[10] || "").trim();
+    if (key && status === "WRITTEN") keys.add(key);
+  });
+  return keys;
+}
+
+function recordAutoImportEntry_(ss, entry) {
+  const sheet = getOrCreateAutoImportLogSheet_(ss);
+  const nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
+  sheet.appendRow([
+    String(entry.importKey || ""),
+    String(entry.sourceType || ""),
+    String(entry.fileId || ""),
+    String(entry.fileName || ""),
+    String(entry.lastUpdatedMs || 0),
+    String(entry.sourceTab || ""),
+    Number(entry.colIndex) || 0,
+    String(entry.targetSheet || ""),
+    String(entry.targetCol || ""),
+    Number(entry.writtenCount) || 0,
+    String(entry.status || "WRITTEN"),
+    nowStr
+  ]);
+  if (typeof SpreadsheetApp !== "undefined" && typeof SpreadsheetApp.flush === "function") {
+    SpreadsheetApp.flush();
+  }
+}
+
+/**
+ * 共用寫入工具（P1-02）：先預檢座號命中，writtenCount === 0 時絕不建立空白表頭欄位！
  */
 function writeScoresColumnToSheet_(targetSheet, isMainSheet, row1Val, examRange, examDate, scoreMap) {
+  if (!targetSheet || !scoreMap || scoreMap.size === 0) {
+    return { startCol: -1, colLetter: "", writtenCount: 0, skippedNoMatch: true };
+  }
+
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const labelColIdx = isMainSheet ? 3 : 2;
+  const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, labelColIdx);
+  const totalStudents = studentEndRow - 3;
+
+  if (totalStudents <= 0) {
+    return { startCol: -1, colLetter: "", writtenCount: 0, skippedNoMatch: true };
+  }
+
+  // 先讀取名冊座號進行預檢，確認至少有一位學生命中才動試算表
+  const seatList = targetSheet.getRange(4, seatColIdx, totalStudents, 1).getValues();
+  let writtenCount = 0;
+  const outputScores = seatList.map(r => {
+    const seatNum = parseInt(r[0], 10);
+    if (!isNaN(seatNum) && scoreMap.has(seatNum)) {
+      writtenCount++;
+      return [scoreMap.get(seatNum)];
+    }
+    return [""];
+  });
+
+  if (writtenCount === 0) {
+    return { startCol: -1, colLetter: "", writtenCount: 0, skippedNoMatch: true };
+  }
+
   const lastCol = targetSheet.getLastColumn();
   const startCol = isMainSheet ? (lastCol < 3 ? 4 : lastCol + 1) : (lastCol < 2 ? 3 : lastCol + 1);
 
@@ -5324,29 +5660,13 @@ function writeScoresColumnToSheet_(targetSheet, isMainSheet, row1Val, examRange,
   targetSheet.getRange(2, startCol).setHorizontalAlignment("center");
   targetSheet.getRange(3, startCol).setHorizontalAlignment("center");
 
-  const seatColIdx = isMainSheet ? 2 : 1;
-  const labelColIdx = isMainSheet ? 3 : 2;
-  const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, labelColIdx);
-  const totalStudents = studentEndRow - 3;
-
-  let writtenCount = 0;
-  if (totalStudents > 0) {
-    const seatList = targetSheet.getRange(4, seatColIdx, totalStudents, 1).getValues();
-    const outputScores = seatList.map(r => {
-      const seatNum = parseInt(r[0], 10);
-      if (scoreMap.has(seatNum)) {
-        writtenCount++;
-        return [scoreMap.get(seatNum)];
-      }
-      return [""];
-    });
-    targetSheet.getRange(4, startCol, outputScores.length, 1).setValues(outputScores).setHorizontalAlignment("center");
-  }
+  targetSheet.getRange(4, startCol, outputScores.length, 1).setValues(outputScores).setHorizontalAlignment("center");
 
   return {
     startCol: startCol,
     colLetter: getColLetter(startCol),
-    writtenCount: writtenCount
+    writtenCount: writtenCount,
+    skippedNoMatch: false
   };
 }
 
@@ -6094,24 +6414,24 @@ function saveManualTypedScores(payload) {
     if (!subject && info) subject = info.subject;
   }
 
+  const vRes = parseAndValidateScoreEntries_(scoresArr, { mode: "interactive", maxScore: 200, warnOver: 100 });
   const scoreMap = new Map();
   const validNumbers = [];
-  scoresArr.forEach(item => {
-    const seat = parseInt(item.seat, 10);
-    const raw = String(item.score !== undefined && item.score !== null ? item.score : "").trim();
-    if (!isNaN(seat) && raw !== "" && !isNaN(Number(raw))) {
-      const val = Math.round(Number(raw) * 10) / 10;
-      scoreMap.set(seat, val);
-      validNumbers.push(val);
-    }
+  vRes.scoreMap.forEach((rawNum, seat) => {
+    const val = Math.round(rawNum * 10) / 10;
+    scoreMap.set(seat, val);
+    validNumbers.push(val);
   });
 
   if (scoreMap.size === 0) {
-    throw new Error("請至少輸入一位學生的有效成績再送出！");
+    throw new Error("請至少輸入一位學生的有效成績（0～200 分）再送出！");
   }
 
   const row1Val = isMainSheet ? subject : evalType;
   const writeRes = writeScoresColumnToSheet_(targetSheet, isMainSheet, row1Val, examRange, examDate, scoreMap);
+  if (!writeRes || writeRes.writtenCount === 0) {
+    throw new Error("輸入的座號與目前分頁名冊無一匹配，未建立空白測驗欄位！");
+  }
 
   // 觸發 generateCurrentSubjectStats 更新試算表底部統計公式 (靜默模式不跳 ui.alert)
   try {
@@ -6736,25 +7056,28 @@ function saveMergedExamTotalScores(payload) {
     else if (!subject && sheetName.length > 3) subject = sheetName.substring(3);
   }
 
+  const vRes = parseAndValidateScoreEntries_(
+    rows.map(item => ({ seat: item && item.seat, score: item && item.total })),
+    { mode: "interactive", maxScore: 200, warnOver: 100 }
+  );
   const scoreMap = new Map();
   const validNumbers = [];
-  rows.forEach(item => {
-    const seat = parseInt(item.seat, 10);
-    const totalRaw = item.total;
-    if (!isNaN(seat) && totalRaw !== "" && totalRaw !== null && totalRaw !== undefined && !isNaN(Number(totalRaw))) {
-      const val = Math.round(Number(totalRaw) * 10) / 10;
-      scoreMap.set(seat, val);
-      validNumbers.push(val);
-    }
+  vRes.scoreMap.forEach((rawNum, seat) => {
+    const val = Math.round(rawNum * 10) / 10;
+    scoreMap.set(seat, val);
+    validNumbers.push(val);
   });
 
   if (scoreMap.size === 0) {
-    throw new Error("請至少填入一位學生的有效成績（選擇或非選）再送出！");
+    throw new Error("請至少填入一位學生的有效成績（0～200 分）再送出！");
   }
 
   const writtenTargets = [];
   const primaryRow1 = isMainSheet ? subject : evalType;
   const primaryRes = writeScoresColumnToSheet_(targetSheet, isMainSheet, primaryRow1, examRange, examDate, scoreMap);
+  if (!primaryRes || primaryRes.writtenCount === 0) {
+    throw new Error("輸入的座號與目前分頁名冊無一匹配，未建立空白測驗欄位！");
+  }
   writtenTargets.push(`${sheetName} (第 ${primaryRes.colLetter} 欄)`);
 
   // 若勾選同步寫入配對分頁（專任分頁 <-> 導師總表）
@@ -6763,7 +7086,9 @@ function saveMergedExamTotalScores(payload) {
       const matchedHomeroom = findMatchingHomeroomSheet(ss, targetClassName, false);
       if (matchedHomeroom) {
         const pairedRes = writeScoresColumnToSheet_(matchedHomeroom, true, subject, examRange, examDate, scoreMap);
-        writtenTargets.push(`${matchedHomeroom.getName()} (第 ${pairedRes.colLetter} 欄)`);
+        if (pairedRes && pairedRes.writtenCount > 0) {
+          writtenTargets.push(`${matchedHomeroom.getName()} (第 ${pairedRes.colLetter} 欄)`);
+        }
       } else {
         try {
           const homeroomCfg = getHomeroomConfig(targetClassName);
@@ -6784,7 +7109,9 @@ function saveMergedExamTotalScores(payload) {
       const specialSheet = ss.getSheetByName(`${targetClassName}${subject}`);
       if (specialSheet) {
         const pairedRes = writeScoresColumnToSheet_(specialSheet, false, evalType, examRange, examDate, scoreMap);
-        writtenTargets.push(`${specialSheet.getName()} (第 ${pairedRes.colLetter} 欄)`);
+        if (pairedRes && pairedRes.writtenCount > 0) {
+          writtenTargets.push(`${specialSheet.getName()} (第 ${pairedRes.colLetter} 欄)`);
+        }
       }
     }
   }

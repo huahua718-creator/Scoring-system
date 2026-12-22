@@ -2944,15 +2944,23 @@
       return Boolean(getSeatWarning(record) || record.warnings?.length);
     }
 
+    function clearBatchRecordPhotos_(records) {
+      if (!Array.isArray(records)) return;
+      records.forEach(rec => {
+        if (rec && rec.photoId) {
+          deleteRecordPhoto(rec.photoId);
+          rec.photoId = "";
+        }
+      });
+    }
+
     function confirmScanReviewCard(index) {
       const record = scannedRecords[index];
       if (!record) return;
+      // P2-05（選項 B）：立即移出待確認清單，但保留本機辨識照片至「成功上傳試算表」或「清空暫存」時才自動清除，
+      // 以便教師上傳前仍可從下方暫存清單點「照片」覆核原卡。
       record.warnings = [];
       record.reviewConfirmed = true;
-      if (record.photoId) {
-        deleteRecordPhoto(record.photoId);
-        record.photoId = "";
-      }
       persistRecords();
       if (index === latestRecordIndex) updateCameraRecordBar(record);
       renderStatsDashboard();
@@ -3074,7 +3082,7 @@
         const confirmBtn = document.createElement("button");
         confirmBtn.type = "button";
         confirmBtn.className = "flex-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[11px] font-bold text-white";
-        confirmBtn.textContent = "✅ 確認移除";
+        confirmBtn.textContent = "✅ 已確認移出";
         confirmBtn.onclick = () => confirmScanReviewCard(index);
         const editBtn = document.createElement("button");
         editBtn.type = "button";
@@ -3453,7 +3461,8 @@
 
     function deleteScannedRecord(idx) {
       if (!confirm("確定刪除此筆暫存成績？")) return;
-      scannedRecords.splice(idx, 1);
+      const removed = scannedRecords.splice(idx, 1)[0];
+      if (removed && removed.photoId) deleteRecordPhoto(removed.photoId);
       if (latestRecordIndex === idx) latestRecordIndex = scannedRecords.length - 1;
       else if (latestRecordIndex > idx) latestRecordIndex--;
       if (scannedRecords[latestRecordIndex]) updateArInfoCard(scannedRecords[latestRecordIndex]);
@@ -3464,7 +3473,8 @@
 
     function clearAllScannedRecords() {
       if (scannedRecords.length === 0) return;
-      if (!confirm(`確定清空本機暫存的 ${scannedRecords.length} 筆讀卡成績？`)) return;
+      if (!confirm(`確定清空本機暫存的 ${scannedRecords.length} 筆讀卡成績（並清除對應辨識照片）？`)) return;
+      clearBatchRecordPhotos_(scannedRecords);
       scannedRecords = [];
       latestRecordIndex = -1;
       document.getElementById("arVerifyCard").classList.add("hidden");
@@ -3607,7 +3617,11 @@
       showLoading(isMakeup ? "🔁 正在重驗測驗身分並補登補考成績..." : "🚀 正在上傳整班成績與建立逐題統計...");
       try {
         const res = await postScannerExam("batchSaveClassScores", payload, api);
+        // P2-05（選項 B）：成功上傳試算表後自動清除本批所有本機暫存辨識照片
+        clearBatchRecordPhotos_(scannedRecords);
+        persistRecords();
         switchScannerTab("stats");
+        renderStatsDashboard();
         if (res.shareResult && res.shareResult.url) {
           renderScoreShareResultCard(res.shareResult);
         }

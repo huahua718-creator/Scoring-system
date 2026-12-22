@@ -4455,6 +4455,7 @@
               <button class="btn btn-secondary" onclick="openLightbox(${rIdx})">🔍 查看/對照原圖</button>
             </div>
           </div>
+          ${Array.isArray(res.warnings) && res.warnings.length > 0 ? `<div style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:12.5px; padding:8px 10px; border-radius:6px; margin-bottom:10px; line-height:1.5;">⚠️ <strong>資料驗證提醒（請人工核對）</strong>：${res.warnings.map(escapeAttrHtml_).join("；")}</div>` : ""}
 
           <!-- 表頭資訊設定 -->
           <div class="review-header">
@@ -5027,6 +5028,7 @@
           </div>
 
           ${res.error ? `<div style="background:#fef2f2; border:1px solid #fecaca; color:#991b1b; font-size:12.5px; padding:8px 10px; border-radius:6px; margin-bottom:10px;">⚠️ ${res.error}</div>` : ""}
+          ${Array.isArray(res.warnings) && res.warnings.length > 0 ? `<div style="background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:12.5px; padding:8px 10px; border-radius:6px; margin-bottom:10px; line-height:1.5;">⚠️ <strong>資料驗證提醒（請人工核對）</strong>：${res.warnings.map(escapeAttrHtml_).join("；")}</div>` : ""}
 
           <!-- 表頭寫入設定 -->
           <div class="review-header" style="grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));">
