@@ -60,9 +60,24 @@ export function parseTextExam(text) {
   const mergedSource = source.replace(/(^|\n)[ \t]*(\d{1,2})[ \t]*\.[ \t]*\n+[ \t]*(?=[（(\[【])/g, "$1$2. ");
 
   // 支援：「1. ( B ) ...」、「1. (   ) ...」、「(B) 1. ...」、「第1題 ...」
-  // 注意：排除 0 與小數點後緊接數字（如 2.0、0.217、50.0），並排除題組小題 (1)/(2)
-  let markers = [...mergedSource.matchAll(/(?:^|\n)[ \t]*(?:[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]*)?(?:第[ \t]*)?([1-3]?\d|40)(?![\d])(?:[ \t]*\.(?!\d)|[ \t]*[、:：)）]|[ \t]*題)[ \t]*/g)]
-    .filter(m => Number(m[2]) >= 1 && Number(m[2]) <= 40);
+  // 注意：排除 0 與小數點後緊接數字（如 2.0、0.217、50.0）、冒號後緊接數字（如比例 1：2、時間 10:30），並排除題組小題 (1)/(2)
+  let markers = [...mergedSource.matchAll(/(?:^|\n)[ \t]*(?:[（(\[【][ \t]*([A-E]?)[ \t]*[）)\]】][ \t]*)?(?:第[ \t]*)?([1-3]?\d|40)(?![\d])(?:[ \t]*\.(?!\d)|[ \t]*(?:[、)）]|[:：](?![ \t]*\d))|[ \t]*題)[ \t]*/g)]
+    .filter(m => {
+      const n = Number(m[2]);
+      if (n < 1 || n > 40) return false;
+      // 選項列防呆：行首 (A) 若同行後續出現 (B) 且中間沒有另一個 (A)，代表是選項 A（如 "(A)1、2 (B)2、3"）而非題前答案
+      if ((m[1] || "").toUpperCase() === "A") {
+        const start = m.index + m[0].length;
+        const nlIdx = mergedSource.indexOf("\n", start);
+        const restOfLine = nlIdx < 0 ? mergedSource.slice(start) : mergedSource.slice(start, nlIdx);
+        const bMatch = restOfLine.match(/[（(][ \t]*B[ \t]*[）)]/);
+        if (bMatch) {
+          const beforeB = restOfLine.slice(0, bMatch.index);
+          if (!/[（(][ \t]*A[ \t]*[）)]/.test(beforeB)) return false;
+        }
+      }
+      return true;
+    });
 
   // 備援：若 Word 自動編號完全沒輸出數字，改以每題開頭的「( B ) ...」或「(   ) ...」切題
   if (!markers.length) {

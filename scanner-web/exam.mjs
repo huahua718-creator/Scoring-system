@@ -185,9 +185,36 @@ async function extractDocx(file) {
 
   const extractParagraphText = (pNode, withAutoNum = false) => {
     let line = "";
+    // 追蹤 Word 舊式欄位域代碼 { EQ \f(分子,分母) }（巢狀域用堆疊隔離）
+    const fieldStack = [];
     const walk = node => {
       if (!node || node.nodeType !== 1) return;
       const local = node.localName;
+      if (local === "fldChar") {
+        const fType = node.getAttribute("w:fldCharType") || node.getAttribute("fldCharType") || "";
+        if (fType === "begin") {
+          fieldStack.push({ state: "instr", instr: "" });
+        } else if (fieldStack.length) {
+          const top = fieldStack[fieldStack.length - 1];
+          if (fType === "separate") {
+            top.state = "result";
+          } else if (fType === "end") {
+            const finished = fieldStack.pop();
+            const mEq = finished.instr.match(/^\s*EQ\b([\s\S]*)/i);
+            if (mEq) {
+              const fracRe = /\\f\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)/gi;
+              const fracs = [...mEq[1].matchAll(fracRe)].map(fm => `${fm[1].trim()}/${fm[2].trim()}`);
+              if (fracs.length) line += fracs.join(" ");
+            }
+          }
+        }
+        return;
+      }
+      if (local === "instrText") {
+        const top = fieldStack[fieldStack.length - 1];
+        if (top && top.state === "instr") top.instr += node.textContent || "";
+        return;
+      }
       if (local === "t") { line += node.textContent || ""; return; }
       if (local === "tab") { line += " "; return; }
       if (local === "br") { line += "\n"; return; }
@@ -714,7 +741,7 @@ async function importExam() {
           for (const q of questions) {
             if (!q.correct || q.figureRequired) {
               // 找出該題落在哪一頁（含跨頁時把下一頁也納入）
-              const qRe = new RegExp(`(?:^|\\n)\\s*(?:[（(\\[【]\\s*[A-E]?\\s*[）)\\]】]\\s*)?${q.number}\\s*[.、:：)）]`);
+              const qRe = new RegExp(`(?:^|\\n)\\s*(?:[（(\\[【]\\s*[A-E]?\\s*[）)\\]】]\\s*)?${q.number}\\s*(?:[.、)）]|[:：](?!\\s*\\d))`);
               const pIdx = pdfPageTexts.findIndex(pt => qRe.test(pt));
               if (pIdx >= 0) {
                 pagesNeedingVision.add(pIdx + 1);
