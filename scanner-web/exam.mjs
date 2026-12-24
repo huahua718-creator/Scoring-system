@@ -1,6 +1,7 @@
 import { arrangeExam, LETTERS, ORDER_DEPENDENT, parseTextExam, scannerReviewApi } from "./exam-core.mjs";
 import { renderDynamicAnswerCard } from "./card-generator.mjs";
 import { normalizeTableSource, renderSafeTableElement, serializeTableDataForWord } from "./table-safe.mjs";
+import { decodeOleEquation, decodeWmfEquation } from "./ole-equation.mjs";
 
 const id = name => document.getElementById(name);
 const versionKey = "omr_vercel_exam_version";
@@ -409,6 +410,22 @@ async function extractDocx(file) {
           return;
         }
       }
+      if (local === "object") {
+        const oleNode = node.getElementsByTagNameNS("*", "OLEObject")[0];
+        const progId = oleNode?.getAttribute("ProgID") || oleNode?.getAttribute("progId") || "";
+        if (/^Equation\b/i.test(progId)) {
+          const oleRid = oleNode.getAttribute("r:id") || oleNode.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id") || "";
+          const imgDataNode = node.getElementsByTagNameNS("*", "imagedata")[0];
+          const blipNode = node.getElementsByTagNameNS("*", "blip")[0];
+          const imgRid = (imgDataNode && (imgDataNode.getAttribute("r:id") || imgDataNode.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id")))
+            || (blipNode && (blipNode.getAttribute("r:embed") || blipNode.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed")))
+            || "";
+          if (oleRid || imgRid) {
+            line += `[[OLE:${oleRid}|${imgRid}]]`;
+            return;
+          }
+        }
+      }
       if (local === "blip") {
         const rId = node.getAttribute("r:embed") || node.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
         if (rId) line += ` [[IMG:${rId}]] `;
@@ -552,6 +569,52 @@ async function extractDocx(file) {
     }
   };
   walkContainer(bodyNode);
+
+  // 非同步將所有 [[OLE:oleRid|imgRid]] 舊式方程式物件解碼為純文字公式（失敗時保留待核對提示）
+  const oleCache = new Map();
+  async function resolveOleToken(oleRid, imgRid) {
+    const key = `${oleRid}|${imgRid}`;
+    if (oleCache.has(key)) return oleCache.get(key);
+    let text = "";
+    if (oleRid && relMap.has(oleRid)) {
+      const oleFile = zip.file(relMap.get(oleRid));
+      if (oleFile) {
+        text = decodeOleEquation(await oleFile.async("uint8array"));
+      }
+    }
+    if (!text && imgRid && relMap.has(imgRid)) {
+      const imgFile = zip.file(relMap.get(imgRid));
+      if (imgFile) {
+        text = decodeWmfEquation(await imgFile.async("uint8array"));
+      }
+    }
+    const result = text || "［待核對：公式］";
+    oleCache.set(key, result);
+    return result;
+  }
+
+  const oleTokenRe = /\[\[OLE:([^|\]\s]*)\|([^\]\s]*)\]\]/g;
+  async function replaceOleTokensInText(str) {
+    const matches = [...String(str || "").matchAll(oleTokenRe)];
+    if (!matches.length) return str;
+    let out = String(str);
+    for (const m of matches) {
+      const resolved = await resolveOleToken(m[1], m[2]);
+      out = out.replace(m[0], resolved);
+    }
+    return out;
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes("[[OLE:")) lines[i] = await replaceOleTokensInText(lines[i]);
+  }
+  for (const tbl of tables) {
+    if (!tbl || !Array.isArray(tbl.rows)) continue;
+    for (const row of tbl.rows) {
+      for (const cell of row) {
+        if (cell.text && cell.text.includes("[[OLE:")) cell.text = await replaceOleTokensInText(cell.text);
+      }
+    }
+  }
 
   const rawText = lines.join("\n");
   const parsed = parseTextExam(rawText);
