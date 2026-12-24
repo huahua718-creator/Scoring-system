@@ -34,4 +34,14 @@
   #examPrintSheet h1 { font-size: 19pt; margin: 0 0 15pt; text-align: center; overflow-wrap: anywhere; }
   #examPrintSheet h2 { font-size: inherit; break-after: avoid; }
   #examPrintSheet li, #examPrintSheet img { break-inside: avoid; }
+  #examPrintSheet .exam-paper-figure,
+  #examPrintSheet .exam-paper-option-figure {
+    display: block;
+    max-width: 100%;
+    max-height: none;
+    margin: 3mm auto;
+    object-fit: contain;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

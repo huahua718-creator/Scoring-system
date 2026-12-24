@@ -13,6 +13,151 @@ let sources = [];
 let version = null;
 let latestReport = null;
 let importing = false;
+const dataUrlSizeCache = new Map();
+
+const PRINT_IMAGE_LIMITS = {
+  single: {
+    figure: { maxWmm: 145, maxHmm: 85, minWmm: 60, minHmm: 35 },
+    option: { maxWmm: 68, maxHmm: 45, minWmm: 32, minHmm: 22 }
+  },
+  twoCol: {
+    figure: { maxWmm: 78, maxHmm: 62, minWmm: 48, minHmm: 30 },
+    option: { maxWmm: 58, maxHmm: 38, minWmm: 28, minHmm: 20 }
+  }
+};
+
+// 解析 Word 舊式 EQ 域指令（如 \f(1,3)、\f(\s\up2(1),\s\do2(3))、\f(1;3)、\r(2)）
+export function parseWordEqField(instr) {
+  const mEq = String(instr || "").match(/^\s*EQ\b([\s\S]*)/i);
+  if (!mEq) return "";
+
+  const splitTopArgs = argStr => {
+    const args = [];
+    let depth = 0, cur = "";
+    for (let i = 0; i < argStr.length; i++) {
+      const ch = argStr[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      else if ((ch === "," || ch === ";") && depth === 0) {
+        args.push(cur.trim());
+        cur = "";
+        continue;
+      }
+      cur += ch;
+    }
+    args.push(cur.trim());
+    return args;
+  };
+
+  const readBalanced = (str, openIdx) => {
+    let depth = 0;
+    for (let i = openIdx; i < str.length; i++) {
+      if (str[i] === "(") depth++;
+      else if (str[i] === ")") {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  };
+
+  const renderExpr = raw => {
+    let out = "";
+    let i = 0;
+    while (i < raw.length) {
+      if (raw[i] === "\\") {
+        const cmdMatch = raw.slice(i).match(/^\\([a-zA-Z]+)(?:[a-zA-Z0-9\s.+\-]*?)\(/);
+        if (cmdMatch) {
+          const cmd = cmdMatch[1].toLowerCase();
+          const openIdx = i + cmdMatch[0].length - 1;
+          const closeIdx = readBalanced(raw, openIdx);
+          if (closeIdx > openIdx) {
+            const inner = raw.slice(openIdx + 1, closeIdx);
+            const args = splitTopArgs(inner).map(renderExpr);
+            if (cmd === "f" && args.length >= 2) {
+              out += `${args[0]}/${args[1]}`;
+            } else if (cmd === "r") {
+              out += args.length >= 2 && args[0] ? `${args[0]}√(${args[1]})` : `√(${args[0] || ""})`;
+            } else {
+              out += args.join("");
+            }
+            i = closeIdx + 1;
+            continue;
+          }
+        }
+        // 略過無括號的 EQ 格式修飾開關（如 \s\up2(1) 前方的 \s）
+        const flagMatch = raw.slice(i).match(/^\\(?:s|up\s*\d*|do\s*\d*|fo\s*\d*|ba\s*\d*|li\s*\d*|al|ar|ac|ad)(?=[\\(\s,;)]|$)/i);
+        if (flagMatch) {
+          i += flagMatch[0].length;
+          continue;
+        }
+      }
+      out += raw[i++];
+    }
+    return out.replace(/\s+/g, " ").trim();
+  };
+
+  return renderExpr(mEq[1]);
+}
+
+export function parseCssLengthToMm(val) {
+  const m = String(val || "").trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(pt|in|cm|mm|px)?$/i);
+  if (!m) return 0;
+  const num = Number(m[1]);
+  const unit = (m[2] || "pt").toLowerCase();
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  if (unit === "mm") return num;
+  if (unit === "cm") return num * 10;
+  if (unit === "in") return num * 25.4;
+  if (unit === "px") return num * 25.4 / 96;
+  return num * 25.4 / 72; // pt
+}
+
+export function computePrintImageBox(nat, preferredSizeMm, limits) {
+  const natW = Math.max(1, Number(nat?.width) || 1);
+  const natH = Math.max(1, Number(nat?.height) || 1);
+  const aspect = natW / natH;
+  const { maxWmm, maxHmm, minWmm = 0, minHmm = 0 } = limits;
+
+  let wMm, hMm;
+  if (preferredSizeMm && preferredSizeMm.widthMm > 5 && preferredSizeMm.heightMm > 5) {
+    wMm = preferredSizeMm.widthMm;
+    hMm = wMm / aspect;
+  } else {
+    wMm = natW * 25.4 / 96;
+    hMm = wMm / aspect;
+    if (wMm < minWmm && hMm < minHmm) {
+      const upScale = Math.min(2.0, Math.min(minWmm / wMm, minHmm / hMm));
+      wMm *= upScale;
+      hMm *= upScale;
+    }
+  }
+
+  const downScale = Math.min(1, maxWmm / wMm, maxHmm / hMm);
+  wMm = Math.max(8, Math.round(wMm * downScale * 10) / 10);
+  hMm = Math.max(8, Math.round(hMm * downScale * 10) / 10);
+  return {
+    widthMm: wMm,
+    heightMm: hMm,
+    widthPx: Math.max(1, Math.round(wMm * 96 / 25.4)),
+    heightPx: Math.max(1, Math.round(hMm * 96 / 25.4))
+  };
+}
+
+async function measureDataUrlSize(dataUrl) {
+  if (!dataUrl) return null;
+  if (dataUrlSizeCache.has(dataUrl)) return dataUrlSizeCache.get(dataUrl);
+  const img = new Image();
+  img.src = dataUrl;
+  try {
+    await img.decode();
+    const size = { width: img.naturalWidth || 1, height: img.naturalHeight || 1 };
+    dataUrlSizeCache.set(dataUrl, size);
+    return size;
+  } catch {
+    return null;
+  }
+}
 
 function status(message, error = false, success = false) {
   const el = id("examStatus");
@@ -105,6 +250,7 @@ async function extractDocx(file) {
   }
 
   const imageCache = new Map();
+  const imageSizeMap = new Map();
   const unsupportedVectorIds = new Set();
   async function loadDocxImage(rId, maxDim = 1100) {
     if (!rId || !relMap.has(rId)) return "";
@@ -190,6 +336,16 @@ async function extractDocx(file) {
     const walk = node => {
       if (!node || node.nodeType !== 1) return;
       const local = node.localName;
+      if (local === "fldSimple") {
+        const instr = node.getAttribute("w:instr") || node.getAttribute("instr") || "";
+        const parsedEq = parseWordEqField(instr);
+        if (parsedEq) {
+          line += parsedEq;
+          return;
+        }
+        for (const child of node.childNodes) walk(child);
+        return;
+      }
       if (local === "fldChar") {
         const fType = node.getAttribute("w:fldCharType") || node.getAttribute("fldCharType") || "";
         if (fType === "begin") {
@@ -200,12 +356,8 @@ async function extractDocx(file) {
             top.state = "result";
           } else if (fType === "end") {
             const finished = fieldStack.pop();
-            const mEq = finished.instr.match(/^\s*EQ\b([\s\S]*)/i);
-            if (mEq) {
-              const fracRe = /\\f\s*\(\s*([^,()]+?)\s*,\s*([^()]+?)\s*\)/gi;
-              const fracs = [...mEq[1].matchAll(fracRe)].map(fm => `${fm[1].trim()}/${fm[2].trim()}`);
-              if (fracs.length) line += fracs.join(" ");
-            }
+            const parsedEq = parseWordEqField(finished.instr);
+            if (parsedEq) line += parsedEq;
           }
         }
         return;
@@ -214,6 +366,34 @@ async function extractDocx(file) {
         const top = fieldStack[fieldStack.length - 1];
         if (top && top.state === "instr") top.instr += node.textContent || "";
         return;
+      }
+      if (local === "drawing") {
+        const extNode = node.getElementsByTagNameNS("*", "extent")[0] || node.getElementsByTagNameNS("*", "ext")[0];
+        const cx = Number(extNode?.getAttribute("cx") || 0);
+        const cy = Number(extNode?.getAttribute("cy") || 0);
+        if (cx > 0 && cy > 0) {
+          const widthMm = cx / 36000;
+          const heightMm = cy / 36000;
+          if (widthMm > 5 && heightMm > 5) {
+            Array.from(node.getElementsByTagNameNS("*", "blip")).forEach(b => {
+              const rId = b.getAttribute("r:embed") || b.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
+              if (rId && !imageSizeMap.has(rId)) imageSizeMap.set(rId, { widthMm, heightMm });
+            });
+          }
+        }
+      }
+      if (local === "shape") {
+        const styleAttr = node.getAttribute("style") || "";
+        const wM = styleAttr.match(/(?:^|;)\s*width\s*:\s*([^;]+)/i);
+        const hM = styleAttr.match(/(?:^|;)\s*height\s*:\s*([^;]+)/i);
+        const widthMm = wM ? parseCssLengthToMm(wM[1]) : 0;
+        const heightMm = hM ? parseCssLengthToMm(hM[1]) : 0;
+        if (widthMm > 5 && heightMm > 5) {
+          Array.from(node.getElementsByTagNameNS("*", "imagedata")).forEach(im => {
+            const rId = im.getAttribute("r:id") || im.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+            if (rId && !imageSizeMap.has(rId)) imageSizeMap.set(rId, { widthMm, heightMm });
+          });
+        }
       }
       if (local === "t") { line += node.textContent || ""; return; }
       if (local === "tab") { line += " "; return; }
@@ -421,8 +601,12 @@ async function extractDocx(file) {
       const grpRes = extractTokens(q.groupStem);
       q.groupStem = grpRes.cleaned;
       if (grpRes.imgIds.length) {
-        const fig = await loadDocxImage(grpRes.imgIds[0], 1300);
-        if (fig) q.groupFigure = fig;
+        const rId = grpRes.imgIds[0];
+        const fig = await loadDocxImage(rId, 1300);
+        if (fig) {
+          q.groupFigure = fig;
+          if (imageSizeMap.has(rId)) q.groupFigureSize = imageSizeMap.get(rId);
+        }
       }
       if (grpRes.tblIndices.length) {
         q.groupTableData = await hydrateTableData(tables[grpRes.tblIndices[0]]);
@@ -437,6 +621,7 @@ async function extractDocx(file) {
         if (fig && !q.figure) {
           q.figure = fig;
           q.figureRequired = true;
+          if (imageSizeMap.has(rId)) q.figureSize = imageSizeMap.get(rId);
         }
         if (unsupportedVectorIds.has(rId)) {
           q.hasUnsupportedVector = true;
@@ -450,14 +635,19 @@ async function extractDocx(file) {
     }
 
     q.optionFigures = [];
+    q.optionFigureSizes = [];
     for (let i = 0; i < q.options.length; i++) {
       const optRes = extractTokens(q.options[i]);
       q.options[i] = optRes.cleaned;
       let optFig = "";
+      let optSize = null;
       if (optRes.imgIds.length) {
-        optFig = await loadDocxImage(optRes.imgIds[0], 700);
+        const rId = optRes.imgIds[0];
+        optFig = await loadDocxImage(rId, 700);
+        if (optFig && imageSizeMap.has(rId)) optSize = imageSizeMap.get(rId);
       }
       q.optionFigures.push(optFig);
+      q.optionFigureSizes.push(optSize);
     }
     if (q.correct) q.answerSource = "paper";
   }
@@ -477,11 +667,38 @@ async function extractPdf(file) {
     for (let index = 1; index <= pdf.numPages; index++) {
       const page = await pdf.getPage(index);
       const { items } = await page.getTextContent();
+      const strItems = items.filter(it => typeof it.str === "string");
       let text = "", y = null, right = null;
-      for (const item of items) {
-        if (typeof item.str !== "string") continue;
+      const fracTokRe = /^[0-9a-zA-Z.+\-]{1,4}$/;
+      for (let i = 0; i < strItems.length; i++) {
+        const item = strItems[i];
         const nextY = item.transform[5];
         const x = item.transform[4];
+        const trimmed = item.str.trim();
+        // 偵測 PDF 直式上下分數（如 1 / 3）並直接合併為行內 1/3
+        if (trimmed && fracTokRe.test(trimmed)) {
+          let j = i + 1;
+          while (j < strItems.length && !strItems[j].str.trim()) j++;
+          if (j < strItems.length) {
+            const nxt = strItems[j];
+            const nxtStr = nxt.str.trim();
+            const dy = nextY - nxt.transform[5];
+            const cx1 = x + (item.width || 0) / 2;
+            const cx2 = nxt.transform[4] + (nxt.width || 0) / 2;
+            const dxLeft = Math.abs(x - nxt.transform[4]);
+            const dxCenter = Math.abs(cx1 - cx2);
+            if (fracTokRe.test(nxtStr) && dy > 3 && dy <= 28 && (dxCenter <= 22 || dxLeft <= 22)) {
+              const fracMidY = (nextY + nxt.transform[5]) / 2;
+              if (y !== null && Math.abs(fracMidY - y) > 10 && !text.endsWith("\n")) text += "\n";
+              else if (right !== null && !/\s$/.test(text) && x > right + 2) text += " ";
+              text += `${trimmed}/${nxtStr}`;
+              right = Math.max(x + (item.width || 0), nxt.transform[4] + (nxt.width || 0));
+              if (y === null || Math.abs(fracMidY - y) > 10) y = fracMidY;
+              i = j;
+              continue;
+            }
+          }
+        }
         if (y !== null && Math.abs(nextY - y) > 3 && !text.endsWith("\n")) text += "\n";
         else if (right !== null && !/\s$/.test(text) && x > right + 2) text += " ";
         text += item.str + (item.hasEOL ? "\n" : "");
@@ -489,7 +706,12 @@ async function extractPdf(file) {
         right = item.hasEOL ? null : x + item.width;
       }
       if (!text.trim()) return { questions: [], numPages: pdf.numPages, pageTexts: [] };
-      pages.push(text);
+      // 僅清除每頁首行／末行孤立頁碼，避免誤刪頁面中央的分數數字
+      const pLines = text.split("\n");
+      const pageNumLineRe = /^\s*[-—–]?\s*\d{1,2}\s*[-—–]?\s*$/;
+      while (pLines.length && (!pLines[0].trim() || pageNumLineRe.test(pLines[0]))) pLines.shift();
+      while (pLines.length && (!pLines[pLines.length - 1].trim() || pageNumLineRe.test(pLines[pLines.length - 1]))) pLines.pop();
+      pages.push(pLines.join("\n"));
     }
     const questions = parseTextExam(pages.join("\n"));
     questions.forEach(q => { if (q.correct) q.answerSource = "paper"; });
@@ -870,6 +1092,9 @@ async function importExam() {
       optionFigures: Array.isArray(question.optionFigures)
         ? question.options.map((_, i) => question.optionFigures[i] || "")
         : question.options.map(() => ""),
+      optionFigureSizes: Array.isArray(question.optionFigureSizes)
+        ? question.options.map((_, i) => question.optionFigureSizes[i] || null)
+        : question.options.map(() => null),
       locked: Boolean(question.locked) || ORDER_DEPENDENT.test((question.options || []).join(" "))
     }));
 
@@ -1118,6 +1343,7 @@ function normalizeDraftQuestions() {
   return draft.map(question => {
     const rawOpts = Array.from({ length: 5 }, (_, i) => (question.options[i] || "").trim());
     const rawFigs = Array.from({ length: 5 }, (_, i) => (question.optionFigures && question.optionFigures[i]) || "");
+    const rawFigSizes = Array.from({ length: 5 }, (_, i) => (question.optionFigureSizes && question.optionFigureSizes[i]) || null);
     let lastIdx = 4;
     while (lastIdx >= 0 && !rawOpts[lastIdx] && !rawFigs[lastIdx]) lastIdx--;
     const len = lastIdx + 1;
@@ -1125,7 +1351,8 @@ function normalizeDraftQuestions() {
       ...question,
       stem: question.stem.trim(),
       options: rawOpts.slice(0, len),
-      optionFigures: rawFigs.slice(0, len)
+      optionFigures: rawFigs.slice(0, len),
+      optionFigureSizes: rawFigSizes.slice(0, len)
     };
   });
 }
@@ -1233,6 +1460,10 @@ function paperQuestions(questions, includeAnswers = false) {
         const gImg = element("img", "exam-paper-figure");
         gImg.src = question.groupFigure;
         gImg.alt = "題組共用圖";
+        if (question.groupFigureSize?.widthMm && question.groupFigureSize?.heightMm) {
+          gImg.dataset.prefW = String(question.groupFigureSize.widthMm);
+          gImg.dataset.prefH = String(question.groupFigureSize.heightMm);
+        }
         grp.append(gImg);
       }
       if (gTblEl) {
@@ -1257,6 +1488,10 @@ function paperQuestions(questions, includeAnswers = false) {
       const image = element("img", "exam-paper-figure");
       image.src = question.figure;
       image.alt = `第 ${question.number} 題圖表`;
+      if (question.figureSize?.widthMm && question.figureSize?.heightMm) {
+        image.dataset.prefW = String(question.figureSize.widthMm);
+        image.dataset.prefH = String(question.figureSize.heightMm);
+      }
       article.append(image);
     }
     const qTblEl = renderSafeTableElement(question.tableData || question.tableHtml);
@@ -1276,6 +1511,11 @@ function paperQuestions(questions, includeAnswers = false) {
         const img = element("img", "exam-paper-option-figure");
         img.src = optFig;
         img.alt = `第 ${question.number} 題選項 ${LETTERS[idx]} 圖`;
+        const optSz = question.optionFigureSizes && question.optionFigureSizes[idx];
+        if (optSz?.widthMm && optSz?.heightMm) {
+          img.dataset.prefW = String(optSz.widthMm);
+          img.dataset.prefH = String(optSz.heightMm);
+        }
         li.append(img);
       }
       options.append(li);
@@ -1324,7 +1564,24 @@ async function printExam(includeAnswers = false) {
     }
   }
   sheet.replaceChildren(...nodes);
-  await Promise.all([...sheet.querySelectorAll("img")].map(image => image.decode().catch(() => {})));
+  const imgs = [...sheet.querySelectorAll("img")];
+  await Promise.all(imgs.map(image => image.decode().catch(() => {})));
+  const limSet = twoCol ? PRINT_IMAGE_LIMITS.twoCol : PRINT_IMAGE_LIMITS.single;
+  for (const img of imgs) {
+    const isFig = img.classList.contains("exam-paper-figure");
+    const isOpt = img.classList.contains("exam-paper-option-figure");
+    if (!isFig && !isOpt) continue;
+    const prefW = Number(img.dataset.prefW || 0);
+    const prefH = Number(img.dataset.prefH || 0);
+    const preferred = prefW > 5 && prefH > 5 ? { widthMm: prefW, heightMm: prefH } : null;
+    const box = computePrintImageBox(
+      { width: img.naturalWidth || 1, height: img.naturalHeight || 1 },
+      preferred,
+      isFig ? limSet.figure : limSet.option
+    );
+    img.style.width = `${box.widthMm}mm`;
+    img.style.height = `${box.heightMm}mm`;
+  }
   window.print();
 }
 
@@ -1337,20 +1594,32 @@ function escapeXmlHtml(str) {
     .replace(/\n/g, "<br>");
 }
 
-function downloadWordExam(includeAnswers = false) {
+async function downloadWordExam(includeAnswers = false) {
   const activePaper = preview || version;
   if (!activePaper) {
     status("請先匯入並產生新版試卷再下載。", true);
     return;
   }
-  const questionsHtml = activePaper.questions.map(q => {
+  const twoCol = Boolean(id("examTwoColumnPrint")?.checked);
+  const limSet = twoCol ? PRINT_IMAGE_LIMITS.twoCol : PRINT_IMAGE_LIMITS.single;
+  const wordImgTag = async (src, prefSize, limits) => {
+    const nat = await measureDataUrlSize(src);
+    const box = computePrintImageBox(nat, prefSize, limits);
+    return `<img src="${src}" width="${box.widthPx}" height="${box.heightPx}" style="width:${box.widthMm}mm;height:${box.heightMm}mm;" />`;
+  };
+
+  const questionHtmlParts = [];
+  for (const q of activePaper.questions) {
     let grpHtml = "";
     const safeGroupWordTbl = serializeTableDataForWord(q.groupTableData || q.groupTableHtml);
     if (q.groupLabel || q.groupStem || q.groupFigure || safeGroupWordTbl) {
+      const grpImgHtml = q.groupFigure
+        ? `<div style="text-align:center;margin:4pt 0;">${await wordImgTag(q.groupFigure, q.groupFigureSize, limSet.figure)}</div>`
+        : "";
       grpHtml = `<div style="margin:10pt 0 6pt 0;padding:6pt 8pt;border-left:3px solid #334155;background:#f8fafc;">
         ${q.groupLabel ? `<div style="font-weight:bold;margin-bottom:3pt;">${escapeXmlHtml(q.groupLabel)}</div>` : ""}
         ${q.groupStem ? `<div style="margin-bottom:4pt;">${escapeXmlHtml(q.groupStem)}</div>` : ""}
-        ${q.groupFigure ? `<div style="text-align:center;margin:4pt 0;"><img src="${q.groupFigure}" style="max-width:14cm;max-height:8cm;" /></div>` : ""}
+        ${grpImgHtml}
         ${safeGroupWordTbl}
       </div>`;
     }
@@ -1358,27 +1627,36 @@ function downloadWordExam(includeAnswers = false) {
       ? `<span style="color:#1d4ed8;font-weight:bold;">( ${escapeXmlHtml(q.correct || " ")} )</span>`
       : `(　　)`;
     const figHtml = q.figure
-      ? `<div style="text-align:center;margin:5pt 0;"><img src="${q.figure}" style="max-width:10.5cm;max-height:5.5cm;width:auto;height:auto;" /></div>`
+      ? `<div style="text-align:center;margin:5pt 0;">${await wordImgTag(q.figure, q.figureSize, limSet.figure)}</div>`
       : "";
     const safeWordTbl = serializeTableDataForWord(q.tableData || q.tableHtml);
     const tblHtml = safeWordTbl ? `<div style="margin:6pt 0;">${safeWordTbl}</div>` : "";
     const hasOptFigs = Array.isArray(q.optionFigures) && q.optionFigures.some(Boolean);
     const allShort = !hasOptFigs && q.options.every(o => String(o || "").length <= 16);
-    const optsHtml = allShort
-      ? `<div style="margin:3pt 0 2pt 22pt;">${q.options.map((opt, idx) => `(${LETTERS[idx]})${escapeXmlHtml(opt)}`).join("　　")}</div>`
-      : q.options.map((opt, idx) => {
-          const optFig = q.optionFigures && q.optionFigures[idx]
-            ? `<div style="margin-top:3pt;"><img src="${q.optionFigures[idx]}" style="max-width:7cm;max-height:4.5cm;" /></div>`
-            : "";
-          return `<div style="margin:2pt 0 3pt 22pt;">(${LETTERS[idx]}) ${escapeXmlHtml(opt)}${optFig}</div>`;
-        }).join("");
-    return `${grpHtml}<div style="margin-bottom:9pt;page-break-inside:avoid;">
+    let optsHtml = "";
+    if (allShort) {
+      optsHtml = `<div style="margin:3pt 0 2pt 22pt;">${q.options.map((opt, idx) => `(${LETTERS[idx]})${escapeXmlHtml(opt)}`).join("　　")}</div>`;
+    } else {
+      const optParts = [];
+      for (let idx = 0; idx < q.options.length; idx++) {
+        const opt = q.options[idx];
+        const optSrc = q.optionFigures && q.optionFigures[idx];
+        const optSz = q.optionFigureSizes && q.optionFigureSizes[idx];
+        const optFig = optSrc
+          ? `<div style="margin-top:3pt;">${await wordImgTag(optSrc, optSz, limSet.option)}</div>`
+          : "";
+        optParts.push(`<div style="margin:2pt 0 3pt 22pt;">(${LETTERS[idx]}) ${escapeXmlHtml(opt)}${optFig}</div>`);
+      }
+      optsHtml = optParts.join("");
+    }
+    questionHtmlParts.push(`${grpHtml}<div style="margin-bottom:9pt;page-break-inside:avoid;">
       <div style="margin-bottom:3pt;"><b>${q.number}.</b> ${ansBracket} ${escapeXmlHtml(q.stem)}</div>
       ${figHtml}
       ${tblHtml}
       ${optsHtml}
-    </div>`;
-  }).join("");
+    </div>`);
+  }
+  const questionsHtml = questionHtmlParts.join("");
 
   let answerSectionHtml = "";
   if (includeAnswers) {
@@ -1399,7 +1677,6 @@ function downloadWordExam(includeAnswers = false) {
       </div>`;
   }
 
-  const twoCol = Boolean(id("examTwoColumnPrint")?.checked);
   const attachCard = !includeAnswers && Boolean(id("examAttachCard")?.checked);
   let attachedCardSectionHtml = "";
   if (attachCard) {
@@ -1544,9 +1821,9 @@ export function setupExamWorkflow() {
   const printWithAnsBtn = id("examPrintWithAnswers");
   if (printWithAnsBtn) printWithAnsBtn.onclick = () => printExam(true).catch(error => status(error.message, true));
   const dlWordBtn = id("examDownloadWord");
-  if (dlWordBtn) dlWordBtn.onclick = () => downloadWordExam(false);
+  if (dlWordBtn) dlWordBtn.onclick = () => downloadWordExam(false).catch(error => status(error.message, true));
   const dlWordAnsBtn = id("examDownloadWordWithAnswers");
-  if (dlWordAnsBtn) dlWordAnsBtn.onclick = () => downloadWordExam(true);
+  if (dlWordAnsBtn) dlWordAnsBtn.onclick = () => downloadWordExam(true).catch(error => status(error.message, true));
   id("examApplyVersion").onclick = applyVersion;
   id("examDetachVersion").onclick = () => {
     if (window.scannerExamBridge.hasRecords()) return status("請先完成目前這批讀卡，再解除試卷版本。", true);

@@ -8,13 +8,41 @@ function normalizeText(text) {
     .replace(/[０-９Ａ-Ｅａ-ｅ．]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
 }
 
-// 清除孤立頁碼行（例如分頁底部的單獨數字 1、2）與最上方滿分／姓名欄
+// 還原因直式分數換行被拆開的「分子／分母」行，並只清除位於句界／首尾的孤立頁碼行
 function stripNoiseLines(text) {
-  return text
-    .split("\n")
-    .filter(line => {
+  const lines = text.split("\n");
+  const merged = [];
+  for (let i = 0; i < lines.length; i++) {
+    const cur = lines[i].trim();
+    const prev = merged.length ? merged[merged.length - 1].trim() : "";
+    const next = i + 1 < lines.length ? lines[i + 1].trim() : "";
+    // 句中直式分數還原：如「密度的\n1\n3\n，今供給」或「密度的\n1\n3，今供給」→「密度的1/3，今供給」
+    const nextFrac = next.match(/^(\d{1,3})($|[，、。；：？?！!）)\s倍公克毫秒分小度的].*)$/);
+    if (/^\d{1,3}$/.test(cur) && prev && !/[。？?！!]$/.test(prev) && nextFrac) {
+      let tail = nextFrac[2];
+      i++;
+      if (!tail && i + 1 < lines.length) {
+        const afterNext = lines[i + 1].trim();
+        if (/^[，、。；：？?！!）)]/.test(afterNext)) {
+          tail = afterNext;
+          i++;
+        }
+      }
+      merged[merged.length - 1] = `${merged[merged.length - 1].trimEnd()}${cur}/${nextFrac[1]}${tail}`;
+      continue;
+    }
+    merged.push(lines[i]);
+  }
+  return merged
+    .filter((line, idx) => {
       const t = line.trim();
-      if (/^\d{1,2}$/.test(t)) return false;
+      if (!/^\d{1,2}$/.test(t)) return true;
+      const isEdge = idx === 0 || idx === merged.length - 1;
+      const prev = idx > 0 ? merged[idx - 1].trim() : "";
+      const next = idx + 1 < merged.length ? merged[idx + 1].trim() : "";
+      const prevEnded = !prev || /[。？?！!）)\]]$/.test(prev);
+      const nextNotMidFrac = !next || !/^[，、。；：？?！!）)\d倍公克毫秒分小度的]/.test(next);
+      if (isEdge || (prevEnded && nextNotMidFrac)) return false;
       return true;
     })
     .join("\n");
@@ -297,20 +325,31 @@ export function arrangeExam(input, target, random = Math.random) {
     const optFigs = Array.isArray(question.optionFigures)
       ? question.options.map((_, i) => question.optionFigures[i] || "")
       : question.options.map(() => "");
+    const optFigSizes = Array.isArray(question.optionFigureSizes)
+      ? question.options.map((_, i) => question.optionFigureSizes[i] || null)
+      : null;
     if (question.locked) {
-      return { ...question, options: [...question.options], optionFigures: optFigs };
+      const out = { ...question, options: [...question.options], optionFigures: optFigs };
+      if (optFigSizes) out.optionFigureSizes = optFigSizes;
+      return out;
     }
     const correct = positions.get(question.number);
     const from = LETTERS.indexOf(question.correct);
-    const pairs = question.options.map((text, idx) => ({ text, figure: optFigs[idx] || "" }));
+    const pairs = question.options.map((text, idx) => ({
+      text,
+      figure: optFigs[idx] || "",
+      size: optFigSizes ? optFigSizes[idx] : null
+    }));
     const distractors = shuffled(pairs.filter((_, index) => index !== from), random);
     distractors.splice(LETTERS.indexOf(correct), 0, pairs[from]);
-    return {
+    const out = {
       ...question,
       options: distractors.map(item => item.text),
       optionFigures: distractors.map(item => item.figure),
       correct
     };
+    if (optFigSizes) out.optionFigureSizes = distractors.map(item => item.size);
+    return out;
   });
 }
 
