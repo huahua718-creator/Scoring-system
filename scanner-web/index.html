@@ -3794,6 +3794,7 @@
         subject: sh && sh.isMainSheet ? evalType : (sh ? sh.subject : ""),
         examName: makeupMeta ? makeupMeta.examName : examName,
         examDate,
+        passScore: Number(document.getElementById("passScoreInput")?.value || 60),
         isMakeup,
         makeupCol,
         makeupMeta,

@@ -136,6 +136,48 @@ export async function publishCloudReview(report) {
   return { cloudToken: data.token, reviewUrl };
 }
 
+const SCORE_BUCKET_DEFS = [
+  { label: "0–39", test: s => s < 40 },
+  { label: "40–49", test: s => s >= 40 && s < 50 },
+  { label: "50–59", test: s => s >= 50 && s < 60 },
+  { label: "60–69", test: s => s >= 60 && s < 70 },
+  { label: "70–79", test: s => s >= 70 && s < 80 },
+  { label: "80–89", test: s => s >= 80 && s < 90 },
+  { label: "90–99", test: s => s >= 90 && s < 100 },
+  { label: "100", test: s => s >= 100 }
+];
+
+export function computeClassScoreStats(records, passScore = 60) {
+  const bySeat = new Map();
+  (Array.isArray(records) ? records : []).forEach((rec, idx) => {
+    if (!rec || rec.totalScore === null || rec.totalScore === undefined || rec.totalScore === "") return;
+    const score = Number(rec.totalScore);
+    if (!Number.isFinite(score)) return;
+    const key = rec.studentKey ? String(rec.studentKey) : (rec.seatNo ? String(rec.seatNo) : `row_${idx}`);
+    bySeat.set(key, score);
+  });
+  const scores = [...bySeat.values()].sort((a, b) => a - b);
+  const count = scores.length;
+  if (!count) return null;
+
+  const safePass = Number.isFinite(Number(passScore)) ? Math.max(0, Math.min(200, Number(passScore))) : 60;
+  const sum = scores.reduce((acc, s) => acc + s, 0);
+  const average = Math.round((sum / count) * 10) / 10;
+  const mid = Math.floor(count / 2);
+  const medianRaw = count % 2 === 1 ? scores[mid] : (scores[mid - 1] + scores[mid]) / 2;
+  const median = Math.round(medianRaw * 10) / 10;
+  const max = Math.round(scores[count - 1] * 10) / 10;
+  const min = Math.round(scores[0] * 10) / 10;
+  const passCount = scores.filter(s => s >= safePass).length;
+  const passRate = Math.round((passCount / count) * 1000) / 10;
+  const buckets = SCORE_BUCKET_DEFS.map(def => ({
+    label: def.label,
+    count: scores.filter(def.test).length
+  }));
+
+  return { count, average, median, max, min, passScore: safePass, passCount, passRate, buckets };
+}
+
 export function buildLocalReviewReport(setupData, records, examQuestions) {
   const choices = LETTERS;
   const allowed = new Map();
@@ -209,10 +251,12 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
   });
 
   const cls = setupData.className ? `${setupData.className}｜` : "";
+  const classStats = computeClassScoreStats(records, setupData.passScore ?? 60);
   return {
     title: `${cls}${setupData.examName || "逐題答題檢討"}`,
     date: setupData.examDate || "",
     count,
+    classStats,
     questions
   };
 }
@@ -321,6 +365,7 @@ async function generateStandaloneCloudReview() {
         targetTab: setupData.className || "",
         examName: setupData.examName || "逐題答題檢討",
         examDate: setupData.examDate || "",
+        passScore: setupData.passScore ?? 60,
         scoringRules: setupData.scoringRules || [],
         answerKey: setupData.answerKey || {},
         records: records.map(({ photoId, ...rec }) => rec),

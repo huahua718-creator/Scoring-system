@@ -793,11 +793,52 @@ function buildScannerReview_(payload) {
     }
   }
   const bySeat = new Map();
+  const scoreBySeat = new Map();
   (Array.isArray(payload.records) ? payload.records : []).forEach(record => {
     const seat = parseInt(String(record.seatNo || record.studentKey || "").trim(), 10);
-    if (seat > 0 && Number.isFinite(Number(record.totalScore))) bySeat.set(seat, record.answers || {});
+    const total = Number(record.totalScore);
+    if (seat > 0 && Number.isFinite(total)) {
+      bySeat.set(seat, record.answers || {});
+      scoreBySeat.set(seat, total);
+    }
   });
   const count = bySeat.size;
+  const scores = [...scoreBySeat.values()].sort((a, b) => a - b);
+  let classStats = null;
+  if (scores.length > 0) {
+    const rawPass = Number(payload.passScore);
+    const safePass = Number.isFinite(rawPass) ? Math.max(0, Math.min(200, rawPass)) : 60;
+    const sum = scores.reduce((acc, s) => acc + s, 0);
+    const average = Math.round((sum / scores.length) * 10) / 10;
+    const mid = Math.floor(scores.length / 2);
+    const medianRaw = scores.length % 2 === 1 ? scores[mid] : (scores[mid - 1] + scores[mid]) / 2;
+    const median = Math.round(medianRaw * 10) / 10;
+    const max = Math.round(scores[scores.length - 1] * 10) / 10;
+    const min = Math.round(scores[0] * 10) / 10;
+    const passCount = scores.filter(s => s >= safePass).length;
+    const passRate = Math.round((passCount / scores.length) * 1000) / 10;
+    const bucketDefs = [
+      { label: "0–39", test: s => s < 40 },
+      { label: "40–49", test: s => s >= 40 && s < 50 },
+      { label: "50–59", test: s => s >= 50 && s < 60 },
+      { label: "60–69", test: s => s >= 60 && s < 70 },
+      { label: "70–79", test: s => s >= 70 && s < 80 },
+      { label: "80–89", test: s => s >= 80 && s < 90 },
+      { label: "90–99", test: s => s >= 90 && s < 100 },
+      { label: "100", test: s => s >= 100 }
+    ];
+    classStats = {
+      count: scores.length,
+      average,
+      median,
+      max,
+      min,
+      passScore: safePass,
+      passCount,
+      passRate,
+      buckets: bucketDefs.map(d => ({ label: d.label, count: scores.filter(d.test).length }))
+    };
+  }
   const questions = [...allowed.values()].sort((a, b) => a.number - b.number).map(question => {
     const counts = [0, 0, 0, 0, 0];
     let blank = 0;
@@ -817,6 +858,7 @@ function buildScannerReview_(payload) {
     title: `${clsPrefix}${String(payload.examName || "答題檢討").trim()}`.slice(0, 200),
     date: /^\d{4}-\d{2}-\d{2}$/.test(payload.examDate) ? payload.examDate : "",
     count,
+    classStats,
     questions
   };
 }

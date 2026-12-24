@@ -5,162 +5,343 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="OMR 極速答案卡讀卡系統免登入大屏逐題答題檢討頁，支援錯題排行、題幹圖表檢視與手繪標註。">
+  <meta name="description" content="OMR 極速答案卡讀卡系統免登入大屏逐題答題檢討頁，支援懸浮可最小化工具列、全畫面手寫板書、錯題排行與班級分數區間分布長條圖。">
   <title>逐題答題檢討</title>
   <style>
     :root {
       --font-scale: 1;
+      --dock-top: 10px;
+      --dock-offset: 112px;
       font: 16px/1.45 system-ui, "Microsoft JhengHei", sans-serif;
       color: #152532;
-      background: #f1f5f9;
+      background: #e2e8f0;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; }
+    body { margin: 0; background: #e2e8f0; }
+    body.in-iframe { --dock-top: 46px; }
     [hidden] { display: none !important; }
-    main { max-width: 1680px; width: 100%; margin: auto; padding: clamp(.6rem, 1.8vw, 1.2rem); }
-    header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-    header { display: flex; flex-direction: column; align-items: flex-start; gap: .45rem; margin-bottom: .65rem; padding-right: min(260px, 32vw); }
-    body.in-iframe main { padding-top: 2.8rem; }
-    .head-info { width: 100%; }
-    h1 { font-size: clamp(1.1rem, 1.8vw, 1.5rem); margin: 0; overflow-wrap: anywhere; color: #0f172a; }
-    p { margin: .2rem 0; }
-    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; justify-content: flex-start; }
-    button, select {
-      font: inherit;
-      font-size: .9rem;
-      border: 1px solid #cbd5e1;
-      border-radius: .5rem;
-      color: #1e293b;
-      background: #fff;
-      padding: .36rem .68rem;
-      font-weight: 600;
-    }
-    button { cursor: pointer; transition: background .12s, border-color .12s; }
-    button:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
-    button:disabled { opacity: .4; cursor: default; }
-    button:focus-visible, select:focus-visible { outline: 3px solid #0284c7; }
-    .btn-primary { color: #fff; background: #0f766e; border-color: #0f766e; }
-    .btn-primary:hover:not(:disabled) { background: #115e59; }
-    .btn-tab.active { background: #1e293b; color: #fff; border-color: #1e293b; }
-    .btn-pen.active { background: #dc2626; color: #fff; border-color: #b91c1c; }
 
-    /* 快速題號膠囊列 */
+    /* =====================================================================
+       懸浮可最小化控制列（Floating Dock）
+    ===================================================================== */
+    #floatingDock {
+      position: fixed;
+      top: var(--dock-top);
+      left: 12px;
+      z-index: 80;
+      max-width: calc(100vw - 24px);
+      pointer-events: auto;
+    }
+    .dock-card {
+      background: rgba(15, 23, 42, .88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, .32);
+      border-radius: .85rem;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, .28);
+      padding: .5rem .7rem;
+      width: min(1160px, calc(100vw - 24px));
+    }
+    .dock-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .6rem;
+      margin-bottom: .4rem;
+    }
+    .dock-title-wrap {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: .25rem .6rem;
+      min-width: 0;
+    }
+    .dock-title-wrap h1 {
+      font-size: clamp(.95rem, 1.4vw, 1.18rem);
+      margin: 0;
+      color: #fff;
+      font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+    .dock-meta {
+      margin: 0;
+      font-size: .78rem;
+      color: #cbd5e1;
+      white-space: nowrap;
+    }
+    .dock-card button,
+    .dock-card select,
+    .dock-mini button {
+      font: inherit;
+      font-size: .8rem;
+      border: 1px solid rgba(203, 213, 225, .35);
+      border-radius: .45rem;
+      color: #f8fafc;
+      background: rgba(30, 41, 59, .9);
+      padding: .28rem .56rem;
+      font-weight: 700;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    .dock-card button,
+    .dock-mini button {
+      cursor: pointer;
+      transition: background .12s, border-color .12s, transform .08s;
+    }
+    .dock-card button:hover:not(:disabled),
+    .dock-mini button:hover:not(:disabled) {
+      background: rgba(51, 65, 85, .98);
+      border-color: #94a3b8;
+    }
+    .dock-card button:disabled,
+    .dock-mini button:disabled { opacity: .4; cursor: default; }
+    .dock-card button:focus-visible,
+    .dock-card select:focus-visible,
+    .dock-mini button:focus-visible { outline: 2.5px solid #38bdf8; }
+    .dock-card select { padding: .24rem .42rem; color: #f8fafc; background: #1e293b; }
+    .dock-card label { font-size: .78rem; color: #cbd5e1; display: inline-flex; align-items: center; gap: .25rem; }
+
+    .btn-primary {
+      color: #fff !important;
+      background: #0d9488 !important;
+      border-color: #14b8a6 !important;
+    }
+    .btn-primary:hover:not(:disabled) { background: #0f766e !important; }
+    .btn-tab.active {
+      background: #0284c7 !important;
+      border-color: #38bdf8 !important;
+      color: #fff !important;
+    }
+    .btn-pen.active {
+      background: #dc2626 !important;
+      border-color: #f87171 !important;
+      color: #fff !important;
+    }
+    .btn-min {
+      background: rgba(56, 189, 248, .18) !important;
+      border-color: rgba(56, 189, 248, .55) !important;
+      color: #e0f2fe !important;
+    }
+    .btn-min:hover { background: rgba(56, 189, 248, .32) !important; }
+
+    .dock-toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .32rem;
+    }
+    .dock-sep {
+      width: 1px;
+      height: 1.2rem;
+      background: rgba(148, 163, 184, .35);
+      margin: 0 .12rem;
+    }
+
+    /* 快速題號膠囊列（緊湊整合於懸浮列內） */
     .q-pills {
       display: flex;
       flex-wrap: wrap;
-      gap: .35rem;
-      margin: .6rem 0 .75rem;
+      gap: .25rem;
+      margin-top: .38rem;
+      padding-top: .36rem;
+      border-top: 1px solid rgba(148, 163, 184, .2);
+      max-height: 64px;
+      overflow-y: auto;
     }
     .q-pill {
-      min-width: 2.3rem;
-      padding: .24rem .5rem;
-      font-size: .82rem;
-      font-weight: 700;
-      border-radius: 999px;
-      border: 1.5px solid #cbd5e1;
-      background: #fff;
-      color: #334155;
+      min-width: 1.95rem;
+      padding: .16rem .38rem !important;
+      font-size: .74rem !important;
+      border-radius: 999px !important;
+      background: rgba(30, 41, 59, .85) !important;
+      color: #e2e8f0 !important;
+      border: 1px solid rgba(148, 163, 184, .35) !important;
     }
-    .q-pill.err-high { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
-    .q-pill.err-mid { background: #fffbeb; border-color: #fcd34d; color: #b45309; }
-    .q-pill.on-screen { border-color: #0284c7; box-shadow: inset 0 0 0 1px #0284c7; }
-    .q-pill.active { background: #0284c7; border-color: #0369a1; color: #fff; box-shadow: 0 2px 6px rgba(2,132,199,.35); }
+    .q-pill.err-high { background: rgba(185, 28, 28, .45) !important; border-color: #f87171 !important; color: #fee2e2 !important; }
+    .q-pill.err-mid { background: rgba(180, 83, 9, .45) !important; border-color: #fbbf24 !important; color: #fef3c7 !important; }
+    .q-pill.on-screen { border-color: #38bdf8 !important; box-shadow: inset 0 0 0 1px #38bdf8; }
+    .q-pill.active { background: #0284c7 !important; border-color: #7dd3fc !important; color: #fff !important; box-shadow: 0 0 0 1px #7dd3fc; }
+
+    .dock-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: .3rem;
+      padding: .24rem .5rem;
+      border-radius: .45rem;
+      border: 1px solid rgba(203, 213, 225, .35);
+      background: rgba(30, 41, 59, .9);
+      color: #f8fafc !important;
+      font-size: .8rem !important;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .dock-toggle input { width: .95rem; height: .95rem; margin: 0; accent-color: #38bdf8; cursor: pointer; }
+    .btn-dual.active {
+      background: #0284c7 !important;
+      border-color: #38bdf8 !important;
+      color: #fff !important;
+    }
 
     /* 畫筆工具列 */
     #penBar {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: .4rem;
-      background: #1e293b;
-      color: #f8fafc;
-      padding: .45rem .7rem;
-      border-radius: .65rem;
-      margin-bottom: .65rem;
-      font-size: .85rem;
+      gap: .3rem;
+      margin-top: .38rem;
+      padding-top: .36rem;
+      border-top: 1px solid rgba(148, 163, 184, .2);
+      font-size: .76rem;
+      color: #e2e8f0;
     }
-    #penBar button { padding: .26rem .6rem; font-size: .82rem; }
-    .pen-swatch.selected { outline: 2.5px solid #38bdf8; }
+    .pen-swatch.selected { outline: 2px solid #38bdf8; border-color: #38bdf8 !important; background: rgba(56, 189, 248, .22) !important; }
 
-    /* 雙欄左右輪流容器 */
-    .dual-stage {
+    /* 最小化膠囊 */
+    .dock-mini {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .28rem;
+      background: rgba(15, 23, 42, .86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, .38);
+      border-radius: 999px;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, .3);
+      padding: .26rem .42rem;
+      min-height: 40px;
+    }
+    .dock-mini button {
+      border-radius: 999px;
+      padding: .24rem .52rem;
+      font-size: .78rem;
+    }
+    .mini-badge {
+      font-size: .8rem;
+      font-weight: 800;
+      color: #e0f2fe;
+      padding: 0 .35rem;
+      white-space: nowrap;
+    }
+    #miniPenTools {
+      display: inline-flex;
+      align-items: center;
+      gap: .2rem;
+    }
+    #miniPenTools button { padding: .2rem .4rem; }
+
+    /* =====================================================================
+       主畫面區域（依懸浮列高度動態避讓，最小化後幾乎佔滿全螢幕）
+    ===================================================================== */
+    main {
+      max-width: 1920px;
+      width: 100%;
+      margin: 0 auto;
+      padding: calc(var(--dock-offset) + .35rem) clamp(.45rem, 1vw, .9rem) .7rem;
+      transition: padding-top .16s ease;
+    }
+    #loading {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: .85rem;
+      padding: 2rem;
+      text-align: center;
+      font-weight: 700;
+      color: #334155;
+      margin: 1rem auto;
+      max-width: 560px;
+    }
+
+    /* =====================================================================
+       單欄全畫面 ⇄ 左右雙欄輪流舞台 + 覆蓋全欄手寫畫布 + 大面積點陣書寫白板
+    ===================================================================== */
+    .stage-grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 1rem;
-      align-items: start;
+      gap: .75rem;
+      align-items: stretch;
     }
     .pane {
-      background: #fff;
-      border: 2px solid #cbd5e1;
-      border-radius: .9rem;
-      overflow: hidden;
-      box-shadow: 0 2px 10px rgba(15, 23, 42, .05);
-      transition: border-color .15s, box-shadow .15s;
-    }
-    .pane.is-active {
-      border-color: #0284c7;
-      box-shadow: 0 0 0 2px rgba(2, 132, 199, .18), 0 4px 14px rgba(2, 132, 199, .08);
-    }
-    @media (max-width: 899px) {
-      .pane:not(.is-active) { display: none; }
-    }
-    @media (min-width: 900px) {
-      .dual-stage {
-        grid-template-columns: 1fr 1fr;
-      }
-    }
-
-    .pane-header {
       display: flex;
+      flex-direction: column;
+      background: #fff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: .9rem;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, .08);
+      overflow: hidden;
+      min-height: calc(100vh - var(--dock-offset) - 1.1rem);
+      min-height: calc(100dvh - var(--dock-offset) - 1.1rem);
+    }
+    .pane-header {
+      display: none;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: .4rem;
-      background: #f8fafc;
-      border-bottom: 1px solid #e2e8f0;
-      padding: .48rem .75rem;
+      gap: .35rem;
+      background: #f1f5f9;
+      border-bottom: 1.5px solid #cbd5e1;
+      padding: .34rem .68rem;
       cursor: pointer;
     }
-    .pane.is-active .pane-header {
+    .stage-grid:not(.is-dual) #paneRight { display: none; }
+    .stage-grid.is-dual .pane-header { display: flex; }
+    .stage-grid.is-dual .pane.is-active {
+      border-color: #0284c7;
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, .18), 0 6px 20px rgba(2, 132, 199, .1);
+    }
+    .stage-grid.is-dual .pane.is-active .pane-header {
       background: #e0f2fe;
-      border-bottom-color: #bae6fd;
+      border-bottom-color: #7dd3fc;
+    }
+    @media (max-width: 899px) {
+      .stage-grid.is-dual .pane:not(.is-active) { display: none; }
+    }
+    @media (min-width: 900px) {
+      .stage-grid.is-dual { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .pane-title-wrap {
       display: flex;
       align-items: center;
-      gap: .4rem;
-      font-size: .88rem;
+      gap: .38rem;
+      font-size: .82rem;
       font-weight: 800;
       color: #334155;
     }
-    .pane.is-active .pane-title-wrap { color: #0369a1; }
+    .stage-grid.is-dual .pane.is-active .pane-title-wrap { color: #0369a1; }
     .pane-side-tag {
       display: inline-block;
-      padding: .1rem .45rem;
+      padding: .08rem .42rem;
       border-radius: 999px;
-      background: #e2e8f0;
-      color: #334155;
-      font-size: .78rem;
+      background: #cbd5e1;
+      color: #1e293b;
+      font-size: .74rem;
       font-weight: 800;
     }
-    .pane.is-active .pane-side-tag {
-      background: #0284c7;
-      color: #fff;
-    }
-    .pane-actions {
-      display: flex;
-      align-items: center;
-      gap: .35rem;
-      flex-wrap: wrap;
-    }
+    .stage-grid.is-dual .pane.is-active .pane-side-tag { background: #0284c7; color: #fff; }
+    .pane-actions { display: flex; align-items: center; gap: .28rem; }
     .pane-actions button {
-      padding: .24rem .55rem;
-      font-size: .8rem;
+      font: inherit;
+      font-size: .74rem;
+      font-weight: 700;
+      padding: .2rem .5rem;
+      border-radius: .42rem;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #1e293b;
+      cursor: pointer;
     }
+    .pane-actions button:disabled { opacity: .4; cursor: default; }
+    .pane-actions button.btn-primary { background: #0d9488; border-color: #0f766e; color: #fff; }
 
-    /* 單欄內容舞台與獨立畫布層 */
     .pane-stage {
       position: relative;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
       min-height: 280px;
     }
     .pane-stage.drawing-active {
@@ -187,95 +368,370 @@
       align-items: center;
       justify-content: center;
       text-align: center;
-      min-height: 280px;
+      flex: 1;
+      min-height: 240px;
       padding: 2rem 1.2rem;
       color: #64748b;
-      font-size: .95rem;
-      font-weight: 600;
+      font-size: .92rem;
+      font-weight: 700;
       gap: .35rem;
+      background-color: #fcfdff;
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 24px 24px;
     }
-    .pane-article {
-      padding: clamp(.75rem, 1.5vw, 1.2rem);
+    .pane-empty small { font-size: .8rem; font-weight: 500; color: #64748b; }
+
+    /* 題目區（精簡緊湊，盡量將高度留給教師手寫板書） */
+    .question-article {
+      position: relative;
+      z-index: 2;
+      padding: clamp(.6rem, 1.1vw, .95rem) clamp(.75rem, 1.5vw, 1.35rem) .5rem;
+      border-bottom: 1.5px dashed #cbd5e1;
+      background: #fff;
     }
-    .pane-article h2 {
-      margin: 0 0 .65rem;
-      font-size: calc(clamp(1rem, 1.22vw, 1.28rem) * var(--font-scale));
-      line-height: 1.42;
+    .group-box {
+      background: #f8fafc;
+      border-left: 3.5px solid #0f766e;
+      border-radius: .4rem;
+      padding: .4rem .65rem;
+      margin-bottom: .45rem;
+    }
+    .group-label { font-weight: 800; color: #0f766e; font-size: calc(.84rem * var(--font-scale)); margin-bottom: .15rem; }
+    .group-stem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(clamp(.88rem, 1.05vw, 1.04rem) * var(--font-scale)); line-height: 1.38; }
+
+    .stem-heading {
+      margin: 0 0 .45rem;
+      font-size: calc(clamp(1.02rem, 1.35vw, 1.38rem) * var(--font-scale));
+      line-height: 1.38;
+      font-weight: 750;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       color: #0f172a;
     }
-    .group-box {
-      background: #f8fafc;
-      border-left: 4px solid #0f766e;
-      border-radius: .45rem;
-      padding: .55rem .75rem;
-      margin-bottom: .7rem;
+    .stem-num-pill {
+      display: inline-block;
+      background: #0f172a;
+      color: #fff;
+      border-radius: .4rem;
+      padding: .05rem .45rem;
+      font-size: .86em;
+      font-weight: 800;
+      margin-right: .35rem;
+      vertical-align: baseline;
     }
-    .group-label { font-weight: 800; color: #0f766e; font-size: calc(.9rem * var(--font-scale)); margin-bottom: .22rem; }
-    .group-stem { white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(clamp(.9rem, 1.08vw, 1.08rem) * var(--font-scale)); }
-    .pane-figure {
+    .stem-err-pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: .04rem .45rem;
+      font-size: .78em;
+      font-weight: 800;
+      margin-right: .35rem;
+      background: #e2e8f0;
+      color: #334155;
+      vertical-align: baseline;
+    }
+    .stem-err-pill.high { background: #fee2e2; color: #b91c1c; }
+    .stem-err-pill.mid { background: #fef3c7; color: #b45309; }
+    .stem-err-pill.low { background: #dcfce7; color: #15803d; }
+
+    .stage-figure {
       display: block;
       max-width: 100%;
-      max-height: 30vh;
+      max-height: 26vh;
       object-fit: contain;
-      margin: .5rem auto;
+      margin: .35rem auto .45rem;
       cursor: zoom-in;
-      border-radius: .4rem;
+      border-radius: .35rem;
     }
-    .table-wrap { overflow-x: auto; margin: .5rem 0; }
+    .table-wrap { overflow-x: auto; margin: .35rem 0; }
     .table-wrap table {
       border-collapse: collapse;
       margin: 0 auto;
-      font-size: calc(clamp(.84rem, 1vw, .98rem) * var(--font-scale));
+      font-size: calc(clamp(.82rem, .98vw, .96rem) * var(--font-scale));
       background: #fff;
     }
-    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .24rem .5rem; text-align: center; }
+    .table-wrap td, .table-wrap th { border: 1px solid #334155; padding: .2rem .48rem; text-align: center; }
 
-    .options { display: grid; gap: .42rem; margin-block: .65rem; }
-    .choice {
+    /* 超精簡選項＋柔和百分比底色條 */
+    .options {
       display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: start;
-      gap: .5rem;
-      padding: .45rem .62rem;
-      border: 1.5px solid #e2e8f0;
-      border-radius: .55rem;
-      font-size: calc(clamp(.9rem, 1.1vw, 1.1rem) * var(--font-scale));
+      grid-template-columns: 1fr;
+      gap: .32rem;
+      margin-top: .35rem;
     }
-    .choice.is-correct { background: #ecfdf5; border-color: #10b981; }
-    .letter { font-weight: 800; color: #0f766e; }
-    .choice-text { overflow-wrap: anywhere; white-space: pre-wrap; }
-    .choice-text img { display: block; max-width: 100%; max-height: 16vh; object-fit: contain; margin-top: .32rem; border-radius: .35rem; cursor: zoom-in; }
-    .choice-stat { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; font-size: .88em; color: #334155; }
-    .bar { grid-column: 2 / -1; width: 100%; height: .36rem; border: 0; accent-color: #0284c7; }
-    .choice.is-correct .bar { accent-color: #10b981; }
-    .meta { color: #475569; font-size: .88rem; }
+    @media (min-width: 900px) {
+      .options.options-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .options.options-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 600px) and (max-width: 899px) {
+      .options.options-cols-4,
+      .options.options-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .choice {
+      --pct: 0%;
+      --bar-bg: #dbeafe;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .4rem;
+      padding: .28rem .52rem;
+      border: 1.5px solid #cbd5e1;
+      border-radius: .45rem;
+      font-size: calc(clamp(.86rem, 1.05vw, 1.04rem) * var(--font-scale));
+      line-height: 1.3;
+      background: linear-gradient(90deg, var(--bar-bg) var(--pct), #ffffff var(--pct));
+    }
+    .choice.is-correct {
+      --bar-bg: #a7f3d0;
+      border-color: #059669;
+      box-shadow: inset 0 0 0 1px rgba(5, 150, 105, .25);
+    }
+    .choice-main {
+      display: flex;
+      align-items: baseline;
+      gap: .35rem;
+      min-width: 0;
+      flex: 1;
+    }
+    .letter {
+      font-weight: 800;
+      color: #0f766e;
+      flex-shrink: 0;
+    }
+    .choice.is-correct .letter { color: #047857; }
+    .choice-text {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .choice-text img {
+      display: block;
+      max-width: 100%;
+      max-height: 14vh;
+      object-fit: contain;
+      margin-top: .25rem;
+      border-radius: .3rem;
+      cursor: zoom-in;
+    }
+    .choice-stat {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      font-size: .78em;
+      font-weight: 700;
+      color: #1e293b;
+      background: rgba(255, 255, 255, .82);
+      border: 1px solid rgba(148, 163, 184, .4);
+      border-radius: 999px;
+      padding: .05rem .42rem;
+      flex-shrink: 0;
+    }
+    .choice.is-correct .choice-stat {
+      background: rgba(236, 253, 245, .95);
+      border-color: #34d399;
+      color: #065f46;
+    }
+    .answer-meta {
+      margin: .34rem 0 0;
+      font-size: .78rem;
+      color: #475569;
+      font-weight: 600;
+    }
 
-    /* 全卷統計總表 */
+    /* 大面積教師手寫板書空白區 */
+    .writing-board {
+      position: relative;
+      flex: 1;
+      min-height: 46vh;
+      background-color: #fcfdff;
+      background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .writing-watermark {
+      position: absolute;
+      right: 16px;
+      bottom: 12px;
+      font-size: .78rem;
+      font-weight: 700;
+      color: rgba(100, 116, 139, .5);
+      pointer-events: none;
+      user-select: none;
+    }
+
+    /* =====================================================================
+       全卷統計總表與班級分數區間分布長條圖
+    ===================================================================== */
+    .stats-shell {
+      max-width: 1480px;
+      margin: 0 auto;
+      display: grid;
+      gap: .85rem;
+    }
     .summary-cards {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: .65rem;
-      margin-bottom: .9rem;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: .6rem;
     }
     .summary-card {
       background: #fff;
       border: 1px solid #cbd5e1;
       border-radius: .75rem;
-      padding: .75rem .9rem;
+      padding: .68rem .85rem;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, .04);
     }
-    .summary-card .k { font-size: .78rem; color: #64748b; font-weight: 700; }
-    .summary-card .v { font-size: 1.35rem; font-weight: 800; color: #0f172a; margin-top: .15rem; }
+    .summary-card.highlight {
+      background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
+      border-color: #7dd3fc;
+    }
+    .summary-card .k { font-size: .76rem; color: #64748b; font-weight: 700; }
+    .summary-card .v { font-size: 1.32rem; font-weight: 800; color: #0f172a; margin-top: .12rem; line-height: 1.25; }
+    .summary-card .sub { font-size: .75rem; color: #475569; margin-top: .12rem; }
+
+    /* 分數區間分布直式長條圖卡片 */
+    .score-dist-card {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: .85rem;
+      padding: .85rem 1rem 1rem;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, .04);
+    }
+    .score-dist-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .5rem;
+      margin-bottom: .75rem;
+    }
+    .score-dist-head h2 {
+      margin: 0;
+      font-size: 1rem;
+      color: #0f172a;
+    }
+    .score-dist-note {
+      font-size: .82rem;
+      font-weight: 700;
+      color: #334155;
+      background: #f1f5f9;
+      border-radius: 999px;
+      padding: .2rem .68rem;
+    }
+    .score-dist-chart {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: clamp(.35rem, 1vw, .8rem);
+      align-items: end;
+      min-height: 220px;
+      padding: .5rem .35rem .25rem;
+      border-bottom: 2px solid #94a3b8;
+      background: repeating-linear-gradient(
+        to top,
+        transparent 0,
+        transparent 49px,
+        #f1f5f9 49px,
+        #f1f5f9 50px
+      );
+    }
+    @media (max-width: 640px) {
+      .score-dist-chart { gap: .25rem; min-height: 185px; }
+    }
+    .dist-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      height: 195px;
+      position: relative;
+    }
+    .dist-col.pass-boundary::before {
+      content: "及格線";
+      position: absolute;
+      top: 0;
+      left: calc(clamp(.35rem, 1vw, .8rem) * -0.5 - 1px);
+      transform: translateX(-50%);
+      font-size: .66rem;
+      font-weight: 800;
+      color: #0f766e;
+      background: #ecfdf5;
+      border: 1px solid #6ee7b7;
+      border-radius: 4px;
+      padding: 0 3px;
+      white-space: nowrap;
+      z-index: 3;
+    }
+    .dist-col.pass-boundary::after {
+      content: "";
+      position: absolute;
+      top: 18px;
+      bottom: -2px;
+      left: calc(clamp(.35rem, 1vw, .8rem) * -0.5 - 1px);
+      border-left: 2px dashed #0d9488;
+      z-index: 2;
+    }
+    .dist-val {
+      font-size: .78rem;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: .25rem;
+      text-align: center;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+    .dist-val small {
+      display: block;
+      font-size: .68rem;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .dist-bar-track {
+      width: 100%;
+      max-width: 68px;
+      flex: 1;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .dist-bar {
+      width: 100%;
+      border-radius: .42rem .42rem 0 0;
+      min-height: 4px;
+      transition: height .28s ease;
+    }
+    .dist-bar.fail { background: linear-gradient(180deg, #f87171 0%, #dc2626 100%); }
+    .dist-bar.fail-near { background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%); }
+    .dist-bar.pass { background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%); }
+    .dist-bar.high { background: linear-gradient(180deg, #34d399 0%, #059669 100%); }
+    .dist-bar.empty { background: #e2e8f0; min-height: 3px; }
+    .score-dist-labels {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: clamp(.35rem, 1vw, .8rem);
+      padding: .35rem .35rem 0;
+      text-align: center;
+      font-size: .8rem;
+      font-weight: 800;
+      color: #334155;
+      font-variant-numeric: tabular-nums;
+    }
+    .score-dist-empty {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: .6rem;
+      padding: 1rem;
+      text-align: center;
+      color: #64748b;
+      font-size: .88rem;
+      font-weight: 600;
+    }
+
     .stats-table-box {
       background: #fff;
       border: 1px solid #cbd5e1;
       border-radius: .85rem;
       overflow-x: auto;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, .04);
     }
     .stats-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
-    .stats-table th { background: #f8fafc; color: #334155; font-weight: 800; padding: .55rem .5rem; border-bottom: 2px solid #cbd5e1; white-space: nowrap; }
-    .stats-table td { padding: .48rem .5rem; border-bottom: 1px solid #e2e8f0; text-align: center; font-variant-numeric: tabular-nums; }
+    .stats-table th { background: #f8fafc; color: #334155; font-weight: 800; padding: .52rem .48rem; border-bottom: 2px solid #cbd5e1; white-space: nowrap; }
+    .stats-table td { padding: .46rem .48rem; border-bottom: 1px solid #e2e8f0; text-align: center; font-variant-numeric: tabular-nums; }
     .stats-table tbody tr { cursor: pointer; }
     .stats-table tbody tr:hover { background: #f0f9ff; }
     .cell-correct { background: #ecfdf5; color: #047857; font-weight: 800; }
@@ -299,7 +755,7 @@
     }
     #imgLightbox img { max-width: 96vw; max-height: 92vh; object-fit: contain; background: #fff; border-radius: .6rem; padding: .35rem; }
 
-    .footer-credit { text-align: center; font-size: .82rem; color: #64748b; padding: .9rem 0 1.4rem; }
+    .footer-credit { text-align: center; font-size: .78rem; color: #64748b; padding: .5rem 0 1rem; }
     .footer-credit a { color: #0f766e; font-weight: 700; text-decoration: none; }
     .footer-credit a:hover { text-decoration: underline; }
 
@@ -311,8 +767,9 @@
       body > :not(#printAllSheet) { display: none !important; }
       #printAllSheet { display: block !important; font: 10.5pt/1.45 "Microsoft JhengHei", sans-serif; }
       #printAllSheet h1 { font-size: 15pt; text-align: center; margin: 0 0 6pt; }
-      #printAllSheet .p-meta { text-align: center; font-size: 9.5pt; color: #334155; margin-bottom: 10pt; }
-      #printAllSheet table.p-stats { width: 100%; border-collapse: collapse; font-size: 9pt; margin-bottom: 12pt; }
+      #printAllSheet .p-meta { text-align: center; font-size: 9.5pt; color: #334155; margin-bottom: 8pt; }
+      #printAllSheet .p-class-box { border: 1px solid #94a3b8; border-radius: 5pt; padding: 6pt 8pt; margin-bottom: 9pt; font-size: 9.5pt; background: #f8fafc; }
+      #printAllSheet table.p-stats { width: 100%; border-collapse: collapse; font-size: 9pt; margin-bottom: 10pt; }
       #printAllSheet table.p-stats th, #printAllSheet table.p-stats td { border: 1px solid #475569; padding: 3pt 4pt; text-align: center; }
       #printAllSheet .p-page-break { page-break-after: always; break-after: page; }
       #printAllSheet .p-q { break-inside: avoid; border: 1px solid #cbd5e1; border-radius: 6pt; padding: 8pt 10pt; margin-bottom: 9pt; }
@@ -322,56 +779,84 @@
       #printAllSheet .p-opt { margin: 2pt 0 2pt 12pt; font-size: 10pt; }
       #printAllSheet .p-opt.ok { font-weight: 700; color: #047857; }
     }
-    :fullscreen { background: #f1f5f9; overflow-y: auto; }
+    :fullscreen { background: #e2e8f0; overflow-y: auto; }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <div class="head-info">
-        <h1 id="title">逐題答題檢討</h1>
-        <p id="reportMeta" class="meta"></p>
+  <!-- 懸浮可最小化表頭控制列 -->
+  <div id="floatingDock" role="region" aria-label="檢討控制工具列">
+    <div id="dockExpanded" class="dock-card">
+      <div class="dock-top-row">
+        <div class="dock-title-wrap">
+          <h1 id="title">逐題答題檢討</h1>
+          <p id="reportMeta" class="dock-meta"></p>
+        </div>
+        <button type="button" id="btnDockMinimize" class="btn-min" title="最小化工具列（快捷鍵 M）">➖ 最小化</button>
       </div>
-      <div class="toolbar">
-        <button type="button" id="tabQuestion" class="btn-tab active">📖 雙欄檢討</button>
-        <button type="button" id="tabStats" class="btn-tab">📊 全卷統計報表</button>
+
+      <div class="dock-toolbar">
+        <button type="button" id="tabQuestion" class="btn-tab active">📖 題目檢討</button>
+        <button type="button" id="tabStats" class="btn-tab">📊 統計報表</button>
+        <label class="dock-toggle" title="勾選切換為左右雙欄輪流檢討，取消為單欄全畫面">
+          <input type="checkbox" id="toggleDualMode"> 雙欄檢討
+        </label>
+        <span class="dock-sep" aria-hidden="true"></span>
+        <button type="button" id="previous">◀ 上一題</button>
+        <button type="button" id="next">下一題 ▶</button>
+        <label for="sortSelect">排序 <select id="sortSelect">
+          <option value="number">依題號順序</option>
+          <option value="wrong">依錯誤率（高→低）</option>
+        </select></label>
+        <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
+        <button type="button" id="showCorrect" class="btn-primary" aria-pressed="false">顯示正解</button>
+        <span class="dock-sep" aria-hidden="true"></span>
         <button type="button" id="fontDown" title="縮小字體">A-</button>
         <button type="button" id="fontUp" title="放大字體">A+</button>
-        <button type="button" id="togglePen" class="btn-pen">✏️ 畫筆標註</button>
-        <button type="button" id="exportPdf">📄 匯出 PDF</button>
+        <button type="button" id="togglePen" class="btn-pen">✏️ 畫筆</button>
+        <button type="button" id="exportPdf">📄 PDF</button>
         <button type="button" id="fullscreen" hidden>⛶ 全螢幕</button>
       </div>
-    </header>
 
+      <div id="questionPills" class="q-pills" aria-label="快速切換題號" hidden></div>
+
+      <div id="penBar" hidden>
+        <span>✏️ 板書模式：</span>
+        <button type="button" class="pen-swatch selected" data-color="#ef4444" data-width="3.5" data-alpha="1">🔴 紅</button>
+        <button type="button" class="pen-swatch" data-color="#2563eb" data-width="3.5" data-alpha="1">🔵 藍</button>
+        <button type="button" class="pen-swatch" data-color="#16a34a" data-width="3.5" data-alpha="1">🟢 綠</button>
+        <button type="button" class="pen-swatch" data-color="#facc15" data-width="18" data-alpha="0.36">🟡 螢光</button>
+        <button type="button" id="penClear">🧹 清除</button>
+        <button type="button" id="penDone">✕ 結束</button>
+      </div>
+    </div>
+
+    <div id="dockMinimized" class="dock-mini" hidden>
+      <button type="button" id="btnDockExpand" class="btn-min" title="展開控制列（快捷鍵 M）">☰ 展開</button>
+      <button type="button" id="miniPrev" title="上一題">◀</button>
+      <span id="miniBadge" class="mini-badge">第 — 題</span>
+      <button type="button" id="miniNext" title="下一題">▶</button>
+      <button type="button" id="miniReveal" class="btn-primary" aria-pressed="false">✓ 正解</button>
+      <button type="button" id="miniPen" class="btn-pen" title="切換畫筆標註">✏️</button>
+      <span id="miniPenTools" hidden>
+        <button type="button" class="pen-swatch selected" data-color="#ef4444" data-width="3.5" data-alpha="1" title="紅筆">🔴</button>
+        <button type="button" class="pen-swatch" data-color="#2563eb" data-width="3.5" data-alpha="1" title="藍筆">🔵</button>
+        <button type="button" class="pen-swatch" data-color="#16a34a" data-width="3.5" data-alpha="1" title="綠筆">🟢</button>
+        <button type="button" class="pen-swatch" data-color="#facc15" data-width="18" data-alpha="0.36" title="螢光筆">🟡</button>
+        <button type="button" id="miniClear" title="清除目前畫面批註">🧹</button>
+      </span>
+      <button type="button" id="miniTabToggle" title="切換統計報表／題目檢討">📊</button>
+      <button type="button" id="miniDualToggle" class="btn-dual" title="切換單欄／雙欄檢討">◫ 單欄</button>
+    </div>
+  </div>
+
+  <main>
     <p id="loading" role="status">正在載入檢討資料…</p>
 
     <section id="reviewContent" hidden>
-      <!-- 逐題雙欄檢討檢視 -->
+      <!-- 單欄全畫面 ⇄ 雙欄輪流檢討＋大面積書寫區 -->
       <div id="questionView">
-        <nav aria-label="切換題目">
-          <button type="button" id="previous">◀ 上一題</button>
-          <button type="button" id="next">下一題 ▶</button>
-          <label for="sortSelect">排序 <select id="sortSelect">
-            <option value="number">依題號順序</option>
-            <option value="wrong">依錯誤率（高→低）</option>
-          </select></label>
-          <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
-          <button type="button" id="showCorrect" class="btn-primary" aria-pressed="false">顯示正解</button>
-        </nav>
-
-        <div id="questionPills" class="q-pills" aria-label="快速切換題號"></div>
-
-        <div id="penBar" hidden>
-          <span>✏️ 標註模式（可直接於左、右兩欄書寫）：</span>
-          <button type="button" class="pen-swatch selected" data-color="#ef4444" data-width="3.5" data-alpha="1">🔴 紅筆</button>
-          <button type="button" class="pen-swatch" data-color="#2563eb" data-width="3.5" data-alpha="1">🔵 藍筆</button>
-          <button type="button" class="pen-swatch" data-color="#facc15" data-width="16" data-alpha="0.38">🟡 螢光筆</button>
-          <button type="button" id="penClear">🧹 清除全部標註</button>
-          <button type="button" id="penDone">✕ 結束畫筆</button>
-        </div>
-
-        <div class="dual-stage" id="dualStage">
-          <!-- 左欄 -->
+        <div class="stage-grid" id="stageGrid">
+          <!-- 左欄（單欄模式為主畫面） -->
           <section class="pane is-active" id="paneLeft" data-side="left" aria-label="左側檢討欄">
             <div class="pane-header" id="paneHeaderLeft">
               <div class="pane-title-wrap">
@@ -385,26 +870,29 @@
             </div>
             <div class="pane-stage" id="paneStageLeft">
               <canvas class="pane-canvas" id="drawCanvasLeft"></canvas>
-              <div class="pane-empty" id="paneEmptyLeft">
+              <div class="pane-empty" id="paneEmptyLeft" hidden>
                 <div>左側檢討欄</div>
               </div>
-              <article class="pane-article" id="paneArticleLeft" hidden>
+              <article class="question-article" id="paneArticleLeft">
                 <div class="group-box" id="groupBoxLeft" hidden>
                   <div class="group-label" id="groupLabelLeft"></div>
                   <div class="group-stem" id="groupStemLeft"></div>
-                  <img class="pane-figure" id="groupFigureLeft" hidden alt="題組共用圖">
+                  <img class="stage-figure" id="groupFigureLeft" hidden alt="題組共用圖">
                   <div class="table-wrap" id="groupTableLeft" hidden></div>
                 </div>
-                <h2 id="stemLeft" tabindex="-1"></h2>
-                <img class="pane-figure" id="figureLeft" hidden alt="題目圖表">
+                <h2 class="stem-heading" id="stemHeadingLeft" tabindex="-1"></h2>
+                <img class="stage-figure" id="figureLeft" hidden alt="題目圖表">
                 <div class="table-wrap" id="tableBoxLeft" hidden></div>
                 <div class="options" id="optionsLeft"></div>
-                <p class="meta" id="answerMetaLeft" role="status"></p>
+                <p class="answer-meta" id="answerMetaLeft" role="status"></p>
               </article>
+              <div class="writing-board" id="writingBoardLeft" aria-label="教師手寫板書區">
+                <span class="writing-watermark">教師手寫板書區</span>
+              </div>
             </div>
           </section>
 
-          <!-- 右欄 -->
+          <!-- 右欄（僅於雙欄模式顯示） -->
           <section class="pane" id="paneRight" data-side="right" aria-label="右側檢討欄">
             <div class="pane-header" id="paneHeaderRight">
               <div class="pane-title-wrap">
@@ -420,49 +908,63 @@
               <canvas class="pane-canvas" id="drawCanvasRight"></canvas>
               <div class="pane-empty" id="paneEmptyRight">
                 <div>下一題將顯示於右側</div>
-                <div class="meta">點擊上方「下一題 ▶」或題號，左右欄會輪流更新並自動清除該欄批註</div>
+                <small>點擊「下一題 ▶」或題號，左右欄會輪流更新並自動清除該欄批註</small>
               </div>
-              <article class="pane-article" id="paneArticleRight" hidden>
+              <article class="question-article" id="paneArticleRight" hidden>
                 <div class="group-box" id="groupBoxRight" hidden>
                   <div class="group-label" id="groupLabelRight"></div>
                   <div class="group-stem" id="groupStemRight"></div>
-                  <img class="pane-figure" id="groupFigureRight" hidden alt="題組共用圖">
+                  <img class="stage-figure" id="groupFigureRight" hidden alt="題組共用圖">
                   <div class="table-wrap" id="groupTableRight" hidden></div>
                 </div>
-                <h2 id="stemRight" tabindex="-1"></h2>
-                <img class="pane-figure" id="figureRight" hidden alt="題目圖表">
+                <h2 class="stem-heading" id="stemHeadingRight" tabindex="-1"></h2>
+                <img class="stage-figure" id="figureRight" hidden alt="題目圖表">
                 <div class="table-wrap" id="tableBoxRight" hidden></div>
                 <div class="options" id="optionsRight"></div>
-                <p class="meta" id="answerMetaRight" role="status"></p>
+                <p class="answer-meta" id="answerMetaRight" role="status"></p>
               </article>
+              <div class="writing-board" id="writingBoardRight" hidden aria-label="教師手寫板書區">
+                <span class="writing-watermark">教師手寫板書區</span>
+              </div>
             </div>
           </section>
         </div>
       </div>
 
-      <!-- 全卷統計總表檢視 -->
+      <!-- 全卷統計總表與班級成績分布長條圖 -->
       <div id="statsView" hidden>
-        <div id="summaryCards" class="summary-cards"></div>
-        <div class="stats-table-box">
-          <table class="stats-table">
-            <thead>
-              <tr>
-                <th>題號</th>
-                <th>正解</th>
-                <th>答對率</th>
-                <th>錯誤率</th>
-                <th>A</th>
-                <th>B</th>
-                <th>C</th>
-                <th>D</th>
-                <th>E</th>
-                <th>未作答</th>
-              </tr>
-            </thead>
-            <tbody id="statsTableBody"></tbody>
-          </table>
+        <div class="stats-shell">
+          <div id="summaryCards" class="summary-cards"></div>
+
+          <section id="scoreDistCard" class="score-dist-card" aria-labelledby="scoreDistTitle">
+            <div class="score-dist-head">
+              <h2 id="scoreDistTitle">📊 班級分數區間分布（長條圖）</h2>
+              <span id="scoreDistNote" class="score-dist-note"></span>
+            </div>
+            <div id="scoreDistChartWrap"></div>
+          </section>
+
+          <div class="stats-table-box">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th>題號</th>
+                  <th>正解</th>
+                  <th>答對率</th>
+                  <th>錯誤率</th>
+                  <th>A</th>
+                  <th>B</th>
+                  <th>C</th>
+                  <th>D</th>
+                  <th>E</th>
+                  <th>未作答</th>
+                </tr>
+              </thead>
+              <tbody id="statsTableBody"></tbody>
+            </table>
+          </div>
+          <p class="answer-meta">💡 提示：點擊表格任一題即可直接跳轉至該題「全畫面檢討」畫面（綠底為正解、紅底為最多人誤選項目）。</p>
         </div>
-        <p class="meta" style="margin-top:.5rem;">💡 提示：點擊表格任一題即可直接跳轉至該題「雙欄檢討」畫面（綠底為正解、紅底為最多人誤選項目）。</p>
       </div>
     </section>
   </main>

@@ -4,20 +4,24 @@ import { renderSafeTableElement } from "./table-safe.mjs";
 const id = name => document.getElementById(name);
 const cap = side => side === "left" ? "Left" : "Right";
 const otherSide = side => side === "left" ? "right" : "left";
+const DUAL_MODE_LS_KEY = "omr_review_dual_mode";
 
 let report;
 let displayQuestions = [];
+let dualMode = false;
 const panes = {
   left: { index: -1, reveal: false },
   right: { index: -1, reveal: false }
 };
 let activeSide = "left";
+let currentView = "question";
+let dockMinimized = false;
 let fontScale = 1;
 let penActive = false;
 let penColor = "#ef4444";
 let penWidth = 3.5;
 let penAlpha = 1;
-let canvasObserver = null;
+let layoutObserver = null;
 
 const select = id("questionSelect");
 const sortSelect = id("sortSelect");
@@ -39,17 +43,34 @@ function openLightbox(src) {
   id("imgLightbox").hidden = false;
 }
 
-function setFontScale(next) {
-  fontScale = Math.max(0.72, Math.min(1.45, Math.round(next * 100) / 100));
-  document.documentElement.style.setProperty("--font-scale", String(fontScale));
+function syncDockOffset() {
+  const dock = id("floatingDock");
+  if (!dock) return;
+  const inIframe = document.body.classList.contains("in-iframe");
+  const topPx = inIframe ? 46 : 10;
+  const rect = dock.getBoundingClientRect();
+  const offset = Math.max(48, Math.ceil(topPx + rect.height));
+  document.documentElement.style.setProperty("--dock-offset", `${offset}px`);
+}
+
+function setDockMinimized(min) {
+  dockMinimized = Boolean(min);
+  id("dockExpanded").hidden = dockMinimized;
+  id("dockMinimized").hidden = !dockMinimized;
   requestAnimationFrame(() => {
-    syncPaneCanvasSize("left");
-    syncPaneCanvasSize("right");
+    syncDockOffset();
+    syncAllCanvasSizes();
   });
 }
 
+function setFontScale(next) {
+  fontScale = Math.max(0.72, Math.min(1.45, Math.round(next * 100) / 100));
+  document.documentElement.style.setProperty("--font-scale", String(fontScale));
+  requestAnimationFrame(syncAllCanvasSizes);
+}
+
 /* =========================================================================
-   1. 雙欄獨立觸控／滑鼠標註畫布（尺寸變更保留筆跡、逐段繪製支援螢光筆）
+   1. 單／雙欄獨立觸控／滑鼠手寫畫布（涵蓋題目與下方大面積空白板書區）
    ========================================================================= */
 function syncPaneCanvasSize(side) {
   const suffix = cap(side);
@@ -64,7 +85,6 @@ function syncPaneCanvasSize(side) {
   const targetH = Math.max(1, Math.round(rect.height * dpr));
   if (canvas.width === targetW && canvas.height === targetH) return;
 
-  // 若畫布原本有筆跡且尺寸改變（例如字體縮放、圖片載入或展開正解），先備份再貼回
   let backup = null;
   if (canvas.width > 0 && canvas.height > 0 && canvas.dataset.hasInk === "1") {
     backup = document.createElement("canvas");
@@ -86,6 +106,11 @@ function syncPaneCanvasSize(side) {
   }
 }
 
+function syncAllCanvasSizes() {
+  syncPaneCanvasSize("left");
+  if (dualMode) syncPaneCanvasSize("right");
+}
+
 function clearPaneCanvas(side) {
   const canvas = id(`drawCanvas${cap(side)}`);
   if (!canvas) return;
@@ -99,7 +124,7 @@ function clearPaneCanvas(side) {
 
 function clearAllCanvases() {
   clearPaneCanvas("left");
-  clearPaneCanvas("right");
+  if (dualMode) clearPaneCanvas("right");
 }
 
 function setPenMode(active) {
@@ -110,12 +135,24 @@ function setPenMode(active) {
     const stage = id(`paneStage${suffix}`);
     if (canvas) canvas.classList.toggle("drawing-active", penActive);
     if (stage) stage.classList.toggle("drawing-active", penActive);
-    if (penActive) syncPaneCanvasSize(side);
   });
-  const btn = id("togglePen");
-  const bar = id("penBar");
-  if (btn) btn.classList.toggle("active", penActive);
-  if (bar) bar.hidden = !penActive;
+  if (penActive) syncAllCanvasSizes();
+
+  id("togglePen")?.classList.toggle("active", penActive);
+  id("miniPen")?.classList.toggle("active", penActive);
+  id("penBar").hidden = !penActive;
+  id("miniPenTools").hidden = !penActive;
+  requestAnimationFrame(syncDockOffset);
+}
+
+function selectSwatch(btn) {
+  const color = btn.dataset.color || "#ef4444";
+  penColor = color;
+  penWidth = Number(btn.dataset.width || 3.5);
+  penAlpha = Number(btn.dataset.alpha || 1);
+  document.querySelectorAll(".pen-swatch").forEach(b => {
+    b.classList.toggle("selected", b.dataset.color === color);
+  });
 }
 
 function bindCanvasDrawing(side) {
@@ -125,7 +162,7 @@ function bindCanvasDrawing(side) {
   let activePointerId = null;
   let lastPos = null;
 
-  const getPos = (e) => {
+  const getPos = e => {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
@@ -141,7 +178,6 @@ function bindCanvasDrawing(side) {
     const pos = getPos(e);
     lastPos = pos;
 
-    // 單點也能留下圓點標記
     const ctx = canvas.getContext("2d");
     ctx.save();
     ctx.globalAlpha = penAlpha;
@@ -175,7 +211,7 @@ function bindCanvasDrawing(side) {
     canvas.dataset.hasInk = "1";
   });
 
-  const endStroke = (e) => {
+  const endStroke = e => {
     if (!drawing) return;
     if (activePointerId !== null && e.pointerId !== activePointerId) return;
     try { canvas.releasePointerCapture(e.pointerId); } catch {}
@@ -197,54 +233,55 @@ function setupDrawCanvases() {
   bindCanvasDrawing("right");
 
   document.querySelectorAll(".pen-swatch").forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll(".pen-swatch").forEach(b => b.classList.remove("selected"));
-      btn.classList.add("selected");
-      penColor = btn.dataset.color || "#ef4444";
-      penWidth = Number(btn.dataset.width || 3.5);
-      penAlpha = Number(btn.dataset.alpha || 1);
-    };
+    btn.onclick = () => selectSwatch(btn);
   });
   id("penClear").onclick = clearAllCanvases;
+  id("miniClear").onclick = clearAllCanvases;
   id("penDone").onclick = () => setPenMode(false);
-  id("paneClearLeft").onclick = (e) => { e.stopPropagation(); clearPaneCanvas("left"); };
-  id("paneClearRight").onclick = (e) => { e.stopPropagation(); clearPaneCanvas("right"); };
+  id("paneClearLeft").onclick = e => { e.stopPropagation(); clearPaneCanvas("left"); };
+  id("paneClearRight").onclick = e => { e.stopPropagation(); clearPaneCanvas("right"); };
 
   if (typeof ResizeObserver === "function") {
-    canvasObserver = new ResizeObserver(entries => {
+    layoutObserver = new ResizeObserver(entries => {
       entries.forEach(entry => {
-        if (entry.target.id === "paneStageLeft") syncPaneCanvasSize("left");
+        if (entry.target.id === "floatingDock") syncDockOffset();
+        else if (entry.target.id === "paneStageLeft") syncPaneCanvasSize("left");
         else if (entry.target.id === "paneStageRight") syncPaneCanvasSize("right");
       });
     });
-    const sl = id("paneStageLeft"), sr = id("paneStageRight");
-    if (sl) canvasObserver.observe(sl);
-    if (sr) canvasObserver.observe(sr);
+    const dock = id("floatingDock");
+    const sl = id("paneStageLeft");
+    const sr = id("paneStageRight");
+    if (dock) layoutObserver.observe(dock);
+    if (sl) layoutObserver.observe(sl);
+    if (sr) layoutObserver.observe(sr);
   }
   window.addEventListener("resize", () => {
-    syncPaneCanvasSize("left");
-    syncPaneCanvasSize("right");
+    syncDockOffset();
+    syncAllCanvasSizes();
   });
 }
 
 /* =========================================================================
-   2. 雙欄狀態、排序、快速題號膠囊與左右輪流渲染
+   2. 單欄全畫面 ⇄ 雙欄輪流狀態、快速題號膠囊與精簡選項百分比條
    ========================================================================= */
 function renderPills() {
   const pillsBox = id("questionPills");
   if (!pillsBox) return;
   const activeIdx = panes[activeSide].index;
-  const otherIdx = panes[otherSide(activeSide)].index;
+  const otherIdx = dualMode ? panes[otherSide(activeSide)].index : -1;
   pillsBox.replaceChildren(...displayQuestions.map((q, idx) => {
     const errRate = q.wrong !== null && report.count ? percent(q.wrong) : 0;
     const cls = ["q-pill"];
     if (errRate >= 50) cls.push("err-high");
     else if (errRate >= 25) cls.push("err-mid");
     if (idx === activeIdx) cls.push("active");
-    else if (idx === otherIdx) cls.push("on-screen");
+    else if (dualMode && idx === otherIdx) cls.push("on-screen");
     const btn = node("button", cls.join(" "), `${q.number}`);
     btn.type = "button";
-    const where = idx === activeIdx ? "（目前焦點）" : (idx === otherIdx ? "（顯示於另一欄）" : "");
+    const where = dualMode
+      ? (idx === activeIdx ? "（目前焦點）" : (idx === otherIdx ? "（顯示於另一欄）" : ""))
+      : "";
     btn.title = `第 ${q.number} 題` + (q.wrong !== null && report.count ? `（錯 ${errRate}%）` : "") + where;
     btn.onclick = () => move(idx);
     return btn;
@@ -255,17 +292,46 @@ function updateNavControls() {
   const state = panes[activeSide];
   const activeQ = state.index >= 0 ? displayQuestions[state.index] : null;
   if (activeQ) select.value = state.index;
-  id("previous").disabled = state.index <= 0;
-  id("next").disabled = state.index < 0 || state.index >= displayQuestions.length - 1;
 
-  const revealButton = id("showCorrect");
-  revealButton.disabled = !activeQ || !activeQ.correct;
-  revealButton.textContent = state.reveal ? "隱藏正解" : "顯示正解";
-  revealButton.setAttribute("aria-pressed", String(state.reveal));
+  const prevDisabled = state.index <= 0;
+  const nextDisabled = state.index < 0 || state.index >= displayQuestions.length - 1;
+  id("previous").disabled = prevDisabled;
+  id("next").disabled = nextDisabled;
+  id("miniPrev").disabled = prevDisabled;
+  id("miniNext").disabled = nextDisabled;
 
-  id("paneLeft")?.classList.toggle("is-active", activeSide === "left");
-  id("paneRight")?.classList.toggle("is-active", activeSide === "right");
+  const revealDisabled = !activeQ || !activeQ.correct;
+  const revealBtn = id("showCorrect");
+  revealBtn.disabled = revealDisabled;
+  revealBtn.textContent = state.reveal ? "隱藏正解" : "顯示正解";
+  revealBtn.setAttribute("aria-pressed", String(state.reveal));
+
+  const miniRevealBtn = id("miniReveal");
+  miniRevealBtn.disabled = revealDisabled;
+  miniRevealBtn.textContent = state.reveal ? "隱藏" : "✓ 正解";
+  miniRevealBtn.setAttribute("aria-pressed", String(state.reveal));
+
+  id("miniBadge").textContent = currentView === "stats"
+    ? "統計報表"
+    : (activeQ ? `第 ${activeQ.number} 題` : "第 — 題");
+  id("miniTabToggle").textContent = currentView === "stats" ? "📖" : "📊";
+
+  id("paneLeft")?.classList.toggle("is-active", !dualMode || activeSide === "left");
+  id("paneRight")?.classList.toggle("is-active", dualMode && activeSide === "right");
   renderPills();
+}
+
+function pickOptionGridClass(question, isDual) {
+  const visibleCount = question.options.length || 0;
+  const hasOptFigs = Array.isArray(question.optionFigures) && question.optionFigures.some(Boolean);
+  if (hasOptFigs || visibleCount === 0) return "options-cols-1";
+  const maxLen = Math.max(...question.options.map(o => String(o || "").length), 0);
+  if (isDual) {
+    return maxLen <= 14 ? "options-cols-2" : "options-cols-1";
+  }
+  if (visibleCount <= 4 && maxLen <= 12) return "options-cols-4";
+  if (maxLen <= 34) return "options-cols-2";
+  return "options-cols-1";
 }
 
 function renderPane(side) {
@@ -275,12 +341,14 @@ function renderPane(side) {
 
   const emptyEl = id(`paneEmpty${suffix}`);
   const articleEl = id(`paneArticle${suffix}`);
+  const boardEl = id(`writingBoard${suffix}`);
   const badgeEl = id(`paneBadge${suffix}`);
   const revealBtn = id(`paneReveal${suffix}`);
 
   if (!question) {
     if (emptyEl) emptyEl.hidden = false;
     if (articleEl) articleEl.hidden = true;
+    if (boardEl) boardEl.hidden = true;
     if (badgeEl) badgeEl.textContent = side === "left" ? "等待題目" : "等待下一題";
     if (revealBtn) {
       revealBtn.disabled = true;
@@ -293,6 +361,7 @@ function renderPane(side) {
 
   if (emptyEl) emptyEl.hidden = true;
   if (articleEl) articleEl.hidden = false;
+  if (boardEl) boardEl.hidden = false;
   if (badgeEl) badgeEl.textContent = `第 ${question.number} 題`;
   if (revealBtn) {
     revealBtn.disabled = !question.correct;
@@ -303,75 +372,121 @@ function renderPane(side) {
   const gTblEl = renderSafeTableElement(question.groupTableData || question.groupTableHtml);
   const hasGroup = Boolean(question.groupLabel || question.groupStem || question.groupFigure || gTblEl);
   const groupBox = id(`groupBox${suffix}`);
-  if (groupBox) {
-    groupBox.hidden = !hasGroup;
-    id(`groupLabel${suffix}`).textContent = question.groupLabel || "";
-    id(`groupStem${suffix}`).textContent = question.groupStem || "";
-    const gFig = id(`groupFigure${suffix}`);
-    gFig.hidden = !question.groupFigure;
-    if (question.groupFigure) {
-      gFig.src = question.groupFigure;
-      gFig.onclick = (e) => { e.stopPropagation(); openLightbox(question.groupFigure); };
-    } else gFig.removeAttribute("src");
-    const gTbl = id(`groupTable${suffix}`);
-    gTbl.hidden = !gTblEl;
-    gTbl.replaceChildren(...(gTblEl ? [gTblEl] : []));
-  }
+  groupBox.hidden = !hasGroup;
+  id(`groupLabel${suffix}`).textContent = question.groupLabel || "";
+  id(`groupStem${suffix}`).textContent = question.groupStem || "";
+  const gFig = id(`groupFigure${suffix}`);
+  gFig.hidden = !question.groupFigure;
+  if (question.groupFigure) {
+    gFig.src = question.groupFigure;
+    gFig.onclick = e => { e.stopPropagation(); openLightbox(question.groupFigure); };
+  } else gFig.removeAttribute("src");
+  const gTbl = id(`groupTable${suffix}`);
+  gTbl.hidden = !gTblEl;
+  gTbl.replaceChildren(...(gTblEl ? [gTblEl] : []));
 
-  const errBadge = question.wrong !== null && report.count ? `（錯 ${percent(question.wrong)}%）` : "";
-  id(`stem${suffix}`).textContent = `第 ${question.number} 題${errBadge}${question.stem ? "｜" + question.stem : "｜未匯入題幹"}`;
+  const heading = id(`stemHeading${suffix}`);
+  heading.replaceChildren();
+  heading.append(node("span", "stem-num-pill", `第 ${question.number} 題`));
+  const isBonus = question.correct === "*";
+  if (isBonus) {
+    heading.append(node("span", "stem-err-pill low", "送分"));
+  } else if (question.wrong !== null && report.count) {
+    const errRate = percent(question.wrong);
+    const errCls = errRate >= 50 ? "high" : (errRate >= 25 ? "mid" : "low");
+    heading.append(node("span", `stem-err-pill ${errCls}`, `錯 ${errRate}%`));
+  }
+  heading.append(document.createTextNode(question.stem || "未匯入題幹"));
+
   const figure = id(`figure${suffix}`);
   figure.hidden = !question.figure;
   if (question.figure) {
     figure.src = question.figure;
-    figure.onclick = (e) => { e.stopPropagation(); openLightbox(question.figure); };
+    figure.onclick = e => { e.stopPropagation(); openLightbox(question.figure); };
   } else figure.removeAttribute("src");
 
-  const tableBox = id(`tableBox${suffix}`);
   const tblEl = renderSafeTableElement(question.tableData || question.tableHtml);
-  if (tableBox) {
-    tableBox.hidden = !tblEl;
-    tableBox.replaceChildren(...(tblEl ? [tblEl] : []));
-  }
+  const tableBox = id(`tableBox${suffix}`);
+  tableBox.hidden = !tblEl;
+  tableBox.replaceChildren(...(tblEl ? [tblEl] : []));
 
   const options = id(`options${suffix}`);
+  options.className = `options ${pickOptionGridClass(question, dualMode)}`;
   options.replaceChildren();
   question.counts.forEach((count, i) => {
     if (i >= question.options.length && !count) return;
     const letter = LETTERS[i];
+    const pct = percent(count);
     const isCorrect = state.reveal && question.correct === letter;
     const row = node("div", "choice" + (isCorrect ? " is-correct" : ""));
-    const choice = question.options[i] || (question.stem ? "原卷無此選項" : "");
+    row.style.setProperty("--pct", `${Math.max(0, Math.min(100, pct))}%`);
+
+    const mainWrap = node("div", "choice-main");
+    mainWrap.append(node("span", "letter", `(${letter})`));
+    const choiceText = node("span", "choice-text");
+    const labelStr = (question.options[i] || (question.stem ? "原卷無此選項" : "")) + (isCorrect ? " ✓" : "");
+    if (labelStr) choiceText.append(document.createTextNode(labelStr));
     const optFig = Array.isArray(question.optionFigures) ? question.optionFigures[i] : "";
-    const choiceBody = node("span", "choice-text");
-    const textPart = choice + (isCorrect ? " ✓ 正解" : "");
-    if (textPart) choiceBody.append(document.createTextNode(textPart));
     if (optFig) {
       const img = node("img", "");
       img.src = optFig;
       img.alt = `選項 ${letter} 圖`;
-      img.onclick = (e) => { e.stopPropagation(); openLightbox(optFig); };
-      choiceBody.append(img);
+      img.onclick = e => { e.stopPropagation(); openLightbox(optFig); };
+      choiceText.append(img);
     }
-    const bar = node("progress", "bar");
-    bar.max = report.count || 1;
-    bar.value = count;
-    bar.setAttribute("aria-label", `選擇 ${letter} 的人數`);
-    row.append(
-      node("span", "letter", letter),
-      choiceBody,
-      node("span", "choice-stat", `${count} 人（${percent(count)}%）`),
-      bar
-    );
+    mainWrap.append(choiceText);
+
+    const statPill = node("span", "choice-stat", `${count}人 ${pct}%`);
+    statPill.setAttribute("aria-label", `選擇 ${letter} 共 ${count} 人，佔 ${pct}%`);
+    row.append(mainWrap, statPill);
     options.append(row);
   });
 
-  id(`answerMeta${suffix}`).textContent = `未作答 ${question.blank} 人（${percent(question.blank)}%）` +
-    (state.reveal && question.correct === "*"
+  id(`answerMeta${suffix}`).textContent =
+    `未作答 ${question.blank} 人（${percent(question.blank)}%）` +
+    (state.reveal && isBonus
       ? "　·　🎁 本題送分（全體給分）"
       : (state.reveal && question.wrong !== null ? `　·　答錯（含未作答）${question.wrong} 人（${percent(question.wrong)}%）` : ""));
 
   requestAnimationFrame(() => syncPaneCanvasSize(side));
+}
+
+function setDualMode(enabled, save = true) {
+  const next = Boolean(enabled);
+  const changed = next !== dualMode;
+  dualMode = next;
+  if (save) {
+    try { localStorage.setItem(DUAL_MODE_LS_KEY, dualMode ? "1" : "0"); } catch {}
+  }
+
+  const chk = id("toggleDualMode");
+  if (chk) chk.checked = dualMode;
+  const miniBtn = id("miniDualToggle");
+  if (miniBtn) {
+    miniBtn.classList.toggle("active", dualMode);
+    miniBtn.textContent = dualMode ? "◫ 雙欄" : "◫ 單欄";
+  }
+  id("stageGrid")?.classList.toggle("is-dual", dualMode);
+
+  if (changed && report) {
+    if (!dualMode) {
+      // 雙欄切回單欄：保留目前焦點題目至左欄，清除右欄
+      if (activeSide === "right" && panes.right.index >= 0) {
+        panes.left = { ...panes.right };
+        clearPaneCanvas("left");
+      }
+      panes.right = { index: -1, reveal: false };
+      clearPaneCanvas("right");
+      activeSide = "left";
+    }
+    renderPane("left");
+    renderPane("right");
+    updateNavControls();
+  }
+  requestAnimationFrame(() => {
+    syncDockOffset();
+    syncAllCanvasSizes();
+  });
 }
 
 function applySort(mode) {
@@ -389,54 +504,124 @@ function applySort(mode) {
   panes.left = { index: displayQuestions.length ? 0 : -1, reveal: false };
   panes.right = { index: -1, reveal: false };
   activeSide = "left";
-  clearAllCanvases();
+  clearPaneCanvas("left");
+  clearPaneCanvas("right");
   renderPane("left");
   renderPane("right");
   updateNavControls();
+  requestAnimationFrame(syncDockOffset);
 }
 
 function focusPane(side) {
+  if (!dualMode) return;
   if (panes[side].index < 0 || activeSide === side) return;
   activeSide = side;
   updateNavControls();
 }
 
 function toggleReveal(side) {
-  if (panes[side].index < 0) return;
-  activeSide = side;
-  panes[side].reveal = !panes[side].reveal;
-  renderPane(side);
+  const target = side || activeSide;
+  if (panes[target].index < 0) return;
+  activeSide = target;
+  panes[target].reveal = !panes[target].reveal;
+  renderPane(target);
   updateNavControls();
 }
 
 function move(next) {
   if (next < 0 || next >= displayQuestions.length) return;
+  if (currentView !== "question") switchView("question");
   if (next === panes[activeSide].index) return;
 
-  // 若目標題目已顯示在另一欄，直接切換焦點至該欄（保留批註不誤清）
+  if (!dualMode) {
+    panes.left = { index: next, reveal: false };
+    activeSide = "left";
+    clearPaneCanvas("left");
+    renderPane("left");
+    updateNavControls();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+
+  // 雙欄模式：若目標題已在另一欄，直接切換焦點不誤清筆跡；否則左右輪流更新
   const alt = otherSide(activeSide);
   if (panes[alt].index === next) {
     activeSide = alt;
     updateNavControls();
     return;
   }
-
-  // 左右輪流顯示，並僅清除即將被替換那一欄的批註
-  const targetSide = alt;
-  panes[targetSide] = { index: next, reveal: false };
-  activeSide = targetSide;
-  clearPaneCanvas(targetSide);
-  renderPane(targetSide);
+  panes[alt] = { index: next, reveal: false };
+  activeSide = alt;
+  clearPaneCanvas(alt);
+  renderPane(alt);
   updateNavControls();
   if (window.innerWidth < 900) {
-    id(`stem${cap(targetSide)}`)?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    id(`stemHeading${cap(alt)}`)?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 }
 
 /* =========================================================================
-   3. 全卷作答統計總表
+   3. 班級成績統計卡片、分數區間長條圖分布與逐題統計總表
    ========================================================================= */
+function renderScoreDistribution(cs) {
+  const noteEl = id("scoreDistNote");
+  const wrapEl = id("scoreDistChartWrap");
+  if (!wrapEl) return;
+
+  if (!cs || !Array.isArray(cs.buckets) || !cs.buckets.length) {
+    if (noteEl) noteEl.textContent = "舊版資料無班級分數明細";
+    wrapEl.replaceChildren(
+      node("div", "score-dist-empty", "這份檢討頁建立於舊版（未含班級分數分布統計）。重新在讀卡系統產生檢討頁即可顯示班級平均與分數區間長條圖。")
+    );
+    return;
+  }
+
+  if (noteEl) {
+    noteEl.textContent = `平均 ${cs.average} 分　·　中位數 ${cs.median} 分　·　及格標準 ${cs.passScore} 分`;
+  }
+
+  const maxCount = Math.max(1, ...cs.buckets.map(b => b.count || 0));
+  const chart = node("div", "score-dist-chart");
+  const labels = node("div", "score-dist-labels");
+
+  cs.buckets.forEach((b, idx) => {
+    const cnt = Number(b.count) || 0;
+    const pct = cs.count ? Math.round((cnt * 1000) / cs.count) / 10 : 0;
+    const heightPct = cnt > 0 ? Math.max(6, Math.round((cnt / maxCount) * 100)) : 0;
+
+    const startScore = parseInt(String(b.label).split(/[–\-]/)[0], 10);
+    let barCls = "dist-bar";
+    if (cnt === 0) barCls += " empty";
+    else if (Number.isFinite(startScore) && startScore < cs.passScore) {
+      barCls += startScore >= cs.passScore - 10 ? " fail-near" : " fail";
+    } else if (Number.isFinite(startScore) && startScore >= 90) {
+      barCls += " high";
+    } else {
+      barCls += " pass";
+    }
+
+    const col = node("div", "dist-col");
+    if (idx > 0 && cs.passScore === 60 && String(b.label).startsWith("60")) {
+      col.classList.add("pass-boundary");
+    }
+    const val = node("div", "dist-val");
+    val.append(document.createTextNode(`${cnt} 人`));
+    val.append(node("small", "", `${pct}%`));
+    const track = node("div", "dist-bar-track");
+    const bar = node("div", barCls);
+    bar.style.height = cnt > 0 ? `${heightPct}%` : "3px";
+    bar.title = `${b.label} 分：${cnt} 人（${pct}%）`;
+    track.append(bar);
+    col.append(val, track);
+    chart.append(col);
+
+    labels.append(node("div", "", `${b.label} 分`));
+  });
+
+  wrapEl.replaceChildren(chart, labels);
+}
+
 function renderStatsOverview() {
   const qs = [...report.questions].sort((a, b) => a.number - b.number);
   const scoredQs = qs.filter(q => q.wrong !== null && report.count > 0);
@@ -448,17 +633,30 @@ function renderStatsOverview() {
     ? hardest.map(q => `Q${q.number} (${percent(q.wrong)}%)`).join("、")
     : "—";
 
-  const cards = [
-    { k: "作答人數", v: `${report.count} 人` },
-    { k: "測驗題數", v: `${qs.length} 題` },
-    { k: "全卷平均答對率", v: scoredQs.length ? `${avgCorrectRate}%` : "—" },
-    { k: "錯誤率前三名", v: hardestText }
-  ];
+  const cs = report.classStats || null;
+  const cards = [];
+  if (cs) {
+    cards.push(
+      { k: "班級平均分數", v: `${cs.average} 分`, sub: `共 ${cs.count} 份有效成績`, hi: true },
+      { k: "最高 / 最低分", v: `${cs.max} / ${cs.min}`, sub: `中位數 ${cs.median} 分` },
+      { k: `及格人數（≥${cs.passScore}）`, v: `${cs.passCount} 人`, sub: `及格率 ${cs.passRate}%` }
+    );
+  } else {
+    cards.push({ k: "作答人數", v: `${report.count} 人`, sub: `測驗共 ${qs.length} 題` });
+  }
+  cards.push(
+    { k: "全卷平均答對率", v: scoredQs.length ? `${avgCorrectRate}%` : "—", sub: `作答 ${report.count} 人 · ${qs.length} 題` },
+    { k: "錯誤率前三名", v: hardestText, sub: "點擊下方列可跳轉檢討" }
+  );
+
   id("summaryCards").replaceChildren(...cards.map(c => {
-    const box = node("div", "summary-card");
+    const box = node("div", "summary-card" + (c.hi ? " highlight" : ""));
     box.append(node("div", "k", c.k), node("div", "v", c.v));
+    if (c.sub) box.append(node("div", "sub", c.sub));
     return box;
   }));
+
+  renderScoreDistribution(cs);
 
   const tbody = id("statsTableBody");
   tbody.replaceChildren(...qs.map(q => {
@@ -503,23 +701,52 @@ function renderStatsOverview() {
 }
 
 function switchView(mode) {
-  const isStats = mode === "stats";
+  currentView = mode === "stats" ? "stats" : "question";
+  const isStats = currentView === "stats";
   id("questionView").hidden = isStats;
   id("statsView").hidden = !isStats;
+  id("questionPills").hidden = isStats;
   id("tabQuestion").classList.toggle("active", !isStats);
   id("tabStats").classList.toggle("active", isStats);
   if (isStats) setPenMode(false);
+  updateNavControls();
+  requestAnimationFrame(() => {
+    syncDockOffset();
+    if (!isStats) syncAllCanvasSizes();
+  });
 }
 
 /* =========================================================================
-   4. 一鍵匯出／列印「全卷統計總表＋逐題檢討 PDF」
+   4. 一鍵匯出／列印「班級統計摘要＋分數分布＋逐題檢討 PDF」
    ========================================================================= */
 async function exportFullPdf() {
   if (!report) return;
   const sheet = id("printAllSheet");
   const qs = [...displayQuestions];
-  const title = node("h1", "", `${report.title}｜作答統計與逐題檢討`);
+  const title = node("h1", "", `${report.title}｜班級成績統計與逐題檢討`);
   const meta = node("div", "p-meta", [report.date, `${report.count} 份答卷`, `共 ${qs.length} 題`].filter(Boolean).join("　·　"));
+
+  const statsNodes = [title, meta];
+  if (report.classStats) {
+    const cs = report.classStats;
+    const summaryBox = node("div", "p-class-box",
+      `班級平均：${cs.average} 分　｜　中位數：${cs.median} 分　｜　最高 / 最低：${cs.max} / ${cs.min} 分　｜　及格（≥${cs.passScore}）：${cs.passCount} 人（${cs.passRate}%）`
+    );
+    const distTbl = node("table", "p-stats");
+    const headRow = document.createElement("tr");
+    const valRow = document.createElement("tr");
+    cs.buckets.forEach(b => {
+      headRow.append(node("th", "", `${b.label} 分`));
+      const pct = cs.count ? Math.round((b.count * 1000) / cs.count) / 10 : 0;
+      valRow.append(node("td", "", `${b.count} 人 (${pct}%)`));
+    });
+    const thead = document.createElement("thead");
+    thead.append(headRow);
+    const tbody = document.createElement("tbody");
+    tbody.append(valRow);
+    distTbl.append(thead, tbody);
+    statsNodes.push(summaryBox, distTbl);
+  }
 
   const tbl = node("table", "p-stats");
   tbl.innerHTML = `<thead><tr><th>題號</th><th>正解</th><th>錯誤率</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>未作答</th></tr></thead>`;
@@ -533,9 +760,10 @@ async function exportFullPdf() {
     tb.append(tr);
   });
   tbl.append(tb);
+  statsNodes.push(tbl);
 
   const statsPage = node("div", "p-page-break");
-  statsPage.append(title, meta, tbl);
+  statsPage.append(...statsNodes);
 
   const paperTitle = node("h1", "", `${report.title}｜原卷（含答案與作答統計）`);
   const qBlocks = qs.map(q => {
@@ -596,6 +824,14 @@ async function exportFullPdf() {
 }
 
 async function start() {
+  const inIframe = window.self !== window.top;
+  if (inIframe) document.body.classList.add("in-iframe");
+  try {
+    dualMode = localStorage.getItem(DUAL_MODE_LS_KEY) === "1";
+  } catch { dualMode = false; }
+  setDualMode(dualMode, false);
+  syncDockOffset();
+
   try {
     const params = new URLSearchParams(location.hash.slice(1));
     const cloudToken = params.get("cloud");
@@ -618,19 +854,28 @@ async function start() {
     if (!response.ok || !data.success) throw new Error(data.message || "無法取得這份檢討。");
     report = data.review;
     id("title").textContent = report.title;
-    id("reportMeta").textContent = [report.date, `${report.count} 份答卷`, `共 ${report.questions.length} 題`].filter(Boolean).join("　·　");
+    const avgMeta = report.classStats ? `平均 ${report.classStats.average} 分` : "";
+    id("reportMeta").textContent = [report.date, `${report.count} 份答卷`, `共 ${report.questions.length} 題`, avgMeta].filter(Boolean).join("　·　");
     if (!report.questions.length) {
       id("loading").textContent = "這次測驗沒有可顯示的題目。";
       return;
     }
 
+    id("btnDockMinimize").onclick = () => setDockMinimized(true);
+    id("btnDockExpand").onclick = () => setDockMinimized(false);
+    id("toggleDualMode").onchange = e => setDualMode(e.target.checked);
+    id("miniDualToggle").onclick = () => setDualMode(!dualMode);
+
     id("previous").onclick = () => move(panes[activeSide].index - 1);
     id("next").onclick = () => move(panes[activeSide].index + 1);
+    id("miniPrev").onclick = () => move(panes[activeSide].index - 1);
+    id("miniNext").onclick = () => move(panes[activeSide].index + 1);
     select.onchange = () => move(Number(select.value));
     if (sortSelect) sortSelect.onchange = () => applySort(sortSelect.value);
     id("showCorrect").onclick = () => toggleReveal(activeSide);
-    id("paneRevealLeft").onclick = (e) => { e.stopPropagation(); toggleReveal("left"); };
-    id("paneRevealRight").onclick = (e) => { e.stopPropagation(); toggleReveal("right"); };
+    id("miniReveal").onclick = () => toggleReveal(activeSide);
+    id("paneRevealLeft").onclick = e => { e.stopPropagation(); toggleReveal("left"); };
+    id("paneRevealRight").onclick = e => { e.stopPropagation(); toggleReveal("right"); };
     id("paneHeaderLeft").onclick = () => focusPane("left");
     id("paneHeaderRight").onclick = () => focusPane("right");
     id("paneArticleLeft").onclick = () => { if (!penActive) focusPane("left"); };
@@ -638,9 +883,14 @@ async function start() {
 
     id("tabQuestion").onclick = () => switchView("question");
     id("tabStats").onclick = () => switchView("stats");
+    id("miniTabToggle").onclick = () => switchView(currentView === "stats" ? "question" : "stats");
     id("fontDown").onclick = () => setFontScale(fontScale - 0.1);
     id("fontUp").onclick = () => setFontScale(fontScale + 0.1);
     id("togglePen").onclick = () => setPenMode(!penActive);
+    id("miniPen").onclick = () => {
+      if (currentView !== "question") switchView("question");
+      setPenMode(!penActive);
+    };
     id("exportPdf").onclick = () => exportFullPdf();
     id("imgLightbox").onclick = () => { id("imgLightbox").hidden = true; };
 
@@ -650,12 +900,11 @@ async function start() {
     addEventListener("keydown", event => {
       if (event.target.matches?.("select, input, textarea")) return;
       if (event.key === "ArrowLeft") move(panes[activeSide].index - 1);
-      if (event.key === "ArrowRight") move(panes[activeSide].index + 1);
-      if (event.key === "Escape") id("imgLightbox").hidden = true;
+      else if (event.key === "ArrowRight") move(panes[activeSide].index + 1);
+      else if (event.key === "Escape") id("imgLightbox").hidden = true;
+      else if (event.key === "m" || event.key === "M") setDockMinimized(!dockMinimized);
     });
 
-    const inIframe = window.self !== window.top;
-    if (inIframe) document.body.classList.add("in-iframe");
     if (!inIframe && document.fullscreenEnabled && document.documentElement.requestFullscreen) {
       id("fullscreen").hidden = false;
       id("fullscreen").onclick = async () => {
@@ -665,13 +914,18 @@ async function start() {
         } catch {}
       };
       document.addEventListener("fullscreenchange", () => {
-        id("fullscreen").textContent = document.fullscreenElement ? "離開全螢幕" : "⛶ 全螢幕";
+        id("fullscreen").textContent = document.fullscreenElement ? "離開" : "⛶ 全螢幕";
       });
     }
 
+    id("questionPills").hidden = false;
     applySort(sortSelect ? sortSelect.value : "number");
     id("loading").hidden = true;
     id("reviewContent").hidden = false;
+    requestAnimationFrame(() => {
+      syncDockOffset();
+      syncAllCanvasSizes();
+    });
   } catch (error) {
     id("loading").textContent = error.message || "無法載入檢討資料。";
   }

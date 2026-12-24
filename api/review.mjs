@@ -27,11 +27,42 @@ function sanitizeReviewQuestion(q) {
   };
 }
 
+function sanitizeClassStats(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const count = Math.max(0, Math.min(2000, parseInt(raw.count, 10) || 0));
+  if (!count) return null;
+  const clampNum = (v, lo, hi, digits = 1) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    const clamped = Math.max(lo, Math.min(hi, n));
+    const factor = 10 ** digits;
+    return Math.round(clamped * factor) / factor;
+  };
+  const buckets = Array.isArray(raw.buckets)
+    ? raw.buckets.slice(0, 12).map(b => ({
+        label: String(b?.label || "").trim().slice(0, 20),
+        count: Math.max(0, Math.min(2000, parseInt(b?.count, 10) || 0))
+      })).filter(b => b.label)
+    : [];
+  return {
+    count,
+    average: clampNum(raw.average, 0, 200, 1),
+    median: clampNum(raw.median, 0, 200, 1),
+    max: clampNum(raw.max, 0, 200, 1),
+    min: clampNum(raw.min, 0, 200, 1),
+    passScore: clampNum(raw.passScore ?? 60, 0, 200, 1),
+    passCount: Math.max(0, Math.min(count, parseInt(raw.passCount, 10) || 0)),
+    passRate: clampNum(raw.passRate, 0, 100, 1),
+    buckets
+  };
+}
+
 function sanitizeReviewPayload(review) {
   return {
     title: String(review.title || "逐題答題檢討").trim().slice(0, 120),
     date: String(review.date || "").trim().slice(0, 20),
     count: Math.max(0, parseInt(review.count, 10) || 0),
+    classStats: sanitizeClassStats(review.classStats),
     questions: (Array.isArray(review.questions) ? review.questions : []).slice(0, 40).map(sanitizeReviewQuestion)
   };
 }
