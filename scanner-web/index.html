@@ -2,24 +2,150 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OMR 極速答案卡讀卡系統｜免費手機線上讀卡・試卷選項重排・大屏檢討</title>
+  <meta name="description" content="免費免登入的線上 OMR 答案卡讀卡系統！支援手機鏡頭即時極速讀卡、40題 A4 答案卡 PDF 下載、Word/PDF 試卷匯入與選項隨機重排、雙工作表 Excel 匯出、跨裝置 6 碼試卷接力、免登入大屏逐題檢討，並可串接 Google 試算表成績系統。">
+  <meta name="keywords" content="OMR讀卡, 答案卡讀卡, 手機讀卡, 線上閱卷, 免費OMR, 答案卡下載, 試卷選項重排, 老師批改工具, 國中段考讀卡, 高中模擬考讀卡, 大屏檢討, 成績系統, OpenCV讀卡">
+  <meta name="author" content="華爸的數位魔法">
+  <meta name="application-name" content="OMR 極速答案卡讀卡系統">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <link rel="canonical" href="https://omr.huabamagic.com/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://omr.huabamagic.com/">
+  <link rel="alternate" hreflang="x-default" href="https://omr.huabamagic.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:site_name" content="OMR 極速答案卡讀卡系統 · 華爸的數位魔法">
+  <meta property="og:url" content="https://omr.huabamagic.com/">
+  <meta property="og:title" content="OMR 極速答案卡讀卡系統｜免費手機線上讀卡・試卷選項重排・大屏檢討">
+  <meta property="og:description" content="免安裝、免登入即可使用！手機鏡頭極速批改 OMR 答案卡，支援 40 題答案卡下載、Word/PDF 試卷重排、Excel 統計匯出與教室大屏逐題檢討。">
+  <meta property="og:image" content="https://omr.huabamagic.com/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="OMR 極速答案卡讀卡系統：手機鏡頭即時讀卡、試卷選項重排、40題答案卡下載與教室大屏檢討">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="OMR 極速答案卡讀卡系統｜免費手機線上讀卡・試卷選項重排・大屏檢討">
+  <meta name="twitter:description" content="免安裝、免登入即可使用！手機鏡頭極速批改 OMR 答案卡，支援 40 題答案卡下載、Word/PDF 試卷重排、Excel 統計匯出與教室大屏逐題檢討。">
+  <meta name="twitter:image" content="https://omr.huabamagic.com/og-image.png">
+  <meta name="twitter:image:alt" content="OMR 極速答案卡讀卡系統：手機鏡頭即時讀卡、試卷選項重排、40題答案卡下載與教室大屏檢討">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="OMR 讀卡">
-  <link rel="apple-touch-icon" href="./icons/omr-192.png">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/omr-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="/icons/omr-192.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/omr-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/icons/omr-512.png">
   <link rel="manifest" href="./manifest.json">
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin>
+  <link rel="preconnect" href="https://docs.opencv.org" crossorigin>
+  <link rel="dns-prefetch" href="https://cdn.sheetjs.com">
   <link rel="stylesheet" href="./exam.css">
-  <title>OMR 極速答案卡讀卡系統｜華爸的數位工具</title>
-  <meta name="description" content="用手機掃描 OMR 答案卡，自動計分、分析試題，並匯出 Excel 或 CSV。支援獨立使用及成績系統連線。">
-  <link rel="canonical" href="https://omr.huabamagic.com/">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="zh_TW">
-  <meta property="og:title" content="OMR 極速答案卡讀卡系統｜華爸的數位工具">
-  <meta property="og:description" content="用手機掃描 OMR 答案卡，自動計分、分析試題，並匯出 Excel 或 CSV。支援獨立使用及成績系統連線。">
-  <meta property="og:url" content="https://omr.huabamagic.com/">
-  <meta property="og:image" content="https://omr.huabamagic.com/icons/omr-512.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://omr.huabamagic.com/#website",
+        "name": "OMR 極速答案卡讀卡系統",
+        "url": "https://omr.huabamagic.com/",
+        "inLanguage": "zh-Hant",
+        "publisher": {
+          "@type": "Organization",
+          "name": "華爸的數位魔法",
+          "url": "https://huahua-tools-portal.vercel.app/"
+        }
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://omr.huabamagic.com/#webapp",
+        "name": "OMR 極速答案卡讀卡系統",
+        "url": "https://omr.huabamagic.com/",
+        "description": "免費免登入的線上 OMR 答案卡讀卡系統！支援手機鏡頭即時極速讀卡、40題 A4 答案卡 PDF 下載、Word/PDF 試卷匯入與選項隨機重排、雙工作表 Excel 匯出、跨裝置 6 碼試卷接力、免登入大屏逐題檢討，並可串接 Google 試算表成績系統。",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "iOS, Android, Windows, macOS, Web",
+        "browserRequirements": "Requires JavaScript, HTML5 Canvas, and Camera API",
+        "inLanguage": "zh-Hant",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "TWD"
+        },
+        "image": "https://omr.huabamagic.com/og-image.png",
+        "featureList": [
+          "OpenCV.js 手機鏡頭即時讀卡",
+          "40題 A4 答案卡 PDF 免費下載",
+          "Word/PDF 試卷匯入與選項隨機重排",
+          "學生卷與教師解答卷雙版本輸出",
+          "跨裝置 6 碼試卷接力與 Google Drive 試卷庫",
+          "雙工作表 Excel 與 CSV 成績統計匯出",
+          "免登入大屏逐題檢討與一鍵推播",
+          "串接 Google 試算表成績系統"
+        ],
+        "author": {
+          "@type": "Organization",
+          "name": "華爸的數位魔法",
+          "url": "https://huahua-tools-portal.vercel.app/"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://omr.huabamagic.com/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "這個 OMR 答案卡讀卡系統需要付費或登入帳號嗎？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "完全免費且免登入即可使用。開啟網站即可單機進行答案卡下載、試卷選項重排、手機鏡頭讀卡、Excel 雙工作表匯出與雲端檢討頁產生；若有串接 Google 試算表成績系統的需求，也可以再填入專屬 GAS Web App 網址升級為連線版。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "支援哪些手機與電腦瀏覽器？需要安裝 App 嗎？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不需要安裝任何 App，直接使用 iPhone Safari、Android Chrome 或電腦版 Chrome、Edge 等現代瀏覽器即可開啟。系統亦支援 PWA 規格，您可以將網頁加入手機主畫面，像原生 App 一樣全螢幕啟動。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "要去哪裡下載答案卡？列印時需要注意什麼？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "點擊頁面右上方的「答案卡」按鈕或下方下載連結，即可免費取得 A4 雙併 40 題答案卡 PDF（v4 版本）。列印時請選擇 A4 紙張並設定為「實際大小（100% 縮放）」，切勿勾選符合頁面縮小，以確保定位框與選項位置能精準辨識。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "如何將現有的 Word 或 PDF 考卷重排選項並產生新解答？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "切換至「0. 試卷處理」分頁上傳 .docx、PDF 或試卷圖片，系統會自動辨識題目、選項與圖表。接著選擇「隨機平均調換」或輸入「自訂新正解順序」，即可同步更新讀卡標準答案，並一鍵匯出不含答案的學生卷與含藍色解答的教師卷（支援雙欄排版與底部附掛精簡答案卡）。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "讀卡後的成績可以匯出成 Excel 或寫入 Google 試算表嗎？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "可以。完成讀卡後切換至「3. 統計匯出」分頁，即可一鍵下載包含「成績明細與逐題作答」及「統計與錯題排行」的雙工作表 Excel (.xlsx) 檔案或 CSV 檔；若已連線 Google 試算表成績系統，還能批次上傳整班成績或使用補考／補登模式。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "考完試如何直接在教室大屏檢討錯題？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "在「3. 統計匯出」分頁點擊「產生免登入大屏檢討頁」，即可生成去識別化的逐題答題檢討頁面，支援依題號或錯誤率排序、字級調整、手繪標註與 PDF 匯出，也能輸入教室大屏 6 位數房間碼一鍵推播至大螢幕。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
@@ -105,10 +231,10 @@
       <div class="flex items-center gap-2 min-w-0">
         <span class="text-xl bg-white/10 px-2 py-1 rounded-lg">⚡</span>
         <div class="min-w-0">
-          <div class="font-extrabold text-sm sm:text-base truncate flex items-center gap-1.5">
+          <h1 class="font-extrabold text-sm sm:text-base truncate flex items-center gap-1.5">
             <span id="omrBrandTitle">OMR 極速答案卡讀卡</span>
             <span id="modeHeaderBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600/90 text-white font-bold shrink-0">單機版</span>
-          </div>
+          </h1>
           <div id="cvStatusBadge" class="text-[11px] text-amber-300 font-semibold">⏳ 載入 OpenCV 引擎中...</div>
         </div>
       </div>
@@ -140,6 +266,12 @@
   </header>
 
   <main class="max-w-3xl mx-auto px-3 pt-3 space-y-3">
+    <noscript>
+      <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        本網站的 OMR 極速讀卡、試卷選項重排與統計功能需要啟用瀏覽器 JavaScript 才能運作。您仍可直接
+        <a href="./answer-card-v4.pdf" class="font-bold underline text-blue-700">下載 40 題 A4 雙併答案卡 PDF（v4）</a>。
+      </div>
+    </noscript>
 
     <!-- ==========================================================
          TAB 0: 試卷處理、選項重排、雙版本考卷輸出與答案卡範本
@@ -822,6 +954,69 @@
             </thead>
             <tbody id="recordsTableBody" class="divide-y divide-slate-100"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 網站介紹與常見問題（可索引語意區塊） -->
+    <section id="omrSeoGuide" aria-labelledby="seoGuideHeading" class="pt-4 space-y-3 print:hidden">
+      <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="seoGuideHeading" class="font-extrabold text-slate-900 text-sm sm:text-base">OMR 極速答案卡讀卡系統介紹與使用流程</h2>
+          <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="text-xs font-bold text-emerald-700 hover:text-emerald-800 underline underline-offset-4">
+            下載 40 題 A4 答案卡 PDF (v4)
+          </a>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          專為國高中教師打造的免費、免登入線上 OMR 答案卡讀卡工具，採用 OpenCV.js 純前端影像辨識引擎，無須安裝額外 App，只要使用 iPhone Safari 或 Android Chrome 開啟手機鏡頭即可即時批改選擇題答案卡。從試卷重排、答案卡列印、極速讀卡、Excel 統計匯出到教室大屏逐題檢討，一站完成日常平時考與段考評量作業。
+        </p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm">
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+            <h3 class="font-bold text-slate-800">0. 試卷處理與選項重排</h3>
+            <p class="text-slate-600 leading-relaxed">支援匯入 Word (.docx)、PDF 與圖檔，自動切題並隨機平均調換或自訂正解順序，一鍵輸出學生卷與教師解答卷。</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+            <h3 class="font-bold text-slate-800">1. 測驗配分與雲端接力</h3>
+            <p class="text-slate-600 leading-relaxed">彈性設定題數與配分區段，單機版提供 6 碼跨裝置試卷接力，連線版可直存個人 Google 雲端硬碟試卷庫。</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+            <h3 class="font-bold text-slate-800">2. 手機鏡頭極速讀卡</h3>
+            <p class="text-slate-600 leading-relaxed">後置鏡頭即時自動對焦透視校正、遮角換卡防重複、複選防誤判與異常複核，快速完成全班閱卷。</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+            <h3 class="font-bold text-slate-800">3. 統計匯出與大屏檢討</h3>
+            <p class="text-slate-600 leading-relaxed">即時繪製分數級距分布與錯題排行，匯出雙工作表 Excel／CSV，並產生免登入檢討頁一鍵推播至教室大屏。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm space-y-2.5">
+        <h2 class="font-extrabold text-slate-900 text-sm sm:text-base">常見問題 FAQ</h2>
+        <div class="divide-y divide-slate-100 text-xs sm:text-sm">
+          <details class="py-2.5 group">
+            <summary class="cursor-pointer font-bold text-slate-800 hover:text-blue-700">這個 OMR 答案卡讀卡系統需要付費或登入帳號嗎？</summary>
+            <p class="mt-2 text-slate-600 leading-relaxed">完全免費且免登入即可使用。開啟網站即可單機進行答案卡下載、試卷選項重排、手機鏡頭讀卡、Excel 雙工作表匯出與雲端檢討頁產生；若有串接 Google 試算表成績系統的需求，也可以再填入專屬 GAS Web App 網址升級為連線版。</p>
+          </details>
+          <details class="py-2.5 group">
+            <summary class="cursor-pointer font-bold text-slate-800 hover:text-blue-700">支援哪些手機與電腦瀏覽器？需要安裝 App 嗎？</summary>
+            <p class="mt-2 text-slate-600 leading-relaxed">不需要安裝任何 App，直接使用 iPhone Safari、Android Chrome 或電腦版 Chrome、Edge 等現代瀏覽器即可開啟。系統亦支援 PWA 規格，您可以將網頁加入手機主畫面，像原生 App 一樣全螢幕啟動。</p>
+          </details>
+          <details class="py-2.5 group">
+            <summary class="cursor-pointer font-bold text-slate-800 hover:text-blue-700">要去哪裡下載答案卡？列印時需要注意什麼？</summary>
+            <p class="mt-2 text-slate-600 leading-relaxed">點擊頁面右上方的「答案卡」按鈕或下方下載連結，即可免費取得 A4 雙併 40 題答案卡 PDF（v4 版本）。列印時請選擇 A4 紙張並設定為「實際大小（100% 縮放）」，切勿勾選符合頁面縮小，以確保定位框與選項位置能精準辨識。</p>
+          </details>
+          <details class="py-2.5 group">
+            <summary class="cursor-pointer font-bold text-slate-800 hover:text-blue-700">如何將現有的 Word 或 PDF 考卷重排選項並產生新解答？</summary>
+            <p class="mt-2 text-slate-600 leading-relaxed">切換至「0. 試卷處理」分頁上傳 .docx、PDF 或試卷圖片，系統會自動辨識題目、選項與圖表。接著選擇「隨機平均調換」或輸入「自訂新正解順序」，即可同步更新讀卡標準答案，並一鍵匯出不含答案的學生卷與含藍色解答的教師卷（支援雙欄排版與底部附掛精簡答案卡）。</p>
+          </details>
+          <details class="py-2.5 group">
+            <summary class="cursor-pointer font-bold text-slate-800 hover:text-blue-700">讀卡後的成績可以匯出成 Excel 或寫入 Google 試算表嗎？</summary>
+            <p class="mt-2 text-slate-600 leading-relaxed">可以。完成讀卡後切換至「3. 統計匯出」分頁，即可一鍵下載包含「成績明細與逐題作答」及「統計與錯題排行」的雙工作表 Excel (.xlsx) 檔案或 CSV 檔；若已連線 Google 試算表成績系統，還能批次上傳整班成績或使用補考／補登模式。</p>
+          </details>
+          <details class="py-2.5 group">
+            <summary class="cursor-pointer font-bold text-slate-800 hover:text-blue-700">考完試如何直接在教室大屏檢討錯題？</summary>
+            <p class="mt-2 text-slate-600 leading-relaxed">在「3. 統計匯出」分頁點擊「產生免登入大屏檢討頁」，即可生成去識別化的逐題答題檢討頁面，支援依題號或錯誤率排序、字級調整、手繪標註與 PDF 匯出，也能輸入教室大屏 6 位數房間碼一鍵推播至大螢幕。</p>
+          </details>
         </div>
       </div>
     </section>
@@ -4025,7 +4220,7 @@
       const clean = String(name || "").trim().slice(0, 40);
       const titleEl = document.getElementById("omrBrandTitle");
       if (titleEl) titleEl.innerText = clean ? `${clean} · OMR 極速答案卡讀卡` : "OMR 極速答案卡讀卡";
-      document.title = clean ? `${clean} · OMR 極速答案卡讀卡` : "OMR 極速答案卡讀卡系統 (獨立版 / 成績系統連線版)";
+      document.title = clean ? `${clean} · OMR 極速答案卡讀卡` : "OMR 極速答案卡讀卡系統｜免費手機線上讀卡・試卷選項重排・大屏檢討";
       const inputEl = document.getElementById("teacherNameInput");
       if (inputEl && document.activeElement !== inputEl) inputEl.value = clean;
       if (saveToStorage) {

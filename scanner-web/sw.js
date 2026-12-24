@@ -1,6 +1,6 @@
 // 專屬命名空間與版本號：清理舊快取時僅限本工具前綴，絕不誤刪同網域其他工具快取
 const CACHE_PREFIX = "omr-scoring-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v2`;
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
 
 // 僅限縮快取 PWA 安裝與殼層所需的必要靜態資源
 const CORE_ASSETS = [
