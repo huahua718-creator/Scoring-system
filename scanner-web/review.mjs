@@ -5,10 +5,12 @@ const id = name => document.getElementById(name);
 const cap = side => side === "left" ? "Left" : "Right";
 const otherSide = side => side === "left" ? "right" : "left";
 const DUAL_MODE_LS_KEY = "omr_review_dual_mode";
+const DOCK_CORNER_LS_KEY = "omr_review_dock_corner";
 
 let report;
 let displayQuestions = [];
 let dualMode = false;
+let dockCorner = "left";
 const panes = {
   left: { index: -1, reveal: false },
   right: { index: -1, reveal: false }
@@ -57,10 +59,38 @@ function setDockMinimized(min) {
   dockMinimized = Boolean(min);
   id("dockExpanded").hidden = dockMinimized;
   id("dockMinimized").hidden = !dockMinimized;
+  if (dockMinimized) closeDockMoreMenu();
   requestAnimationFrame(() => {
     syncDockOffset();
     syncAllCanvasSizes();
   });
+}
+
+function closeDockMoreMenu() {
+  const menu = id("dockMoreMenu");
+  const btn = id("btnDockMore");
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function toggleDockMoreMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = id("dockMoreMenu");
+  const btn = id("btnDockMore");
+  if (!menu || !btn) return;
+  const open = menu.hidden;
+  menu.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+}
+
+function setDockCorner(corner, save = true) {
+  dockCorner = corner === "right" ? "right" : "left";
+  id("floatingDock")?.classList.toggle("dock-right", dockCorner === "right");
+  const btn = id("miniCornerToggle");
+  if (btn) btn.title = dockCorner === "right" ? "移至左上角" : "移至右上角";
+  if (save) {
+    try { localStorage.setItem(DOCK_CORNER_LS_KEY, dockCorner); } catch {}
+  }
 }
 
 function setFontScale(next) {
@@ -828,8 +858,10 @@ async function start() {
   if (inIframe) document.body.classList.add("in-iframe");
   try {
     dualMode = localStorage.getItem(DUAL_MODE_LS_KEY) === "1";
-  } catch { dualMode = false; }
+    dockCorner = localStorage.getItem(DOCK_CORNER_LS_KEY) === "right" ? "right" : "left";
+  } catch { dualMode = false; dockCorner = "left"; }
   setDualMode(dualMode, false);
+  setDockCorner(dockCorner, false);
   syncDockOffset();
 
   try {
@@ -863,6 +895,11 @@ async function start() {
 
     id("btnDockMinimize").onclick = () => setDockMinimized(true);
     id("btnDockExpand").onclick = () => setDockMinimized(false);
+    id("btnDockMore").onclick = toggleDockMoreMenu;
+    id("miniCornerToggle").onclick = () => setDockCorner(dockCorner === "right" ? "left" : "right");
+    document.addEventListener("click", e => {
+      if (!e.target.closest?.(".dock-more-wrap")) closeDockMoreMenu();
+    });
     id("toggleDualMode").onchange = e => setDualMode(e.target.checked);
     id("miniDualToggle").onclick = () => setDualMode(!dualMode);
 

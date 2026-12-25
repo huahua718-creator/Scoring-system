@@ -32,6 +32,39 @@
       max-width: calc(100vw - 24px);
       pointer-events: auto;
     }
+    #floatingDock.dock-right {
+      left: auto;
+      right: 12px;
+    }
+    .dock-more-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .dock-more-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 190px;
+      display: flex;
+      flex-direction: column;
+      gap: .35rem;
+      padding: .5rem;
+      border-radius: .65rem;
+      background: rgba(15, 23, 42, .96);
+      border: 1px solid rgba(148, 163, 184, .38);
+      box-shadow: 0 12px 26px rgba(15, 23, 42, .38);
+      z-index: 90;
+    }
+    .dock-more-menu .more-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .3rem;
+    }
+    .dock-more-menu button,
+    .dock-more-menu select { width: 100%; }
+    .dock-more-menu .more-row button { flex: 1; }
     .dock-card {
       background: rgba(15, 23, 42, .88);
       backdrop-filter: blur(12px);
@@ -795,26 +828,36 @@
       </div>
 
       <div class="dock-toolbar">
-        <button type="button" id="tabQuestion" class="btn-tab active">📖 題目檢討</button>
-        <button type="button" id="tabStats" class="btn-tab">📊 統計報表</button>
+        <button type="button" id="tabQuestion" class="btn-tab active">📖 題目</button>
+        <button type="button" id="tabStats" class="btn-tab">📊 統計</button>
         <label class="dock-toggle" title="勾選切換為左右雙欄輪流檢討，取消為單欄全畫面">
-          <input type="checkbox" id="toggleDualMode"> 雙欄檢討
+          <input type="checkbox" id="toggleDualMode"> 雙欄
         </label>
         <span class="dock-sep" aria-hidden="true"></span>
-        <button type="button" id="previous">◀ 上一題</button>
-        <button type="button" id="next">下一題 ▶</button>
-        <label for="sortSelect">排序 <select id="sortSelect">
-          <option value="number">依題號順序</option>
-          <option value="wrong">依錯誤率（高→低）</option>
-        </select></label>
-        <label for="questionSelect">跳到 <select id="questionSelect"></select></label>
+        <button type="button" id="previous" title="上一題">◀</button>
+        <select id="questionSelect" aria-label="跳到題目"></select>
+        <button type="button" id="next" title="下一題">▶</button>
         <button type="button" id="showCorrect" class="btn-primary" aria-pressed="false">顯示正解</button>
         <span class="dock-sep" aria-hidden="true"></span>
-        <button type="button" id="fontDown" title="縮小字體">A-</button>
-        <button type="button" id="fontUp" title="放大字體">A+</button>
         <button type="button" id="togglePen" class="btn-pen">✏️ 畫筆</button>
-        <button type="button" id="exportPdf">📄 PDF</button>
-        <button type="button" id="fullscreen" hidden>⛶ 全螢幕</button>
+        <div class="dock-more-wrap">
+          <button type="button" id="btnDockMore" aria-expanded="false" aria-controls="dockMoreMenu">⋯ 更多</button>
+          <div id="dockMoreMenu" class="dock-more-menu" hidden>
+            <label for="sortSelect" style="justify-content:space-between;width:100%;">
+              <span>排序</span>
+              <select id="sortSelect" style="width:auto;">
+                <option value="number">依題號</option>
+                <option value="wrong">依錯誤率</option>
+              </select>
+            </label>
+            <div class="more-row">
+              <button type="button" id="fontDown" title="縮小字體">A- 縮小</button>
+              <button type="button" id="fontUp" title="放大字體">A+ 放大</button>
+            </div>
+            <button type="button" id="exportPdf">📄 匯出 PDF</button>
+            <button type="button" id="fullscreen" hidden>⛶ 全螢幕</button>
+          </div>
+        </div>
       </div>
 
       <div id="questionPills" class="q-pills" aria-label="快速切換題號" hidden></div>
@@ -846,6 +889,7 @@
       </span>
       <button type="button" id="miniTabToggle" title="切換統計報表／題目檢討">📊</button>
       <button type="button" id="miniDualToggle" class="btn-dual" title="切換單欄／雙欄檢討">◫ 單欄</button>
+      <button type="button" id="miniCornerToggle" title="切換膠囊靠左／靠右">⇄</button>
     </div>
   </div>
 

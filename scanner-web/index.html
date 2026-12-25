@@ -239,28 +239,25 @@
         </div>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 rounded-lg border border-emerald-400">
-          📄 答案卡
-        </a>
-        <button type="button" id="btnCopyScannerUrl" onclick="copyCurrentScannerUrl()" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 rounded-lg border border-indigo-400">
-          🔗 複製網址
+        <button type="button" id="btnOpenSystemSettings" onclick="openSystemSettingsDialog()" class="text-xs font-bold bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg border border-slate-600 text-slate-100">
+          ⚙️ 系統
         </button>
       </div>
     </div>
 
-    <!-- 4 分頁導航（0.試卷處理｜1.測驗設定｜2.極速讀卡［預設］｜3.統計匯出） -->
-    <div class="max-w-3xl mx-auto px-3 pb-2 grid grid-cols-4 gap-1">
-      <button type="button" id="navBtn-exam" onclick="switchScannerTab('exam')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
-        📄 0. 試卷處理
+    <!-- 4 分頁導航（手機精簡標籤，桌機完整標籤） -->
+    <div class="max-w-3xl mx-auto px-3 pb-2 grid grid-cols-4 gap-1.5">
+      <button type="button" id="navBtn-exam" onclick="switchScannerTab('exam')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <span class="sm:hidden">📄 試卷</span><span class="hidden sm:inline">📄 0. 試卷處理</span>
       </button>
-      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-blue-600 text-white shadow">
-        ⚙️ 1. 測驗設定
+      <button type="button" id="navBtn-setup" onclick="switchScannerTab('setup')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow">
+        <span class="sm:hidden">⚙️ 設定</span><span class="hidden sm:inline">⚙️ 1. 測驗設定</span>
       </button>
-      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
-        📷 2. 極速讀卡
+      <button type="button" id="navBtn-scan" onclick="switchScannerTab('scan')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <span class="sm:hidden">📷 讀卡</span><span class="hidden sm:inline">📷 2. 極速讀卡</span>
       </button>
-      <button type="button" id="navBtn-stats" onclick="switchScannerTab('stats')" class="py-2 rounded-lg text-[11px] sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
-        📊 3. 統計匯出 <span id="navScannedBadge" class="ml-0.5 bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+      <button type="button" id="navBtn-stats" onclick="switchScannerTab('stats')" class="py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+        <span class="sm:hidden">📊 統計</span><span class="hidden sm:inline">📊 3. 統計匯出</span> <span id="navScannedBadge" class="ml-0.5 bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
       </button>
     </div>
   </header>
@@ -274,248 +271,204 @@
     </noscript>
 
     <!-- ==========================================================
-         TAB 0: 試卷處理、選項重排、雙版本考卷輸出與答案卡範本
+         TAB 0: 試卷處理（三步驟清楚分卡）
     ========================================================== -->
     <section id="tab-exam" class="tab-pane space-y-3">
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3">
+      <!-- 步驟 ① 上傳原卷與答案卡範本 -->
+      <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-extrabold text-slate-800 text-sm sm:text-base">📄 試卷處理與答案卡範本</h2>
+          <h2 class="font-extrabold text-slate-800 text-sm sm:text-base">① 上傳原卷與答案卡範本</h2>
           <div class="flex flex-wrap gap-1.5">
-            <a href="./answer-card-v4.pdf" target="_blank" rel="noopener" class="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-800">開啟 40 題答案卡列印</a>
-            <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700">下載 40 題卡 PDF</a>
+            <a href="./answer-card-v4.pdf" target="_blank" rel="noopener" class="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100">開啟 40 題卡列印</a>
+            <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200">下載 40 題卡 PDF</a>
           </div>
         </div>
-        <p class="text-xs text-slate-600">上傳原卷（.docx／PDF／照片）即可自動辨識題目、答案與圖表，支援雙欄排版與學生卷底部附掛精簡答案卡（A4、100% 原尺寸列印）。</p>
-        <label for="examPaperTitle" class="block text-sm font-semibold text-slate-700">試卷名稱（同步至測驗設定之測驗名稱／範圍）</label>
-        <input id="examPaperTitle" maxlength="200" type="text" oninput="syncExamTitleToScope(this.value)" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-          <label for="examFiles" class="block text-sm font-semibold text-slate-700">原卷 Word (.docx)、PDF 或圖檔</label>
-          <input id="examFiles" multiple type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="block max-w-full text-sm">
-          <label class="flex items-center gap-2 text-sm text-slate-700"><input id="examForceVision" type="checkbox"> PDF 強制使用 Gemini 影像辨識（含 AI 答案判讀與自動裁圖）</label>
-          <div class="flex flex-wrap gap-2">
-            <button id="examImportButton" type="button" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">匯入原卷</button>
-            <button id="examAddQuestion" type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">新增一題</button>
+        <p class="text-xs text-slate-600">上傳原卷（.docx／PDF／照片）自動辨識題目、答案、舊式方程式與圖表，並支援選項重排與學生卷附掛精簡答案卡。</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="examPaperTitle" class="block text-xs font-bold text-slate-700 mb-1">試卷名稱（同步至測驗設定）</label>
+            <input id="examPaperTitle" maxlength="200" type="text" oninput="syncExamTitleToScope(this.value)" placeholder="例如：第五章複習小考" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
           </div>
-          <div id="examSourceLinks" class="flex flex-wrap gap-2"></div>
-          <div id="examStatus" role="status" aria-live="polite" class="text-sm text-slate-700"></div>
-          <div class="flex flex-wrap items-center gap-2 text-sm">
+          <div>
+            <label for="examFiles" class="block text-xs font-bold text-slate-700 mb-1">選擇原卷 Word (.docx)、PDF 或圖檔</label>
+            <input id="examFiles" multiple type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="block w-full text-xs sm:text-sm py-1.5">
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs sm:text-sm text-slate-700"><input id="examForceVision" type="checkbox" class="accent-blue-600"> PDF 強制使用 Gemini 影像辨識（含 AI 答案判讀與自動裁圖）</label>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="examImportButton" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50 shadow-sm">匯入原卷</button>
+          <button id="examAddQuestion" type="button" class="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">新增一題</button>
+          <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm ml-auto">
             <span id="examActiveVersion" class="font-semibold text-emerald-700"></span>
-            <button id="examDetachVersion" hidden type="button" class="rounded-lg bg-slate-100 px-3 py-1.5 font-bold text-slate-700">解除試卷版本</button>
+            <button id="examDetachVersion" hidden type="button" class="rounded-lg bg-slate-100 hover:bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700">解除版本</button>
           </div>
-          <div id="examEditor" class="space-y-3" hidden>
-            <details id="examSourcePreview" hidden class="rounded-lg border border-slate-200 p-2">
-              <summary class="cursor-pointer text-sm font-bold text-slate-800">📄 原卷預覽（點擊展開／收合）</summary>
-              <label for="examSourceSelect" class="mt-2 block text-sm text-slate-700">原卷檔案</label>
-              <select id="examSourceSelect" class="mt-1 block w-full rounded border border-slate-300 p-1 text-sm"></select>
-              <div id="examSourceCanvas" class="mt-2"></div>
-            </details>
-            <div id="examQuestionEditor" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-            <div id="examDraftAnswerSummary" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5"></div>
-            <div class="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3">
-              <button id="examKeepOrder" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-sm font-bold text-white">✅ 不調換直接使用</button>
-              <button id="examBalance" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-2 text-sm font-bold text-white">🎲 隨機平均調換</button>
-              <label class="flex-1 text-sm font-semibold text-slate-700" for="examTargetKey">
-                自訂新正解順序
-                <input id="examTargetKey" type="text" placeholder="例如 ABACD" class="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-2 font-normal">
-              </label>
-              <button id="examApplyCustom" type="button" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-sm font-bold text-white">按指定正解調換</button>
-            </div>
-            <div id="examActionFeedback" hidden class="rounded-xl px-3.5 py-2.5 text-sm font-bold"></div>
+        </div>
+        <div id="examSourceLinks" class="flex flex-wrap gap-2"></div>
+        <div id="examStatus" role="status" aria-live="polite" class="text-xs sm:text-sm text-slate-700"></div>
+      </div>
+
+      <!-- 步驟 ② 核對題目與選項重排 -->
+      <div id="examEditor" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3" hidden>
+        <h2 class="font-extrabold text-slate-800 text-sm sm:text-base">② 核對題目與選項重排</h2>
+        <details id="examSourcePreview" hidden class="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+          <summary class="cursor-pointer text-xs sm:text-sm font-bold text-slate-800">📄 原卷預覽（點擊展開／收合）</summary>
+          <label for="examSourceSelect" class="mt-2 block text-xs font-bold text-slate-700">原卷檔案</label>
+          <select id="examSourceSelect" class="mt-1 block w-full rounded border border-slate-300 p-1.5 text-sm bg-white"></select>
+          <div id="examSourceCanvas" class="mt-2"></div>
+        </details>
+        <div id="examQuestionEditor" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        <div id="examDraftAnswerSummary" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5"></div>
+        <div class="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
+          <button id="examKeepOrder" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-sm font-bold text-white">✅ 不調換直接使用</button>
+          <button id="examBalance" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-2 text-sm font-bold text-white">🎲 隨機平均調換</button>
+          <label class="flex-1 min-w-[140px] text-xs font-bold text-slate-700" for="examTargetKey">
+            自訂新正解順序
+            <input id="examTargetKey" type="text" placeholder="例如 ABACD" class="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-normal bg-white">
+          </label>
+          <button id="examApplyCustom" type="button" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 text-sm font-bold text-white">按指定正解調換</button>
+        </div>
+        <div id="examActionFeedback" hidden class="rounded-xl px-3.5 py-2.5 text-sm font-bold"></div>
+      </div>
+
+      <!-- 步驟 ③ 匯出雙版本試卷 -->
+      <div id="examPreview" class="rounded-xl border-2 border-blue-200 bg-white p-4 shadow-sm space-y-3" hidden>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-extrabold text-slate-800 text-sm sm:text-base">③ 匯出雙版本試卷</h2>
+          <div class="flex flex-wrap gap-1.5">
+            <button id="examApplyVersion" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">🔄 重新同步至讀卡設定</button>
+            <button id="btnSaveExamToDriveFromTab0" type="button" onclick="saveCurrentExamToGasDrive()" class="hidden rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm">☁️ 存到雲端試卷庫</button>
           </div>
-          <div id="examPreview" class="space-y-3" hidden>
-            <div id="examSuccessBanner" hidden class="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-800"></div>
-            <h2 class="font-bold text-slate-800">新版試卷預覽</h2>
-            <p class="text-sm text-slate-700">新版正解：<strong id="examNewKey" class="font-mono text-indigo-700"></strong></p>
-            <div id="examNewKeyStats" hidden class="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs sm:text-sm font-bold text-indigo-900"></div>
-            <div class="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700">
-              <label class="inline-flex items-center gap-1.5 cursor-pointer">
-                <input id="examTwoColumnPrint" type="checkbox" class="w-4 h-4 accent-indigo-600">
-                <span>📰 雙欄省紙排版（預設單欄，勾選切換雙欄）</span>
-              </label>
-              <label class="inline-flex items-center gap-1.5 cursor-pointer">
-                <input id="examAttachCard" type="checkbox" checked class="w-4 h-4 accent-emerald-600">
-                <span>✂️ 學生卷底部附上依題數精簡答案卡（含虛線切割線）</span>
-              </label>
+        </div>
+        <div id="examSuccessBanner" hidden class="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-800"></div>
+        <p class="text-sm text-slate-700">新版正解：<strong id="examNewKey" class="font-mono text-indigo-700"></strong></p>
+        <div id="examNewKeyStats" hidden class="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs sm:text-sm font-bold text-indigo-900"></div>
+        <div class="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input id="examTwoColumnPrint" type="checkbox" class="w-4 h-4 accent-indigo-600">
+            <span>📰 雙欄省紙排版</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input id="examAttachCard" type="checkbox" checked class="w-4 h-4 accent-emerald-600">
+            <span>✂️ 學生卷底部附精簡答案卡</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+            <div class="text-xs font-extrabold text-slate-700">📝 學生用試卷（不含答案）</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="examDownloadWord" type="button" class="rounded-lg bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">📄 下載學生卷 (.doc)</button>
+              <button id="examPrint" type="button" class="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-800">🖨️ 列印／存 PDF</button>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div class="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1.5">
-                <div class="text-xs font-extrabold text-slate-700">📝 學生用試卷（不含答案）</div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button id="examDownloadWord" type="button" class="rounded-lg bg-indigo-700 hover:bg-indigo-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">📄 下載學生卷 (.doc)</button>
-                  <button id="examPrint" type="button" class="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-800">🖨️ 列印／存 PDF</button>
-                </div>
-              </div>
-              <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5 space-y-1.5">
-                <div class="text-xs font-extrabold text-blue-800">✅ 教師用解答卷（含藍色答案＋解答表）</div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button id="examDownloadWordWithAnswers" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">📄 下載教師卷 (.doc)</button>
-                  <button id="examPrintWithAnswers" type="button" class="rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">🖨️ 列印／存 PDF</button>
-                </div>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <button id="examApplyVersion" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">🔄 重新同步至讀卡設定</button>
-              <button id="btnSaveExamToDriveFromTab0" type="button" onclick="saveCurrentExamToGasDrive()" class="hidden rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">☁️ 存到我的 Google 試卷庫</button>
-            </div>
-            <div id="examPreviewQuestions" class="rounded-lg border border-slate-200 p-3"></div>
           </div>
+          <div class="rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2">
+            <div class="text-xs font-extrabold text-blue-800">✅ 教師用解答卷（含答案＋解答表）</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="examDownloadWordWithAnswers" type="button" class="rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm">📄 下載教師卷 (.doc)</button>
+              <button id="examPrintWithAnswers" type="button" class="rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">🖨️ 列印／存 PDF</button>
+            </div>
+          </div>
+        </div>
+        <details class="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5">
+          <summary class="cursor-pointer select-none text-xs sm:text-sm font-bold text-slate-700">👁️ 展開新版試卷預覽題目清單</summary>
+          <div id="examPreviewQuestions" class="mt-2.5 rounded-lg border border-slate-200 bg-white p-3"></div>
+        </details>
       </div>
     </section>
 
     <!-- ==========================================================
-         TAB 1: 測驗設定、系統連線、彈性配分與標準答案（預設首頁）
+         TAB 1: 測驗設定（精簡 3 步驟＋收折輔助工具＋懸浮主按鈕）
     ========================================================== -->
-    <section id="tab-setup" class="tab-pane active space-y-3">
-      <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center gap-2">
-        <label for="teacherNameInput" class="text-xs sm:text-sm font-bold text-slate-700 shrink-0">👨‍🏫 教師名稱（顯示於標題）</label>
-        <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="flex-1 min-w-[160px] text-xs sm:text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
-      </div>
-
-      <!-- 我的 Google 雲端試卷庫（連線 GAS 時啟用：永久保存至個人雲端硬碟，筆電存、手機直接載入） -->
-      <div id="gasExamLibraryCard" class="hidden bg-white rounded-xl p-3.5 shadow-sm border-2 border-blue-200 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-bold text-blue-950 text-sm">📂 我的 Google 雲端試卷庫（永久保存・免輸 6 碼）</h2>
-            <p class="text-[11px] text-slate-600">直接存於您的 Google 雲端硬碟（<code>EXAM_FOLDER_ID</code>，未填則自動存至備份區），筆電存完、手機直接點選載入；同名自動覆蓋。</p>
+    <section id="tab-setup" class="tab-pane active space-y-3 pb-2">
+      <!-- 輔助工具折疊列：雲端試卷庫 / 6碼接力 & 配分範本 -->
+      <div class="space-y-2">
+        <details id="gasExamLibraryCard" class="hidden rounded-xl border border-blue-200 bg-white shadow-sm">
+          <summary class="cursor-pointer select-none px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm font-bold text-blue-950">
+            <span>📂 我的 Google 雲端試卷庫（永久保存・免輸 6 碼）</span>
+            <span class="text-[11px] font-semibold text-blue-600">展開 / 收合 ▾</span>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-1 border-t border-blue-100 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-[11px] text-slate-600">存於您的 Google 雲端硬碟（<code>EXAM_FOLDER_ID</code>，未填則存至備份區），筆電存完手機直接載入。</p>
+              <div class="flex flex-wrap gap-1.5 shrink-0">
+                <button type="button" id="btnSaveGasExam" onclick="saveCurrentExamToGasDrive()" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg shadow-sm">💾 儲存目前試卷</button>
+                <button type="button" id="btnRefreshGasExams" onclick="refreshGasExamLibrary(true)" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg">🔄 重整清單</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 bg-blue-50/60 border border-blue-200 rounded-lg p-2">
+              <select id="gasExamLibSelect" class="flex-1 min-w-[180px] text-xs sm:text-sm border border-blue-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800">
+                <option value="">-- 請點擊「重整清單」或先儲存試卷 --</option>
+              </select>
+              <button type="button" id="btnLoadGasExam" onclick="loadSelectedGasExam()" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg shrink-0">📥 載入試卷</button>
+              <button type="button" id="btnDeleteGasExam" onclick="deleteSelectedGasExam()" class="text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-lg shrink-0">🗑️ 刪除</button>
+            </div>
+            <div id="gasExamLibStatus" role="status" class="text-xs text-slate-600"></div>
           </div>
-          <div class="flex flex-wrap gap-1.5 shrink-0">
-            <button type="button" id="btnSaveGasExam" onclick="saveCurrentExamToGasDrive()" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg shadow-sm">
-              💾 儲存目前試卷
-            </button>
-            <button type="button" id="btnRefreshGasExams" onclick="refreshGasExamLibrary(true)" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg">
-              🔄 重整清單
-            </button>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 bg-blue-50/60 border border-blue-200 rounded-lg p-2">
-          <select id="gasExamLibSelect" class="flex-1 min-w-[180px] text-xs sm:text-sm border border-blue-300 rounded-lg px-2.5 py-1.5 bg-white font-semibold text-slate-800">
-            <option value="">-- 請點擊「重整清單」或先儲存試卷 --</option>
-          </select>
-          <button type="button" id="btnLoadGasExam" onclick="loadSelectedGasExam()" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg shrink-0">
-            📥 載入試卷
-          </button>
-          <button type="button" id="btnDeleteGasExam" onclick="deleteSelectedGasExam()" class="text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-lg shrink-0">
-            🗑️ 刪除
-          </button>
-        </div>
-        <div id="gasExamLibStatus" role="status" class="text-xs text-slate-600"></div>
-      </div>
+        </details>
 
-      <!-- 跨裝置試卷雲端接力（筆電上傳編修 ➔ 產生 QR Code / 6 碼 ➔ 手機直接載入讀卡；連線 GAS 時自動隱藏） -->
-      <div id="cloudRelayCard" class="bg-white rounded-xl p-3.5 shadow-sm border border-indigo-200 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-bold text-indigo-950 text-sm">☁️ 跨裝置試卷接力（筆電 ➔ 手機）</h2>
-            <p class="text-[11px] text-slate-600">筆電編好試卷與正解後產生 6 碼接力碼／QR Code，手機掃碼即載入讀卡；不同老師各自獨立不互蓋。</p>
-          </div>
-          <button type="button" id="btnRelayPushExam" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg shadow-sm shrink-0">
-            ☁️ 產生手機接力碼 / QR Code
-          </button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
-          <label for="relayCodeInput" class="text-xs font-bold text-slate-700 shrink-0">📲 手機接收接力碼：</label>
-          <input type="text" id="relayCodeInput" maxlength="6" placeholder="輸入 6 碼（如 K7M4P9）" class="flex-1 min-w-[140px] text-sm font-mono uppercase tracking-widest border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
-          <button type="button" id="btnRelayPullExam" class="text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg shrink-0">
-            📥 載入接力試卷
-          </button>
-        </div>
-
-        <div id="relayStatusText" role="status" class="text-xs text-slate-600"></div>
-
-        <div id="relayShareResultBox" hidden class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3 flex flex-col sm:flex-row items-center gap-3">
-          <img id="relayQrImage" alt="手機接力 QR Code" class="w-36 h-36 rounded-lg border border-indigo-200 bg-white p-1 shrink-0">
-          <div class="flex-1 w-full space-y-2 text-center sm:text-left">
-            <div class="text-xs font-bold text-indigo-900">手機掃描 QR Code 或輸入 6 碼提取碼：</div>
-            <div id="relayGeneratedCode" class="text-2xl font-black font-mono tracking-[0.25em] text-indigo-700 bg-white border border-indigo-200 rounded-lg py-1.5 px-3 inline-block">------</div>
-            <div class="flex gap-1.5">
-              <input type="text" id="relayShareUrlInput" readonly onclick="this.select()" class="flex-1 text-xs border border-indigo-200 rounded-lg px-2 py-1.5 bg-white text-slate-600">
-              <button type="button" id="btnCopyRelayUrl" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg shrink-0">📋 複製</button>
+        <details id="cloudRelayCard" class="rounded-xl border border-indigo-200 bg-white shadow-sm">
+          <summary class="cursor-pointer select-none px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm font-bold text-indigo-950">
+            <span>☁️ 跨裝置試卷接力（筆電 ➔ 手機 6 碼）</span>
+            <span class="text-[11px] font-semibold text-indigo-600">展開 / 收合 ▾</span>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-2 border-t border-indigo-100 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-[11px] text-slate-600">產生 6 碼接力碼／QR Code，手機掃碼即載入讀卡；不同老師各自獨立不互蓋。</p>
+              <button type="button" id="btnRelayPushExam" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg shadow-sm shrink-0">☁️ 產生接力碼 / QR</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2">
+              <label for="relayCodeInput" class="text-xs font-bold text-slate-700 shrink-0">📲 輸入接力碼：</label>
+              <input type="text" id="relayCodeInput" maxlength="6" placeholder="如 K7M4P9" class="flex-1 min-w-[120px] text-sm font-mono uppercase tracking-widest border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+              <button type="button" id="btnRelayPullExam" class="text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg shrink-0">📥 載入</button>
+            </div>
+            <div id="relayStatusText" role="status" class="text-xs text-slate-600"></div>
+            <div id="relayShareResultBox" hidden class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3 flex flex-col sm:flex-row items-center gap-3">
+              <img id="relayQrImage" alt="手機接力 QR Code" class="w-36 h-36 rounded-lg border border-indigo-200 bg-white p-1 shrink-0">
+              <div class="flex-1 w-full space-y-2 text-center sm:text-left">
+                <div class="text-xs font-bold text-indigo-900">手機掃描 QR Code 或輸入 6 碼提取碼：</div>
+                <div id="relayGeneratedCode" class="text-2xl font-black font-mono tracking-[0.25em] text-indigo-700 bg-white border border-indigo-200 rounded-lg py-1.5 px-3 inline-block">------</div>
+                <div class="flex gap-1.5">
+                  <input type="text" id="relayShareUrlInput" readonly onclick="this.select()" class="flex-1 text-xs border border-indigo-200 rounded-lg px-2 py-1.5 bg-white text-slate-600">
+                  <button type="button" id="btnCopyRelayUrl" class="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg shrink-0">📋 複製</button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        </details>
 
-      <!-- 成績系統連線設定（選填；未設定即為獨立單機版，可直接匯出 Excel） -->
-      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <h2 class="font-bold text-slate-800 text-sm">🔗 成績系統連線模式</h2>
-            <span id="connStatusPill" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">獨立單機版（免登入，可匯出 Excel）</span>
-          </div>
-          <button type="button" onclick="toggleConnPanel()" class="text-xs font-bold text-blue-600 hover:underline">
-            ⚙️ 設定連線 / 分享
-          </button>
-        </div>
-
-        <div id="connConfigPanel" class="hidden pt-2 border-t border-slate-200 space-y-2.5 text-xs">
-          <p class="text-slate-600 leading-relaxed">
-            💡 <strong>給外部老師單機使用</strong>：無需填寫任何網址，掃完直接匯出 Excel（<code>.xlsx</code>）。<br>
-            💡 <strong>連接 Google 成績試算表</strong>：貼上您自己試算表部署的 GAS Web App 網址（<code>.../exec</code>）與教師 PIN 碼，即可直接載入班級名冊並一鍵寫回試算表。
-          </p>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div class="sm:col-span-2">
-              <label for="gasApiUrlInput" class="block font-bold text-slate-600 mb-1">GAS Web App 網址（.../exec）</label>
-              <input type="url" id="gasApiUrlInput" placeholder="https://script.google.com/macros/s/.../exec" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2">
-            </div>
-            <div>
-              <label for="gasTeacherPinInput" class="block font-bold text-slate-600 mb-1">教師安全 PIN 碼</label>
-              <input type="password" id="gasTeacherPinInput" value="1234" placeholder="預設 1234" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2">
+        <details class="rounded-xl border border-slate-200 bg-white shadow-sm">
+          <summary class="cursor-pointer select-none px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm font-bold text-slate-800">
+            <span>📁 配分與答案範本管理</span>
+            <span class="text-[11px] font-semibold text-slate-500">展開 / 收合 ▾</span>
+          </summary>
+          <div class="px-3.5 pb-3.5 pt-2 border-t border-slate-100 space-y-2">
+            <select id="templateSelect" onchange="loadSelectedTemplate()" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50">
+              <option value="">-- 選擇已儲存的設定範本 --</option>
+            </select>
+            <div class="flex gap-2">
+              <button type="button" onclick="saveCurrentTemplate()" class="text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100">💾 儲存目前設定為範本</button>
+              <button type="button" onclick="deleteSelectedTemplate()" class="text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-lg hover:bg-rose-100">🗑️ 刪除選取範本</button>
             </div>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" onclick="connectToGasApi()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold">
-              🔌 連線並載入班級
-            </button>
-            <button type="button" onclick="disconnectGasApi()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-300">
-              🔓 切回獨立單機版
-            </button>
-            <button type="button" onclick="copyStandaloneShareUrl()" class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold border border-emerald-200 ml-auto">
-              📤 複製純單機版網址（分享給他人）
-            </button>
-          </div>
-        </div>
+        </details>
       </div>
 
-      <!-- 範本快速存取 -->
-      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <h2 class="font-bold text-slate-800 text-sm">📁 配分與答案範本管理</h2>
-          <div class="flex gap-1.5">
-            <button type="button" onclick="saveCurrentTemplate()" class="text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg hover:bg-blue-100">
-              💾 儲存設定為範本
-            </button>
-            <button type="button" onclick="deleteSelectedTemplate()" class="text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg hover:bg-rose-100">
-              🗑️ 刪除範本
-            </button>
-          </div>
-        </div>
-        <select id="templateSelect" onchange="loadSelectedTemplate()" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50">
-          <option value="">-- 選擇已儲存的設定範本 --</option>
-        </select>
-      </div>
-
-      <!-- 測驗基本資訊 -->
-      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-3">
+      <!-- 步驟 1：班級與測驗資訊 -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="font-bold text-slate-800 text-sm">🏫 班級與測驗參數</h2>
+          <h2 class="font-extrabold text-slate-800 text-sm">1. 🏫 班級與測驗資訊</h2>
           <button type="button" id="btnRefreshGasSheets" onclick="fetchGasInitData()" class="hidden text-xs font-semibold text-blue-600 hover:underline">🔄 重整試算表分頁</button>
         </div>
-
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <!-- 單機版班級名稱輸入 -->
           <div id="standaloneClassBox">
             <label for="standaloneClassInput" class="block text-xs font-bold text-slate-600 mb-1">班級名稱（匯出檔名用）</label>
             <input type="text" id="standaloneClassInput" value="703班" oninput="persistSetupState()" placeholder="例如：703班、國二愛" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
           </div>
-
-          <!-- 連線 GAS 版班級分頁下拉選單 -->
           <div id="gasTargetTabBox" class="hidden">
             <label for="targetTabSelect" class="block text-xs font-bold text-slate-600 mb-1">目標試算表班級分頁</label>
             <select id="targetTabSelect" onchange="onTargetTabChanged()" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
               <option value="">載入試算表分頁中...</option>
             </select>
           </div>
-
           <div>
             <label id="evalTypeLabel" for="evalTypeInput" class="block text-xs font-bold text-slate-600 mb-1">評量類型 / 科目</label>
             <input type="text" id="evalTypeInput" list="evalTypeDatalist" value="小考" oninput="persistSetupState()" placeholder="例如：小考、第一次段考、數學" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
@@ -523,12 +476,10 @@
               <option value="小考"><option value="平時小考"><option value="週考"><option value="第一次段考"><option value="第二次段考"><option value="第三次段考"><option value="作業">
             </datalist>
           </div>
-
           <div>
             <label for="examNameInput" class="block text-xs font-bold text-slate-600 mb-1">測驗名稱 / 範圍</label>
             <input type="text" id="examNameInput" oninput="persistSetupState()" onchange="onExamScopeChanged()" placeholder="例如：第一次段考數學、3-1小考" class="w-full text-sm border border-slate-300 rounded-lg px-2.5 py-2">
           </div>
-
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label for="examDateInput" class="block text-xs font-bold text-slate-600 mb-1">測驗日期</label>
@@ -540,88 +491,71 @@
             </div>
           </div>
         </div>
-
-        <!-- 塗黑敏感度 -->
-        <div class="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
-          <div class="flex justify-between items-center text-xs font-bold text-slate-700 mb-1">
-            <span>🎚️ 塗記辨識門檻</span>
-            <span id="fillThresholdVal" class="text-blue-700 bg-blue-100 px-2 py-0.5 rounded">0.35</span>
-          </div>
-          <input type="range" id="fillThresholdSlider" min="0.20" max="0.60" step="0.01" value="0.35" oninput="onThresholdChange(this.value)" class="w-full accent-blue-600">
-          <div class="flex justify-between text-[11px] text-slate-500">
-            <span>0.20（較敏感，淡鉛筆易感應）</span>
-            <span>0.60（較嚴格，避免污漬誤判）</span>
-          </div>
-        </div>
       </div>
 
-      <!-- 彈性分數區隔設定器 -->
-      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+      <!-- 步驟 2：題數與配分（進階區段預設收折） -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-bold text-slate-800 text-sm">🧮 彈性配分區隔設定器</h2>
-          <button type="button" onclick="addScoringRuleRow()" class="text-xs font-bold bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg hover:bg-emerald-700">
-            ➕ 新增配分區段
-          </button>
+          <h2 class="font-extrabold text-slate-800 text-sm">2. 🧮 題數與配分</h2>
+          <div class="text-xs text-slate-600">
+            計分 <strong id="totalScoredQCount" class="text-blue-700">20</strong> 題 · 總分 <strong id="totalMaxScore" class="text-emerald-700">100</strong> 分
+          </div>
         </div>
-
-        <!-- 快速配分 -->
-        <div class="flex flex-wrap items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-2 text-xs">
-          <span class="font-bold text-indigo-900">⚡ 快速以滿分 100 自動配分：共</span>
+        <div class="flex flex-wrap items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 text-xs">
+          <span class="font-bold text-indigo-900">⚡ 滿分 100 自動配分：共</span>
           <input type="number" id="quickTotalQuestionsInput" min="1" max="40" value="20" onchange="autoCalc100FromTotalQuestions()" class="w-16 text-center border border-indigo-300 rounded-lg px-1.5 py-1 font-extrabold text-indigo-800 bg-white">
           <span class="font-bold text-indigo-900">題</span>
-          <button type="button" onclick="autoCalc100FromTotalQuestions()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
-            套用計算
-          </button>
+          <button type="button" onclick="autoCalc100FromTotalQuestions()" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">套用</button>
           <span id="scoringRemainderHint" class="text-[11px] font-semibold text-indigo-700 ml-auto">每題 5 分（滿分 100）</span>
         </div>
-
-        <div class="flex flex-wrap items-end gap-2 text-xs">
-          <label class="flex-1 min-w-[160px] font-bold text-slate-700" for="scoreModeInput">
-            總分計算方式
-            <select id="scoreModeInput" onchange="onScoreMethodChanged()" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2">
-              <option value="base">配分不足 100 時，差額當起始分</option>
-              <option value="scaled">依原始最高分換算成百分制</option>
-              <option value="raw">直接加總答對題目的配分</option>
-            </select>
-          </label>
-          <label id="scoreScaleMaxField" class="hidden font-bold text-slate-700" for="scoreScaleMaxInput">
-            原始最高分（換算後四捨五入）
-            <input id="scoreScaleMaxInput" type="number" min="0.01" step="any" onchange="onScoreMethodChanged()" class="mt-1 block w-32 rounded-lg border border-slate-300 px-2 py-2">
-          </label>
-        </div>
-        <div id="scoringRulesContainer" class="space-y-2"></div>
         <div id="scoringRulesError" class="hidden text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2"></div>
+        <details id="advancedScoringDetails" class="rounded-lg border border-slate-200 bg-slate-50/70">
+          <summary class="cursor-pointer select-none px-3 py-2 text-xs font-bold text-slate-700">⚙️ 進階分段配分／百分制換算 ▾</summary>
+          <div class="px-3 pb-3 pt-2 border-t border-slate-200 space-y-2.5">
+            <div class="flex flex-wrap items-end gap-2 text-xs">
+              <label class="flex-1 min-w-[160px] font-bold text-slate-700" for="scoreModeInput">
+                總分計算方式
+                <select id="scoreModeInput" onchange="onScoreMethodChanged()" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2">
+                  <option value="base">配分不足 100 時，差額當起始分</option>
+                  <option value="scaled">依原始最高分換算成百分制</option>
+                  <option value="raw">直接加總答對題目的配分</option>
+                </select>
+              </label>
+              <label id="scoreScaleMaxField" class="hidden font-bold text-slate-700" for="scoreScaleMaxInput">
+                原始最高分（換算後四捨五入）
+                <input id="scoreScaleMaxInput" type="number" min="0.01" step="any" onchange="onScoreMethodChanged()" class="mt-1 block w-32 rounded-lg border border-slate-300 px-2 py-2 bg-white">
+              </label>
+            </div>
+            <div id="scoringRulesContainer" class="space-y-2"></div>
+            <button type="button" onclick="addScoringRuleRow()" class="text-xs font-bold bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg hover:bg-emerald-700">➕ 新增配分區段</button>
+          </div>
+        </details>
+      </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-xs sm:text-sm">
-          <span>有效計分題數：<strong id="totalScoredQCount" class="text-blue-700">20</strong> 題（未配分題號自動忽略）</span>
-          <span>測驗總分：<strong id="totalMaxScore" class="text-emerald-700 text-base">100</strong> 分</span>
+      <!-- 步驟 3：標準答案設定（預設只顯示有效計分題） -->
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-extrabold text-slate-800 text-sm">3. ✅ 標準答案設定（已設 <span id="ansKeySetCount" class="text-blue-600">0</span> 題）</h2>
+          <div class="flex gap-1.5 flex-wrap">
+            <button type="button" onclick="startAnswerKeyScanMode()" class="text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1.5 rounded-lg shadow-sm">📷 掃描正解卡</button>
+            <button type="button" onclick="clearAllAnswerKeys()" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg">🧹 清空</button>
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <input type="text" id="quickAnswerPaste" placeholder="快速貼上答案字串（例：ACDBEAACDB...）" class="flex-1 text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 uppercase">
+          <button type="button" onclick="applyQuickAnswerPaste()" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg shrink-0">⚡ 套用</button>
+        </div>
+        <div id="answerKeyGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[26rem] overflow-y-auto pr-1"></div>
+        <div class="flex justify-center">
+          <button type="button" id="btnToggleAll40Ans" onclick="toggleAll40AnswerRows()" class="text-xs font-bold text-slate-600 hover:text-blue-700 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-full">
+            顯示全部 40 題
+          </button>
         </div>
       </div>
 
-      <!-- 標準答案設定（三選一） -->
-      <div class="bg-white rounded-xl p-3.5 shadow-sm border border-slate-200 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-bold text-slate-800 text-sm">✅ 標準答案設定（已設 <span id="ansKeySetCount" class="text-blue-600">0</span> 題）</h2>
-          <div class="flex gap-1.5 flex-wrap">
-            <button type="button" onclick="startAnswerKeyScanMode()" class="text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg shadow-sm">
-              📷 鏡頭掃描正解卡
-            </button>
-            <button type="button" onclick="clearAllAnswerKeys()" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg">
-              🧹 清空答案
-            </button>
-          </div>
-        </div>
-
-        <div class="flex gap-2">
-          <input type="text" id="quickAnswerPaste" placeholder="快速貼上答案字串（例：ACDBEAACDB... 自動填入 1~40 題）" class="flex-1 text-sm border border-slate-300 rounded-lg px-2.5 py-1.5 uppercase">
-          <button type="button" onclick="applyQuickAnswerPaste()" class="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg shrink-0">
-            ⚡ 套用
-          </button>
-        </div>
-
-        <div id="answerKeyGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-96 overflow-y-auto pr-1"></div>
-
-        <button type="button" onclick="goToScanTab()" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
+      <!-- 懸浮底部主按鈕：隨時一鍵前往讀卡 -->
+      <div class="sticky bottom-2 z-30">
+        <button type="button" onclick="goToScanTab()" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg ring-2 ring-white/80">
           🚀 完成設定，前往極速讀卡 →
         </button>
       </div>
@@ -681,41 +615,42 @@
           </button>
         </div>
 
-        <!-- 輔助控制列：原廠相機單拍 / 批次匯入多張照片 -->
-        <div class="flex flex-wrap gap-2 justify-center">
-          <label class="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs text-center cursor-pointer border border-slate-300">
-            📱 原廠相機拍照
-            <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleTestImageUpload(event)">
-          </label>
-          <label class="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs text-center cursor-pointer border border-slate-300">
-            🖼️ 批次匯入照片（可多選）
-            <input type="file" id="testImageInput" accept="image/*" multiple class="hidden" onchange="handleTestImageUpload(event)">
-          </label>
-        </div>
-
-        <!-- 座標微調與 ROI 檢視開關 -->
-        <div class="border-t border-slate-200 pt-2">
-          <div class="flex items-center justify-between text-xs">
-            <label class="inline-flex items-center gap-1.5 font-semibold text-slate-600 cursor-pointer">
-              <input type="checkbox" id="chkShowRoiDebug" onchange="persistCalibration()" class="w-4 h-4 accent-blue-600">
-              <span>🎯 於縮圖顯示全部 ROI 校準網格</span>
-            </label>
-            <button type="button" onclick="toggleCalibrationBox()" class="text-blue-600 font-bold hover:underline">🔧 印表機座標微調</button>
+        <!-- 輔助工具收折：原廠相機單拍 / 批次匯入 / ROI 檢視 / 座標微調 -->
+        <details id="scanMoreToolsDetails" class="border-t border-slate-200 pt-2">
+          <summary class="cursor-pointer select-none text-xs font-bold text-slate-600 hover:text-blue-700 py-1">⋯ 拍照匯入與鏡頭校準 ▾</summary>
+          <div class="pt-2 space-y-2.5">
+            <div class="flex flex-wrap gap-2 justify-center">
+              <label class="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs text-center cursor-pointer border border-slate-300">
+                📱 原廠相機拍照
+                <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" class="hidden" onchange="handleTestImageUpload(event)">
+              </label>
+              <label class="flex-1 min-w-[130px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs text-center cursor-pointer border border-slate-300">
+                🖼️ 批次匯入照片（可多選）
+                <input type="file" id="testImageInput" accept="image/*" multiple class="hidden" onchange="handleTestImageUpload(event)">
+              </label>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+              <label class="inline-flex items-center gap-1.5 font-semibold text-slate-600 cursor-pointer">
+                <input type="checkbox" id="chkShowRoiDebug" onchange="persistCalibration()" class="w-4 h-4 accent-blue-600">
+                <span>🎯 於縮圖顯示 ROI 校準網格</span>
+              </label>
+              <button type="button" onclick="toggleCalibrationBox()" class="text-blue-600 font-bold hover:underline">🔧 印表機座標微調</button>
+            </div>
+            <div id="calibrationBox" class="hidden bg-slate-50 border border-slate-200 rounded-lg p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div>
+                <div class="flex justify-between font-bold text-slate-600"><span>X 軸偏移</span><span id="calXVal">0.0%</span></div>
+                <input type="range" id="calOffsetX" min="-0.04" max="0.04" step="0.002" value="0" oninput="onCalibrationSlider()" class="w-full accent-blue-600">
+              </div>
+              <div>
+                <div class="flex justify-between font-bold text-slate-600"><span>Y 軸偏移</span><span id="calYVal">0.0%</span></div>
+                <input type="range" id="calOffsetY" min="-0.04" max="0.04" step="0.002" value="0" oninput="onCalibrationSlider()" class="w-full accent-blue-600">
+              </div>
+              <div class="flex items-end">
+                <button type="button" onclick="resetCalibration()" class="w-full py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-slate-600 hover:bg-slate-100">↺ 重設預設座標</button>
+              </div>
+            </div>
           </div>
-          <div id="calibrationBox" class="hidden mt-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-            <div>
-              <div class="flex justify-between font-bold text-slate-600"><span>X 軸偏移</span><span id="calXVal">0.0%</span></div>
-              <input type="range" id="calOffsetX" min="-0.04" max="0.04" step="0.002" value="0" oninput="onCalibrationSlider()" class="w-full accent-blue-600">
-            </div>
-            <div>
-              <div class="flex justify-between font-bold text-slate-600"><span>Y 軸偏移</span><span id="calYVal">0.0%</span></div>
-              <input type="range" id="calOffsetY" min="-0.04" max="0.04" step="0.002" value="0" oninput="onCalibrationSlider()" class="w-full accent-blue-600">
-            </div>
-            <div class="flex items-end">
-              <button type="button" onclick="resetCalibration()" class="w-full py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-slate-600 hover:bg-slate-100">↺ 重設預設座標</button>
-            </div>
-          </div>
-        </div>
+        </details>
       </div>
 
       <!-- 最新一筆即時 AR 視覺確認卡 -->
@@ -749,106 +684,20 @@
     </section>
 
     <!-- ==========================================================
-         TAB 3: 整班暫存、基本統計、Excel 匯出與試算表上傳
+         TAB 3: 統計匯出（KPI置頂 → 統一動作中心 → 檢討分享 → 圖表 → 明細）
     ========================================================== -->
     <section id="tab-stats" class="tab-pane space-y-3">
-      <section id="reviewHistoryPanel" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-xs sm:text-sm font-extrabold text-indigo-950">🕒 最近產生的檢討頁（隔天檢討直接點）</div>
-          <button type="button" id="btnLoadGasReviews" onclick="loadGasReviewsIntoHistory()" class="hidden text-xs font-bold bg-white border border-indigo-300 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1 rounded-lg">
-            🔄 載入個人雲端檢討紀錄
-          </button>
-        </div>
-        <div id="reviewHistoryList" class="space-y-1.5"></div>
-      </section>
-
-      <section id="scoreShareResultCard" hidden class="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-3.5 space-y-2.5 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-sm font-extrabold text-emerald-950">🔗 讀卡結果分享連結（可傳給自己或導師）</div>
-          <span id="scoreSharePermNote" class="text-[11px] font-bold text-emerald-700"></span>
-        </div>
-        <div id="scoreShareMeta" class="text-xs font-semibold text-slate-700 leading-relaxed"></div>
-        <div class="flex gap-1.5">
-          <input type="text" id="scoreShareUrlInput" readonly onclick="this.select()" class="flex-1 text-xs border border-emerald-300 rounded-lg px-2.5 py-2 bg-white text-slate-700 font-mono">
-          <button type="button" id="btnCopyScoreShareUrl" onclick="copyScoreShareUrl()" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg shrink-0">📋 複製連結</button>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <a id="scoreShareOpenLink" target="_blank" rel="noopener noreferrer" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">👁️ 開啟唯讀成績表</a>
-          <button type="button" id="btnCopyScoreShareLine" onclick="copyScoreShareLineMsg()" class="rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 px-3 py-1.5 text-xs sm:text-sm font-bold text-emerald-800">💬 複製 LINE 通知文案</button>
-          <button type="button" id="btnNativeScoreShare" onclick="nativeShareScoreResult()" class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">📲 直接分享（LINE／傳給自己）</button>
-        </div>
-      </section>
-
-      <section id="examReport" hidden class="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-        <h2 id="examReportHeading" class="text-base font-bold text-slate-900"></h2>
-        <div id="examReviewActions" hidden class="flex flex-wrap gap-2">
-          <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white">👁️ 本機預覽檢討頁</a>
-          <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">📋 複製檢討網址</button>
-        </div>
-
-        <!-- 一鍵推送檢討頁至教室大屏（自動相容 screen-remote 公開版 & screen-pusher 個人版） -->
-        <div id="screenPushPanel" hidden class="rounded-xl border-2 border-indigo-200 bg-indigo-50/70 p-3 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-sm font-extrabold text-indigo-950">📺 一鍵推送檢討頁至教室大屏（Screen Remote / Screen Pusher）</div>
-            <div class="flex flex-wrap gap-1.5 text-xs">
-              <a href="https://screen-remote.vercel.app/screen.html" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-700 bg-white border border-indigo-200 px-2 py-1 rounded-lg hover:bg-indigo-100">🖥️ 大屏開啟 screen-remote</a>
-              <a href="https://screen-pusher.vercel.app/screen.html" target="_blank" rel="noopener noreferrer" class="font-bold text-slate-600 bg-white border border-slate-200 px-2 py-1 rounded-lg hover:bg-slate-100">🖥️ screen-pusher</a>
-            </div>
-          </div>
-          <p class="text-xs text-slate-600 leading-relaxed">
-            步驟：1. 教室大屏開啟 <strong>screen-remote</strong>（或 screen-pusher）取得 6 位數房間碼 → 2. 於下方輸入房間碼並點擊「🚀 推送至大屏」，大屏將立即全螢幕顯示免登入逐題檢討頁！
-          </p>
-          <div class="flex flex-wrap gap-2 items-center">
-            <input type="text" id="screenPushRoomPin" inputmode="numeric" maxlength="16" placeholder="輸入大屏房間碼（例：839201）" class="flex-1 min-w-[160px] text-sm font-mono font-bold border border-indigo-300 rounded-lg px-3 py-2 bg-white">
-            <select id="screenPushTarget" class="text-xs font-bold border border-indigo-300 rounded-lg px-2.5 py-2 bg-white text-slate-700">
-              <option value="auto" selected>⚡ 自動相容兩版（推薦）</option>
-              <option value="remote">🌐 僅 screen-remote (公開版)</option>
-              <option value="pusher">🖥️ 僅 screen-pusher (個人版)</option>
-            </select>
-            <button type="button" id="btnPushToBigScreen" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">
-              🚀 推送至大屏
-            </button>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div id="screenPushStatus" role="status" class="text-xs text-slate-600">輸入房間碼後即可一鍵投屏，無須重複複製貼上。</div>
-            <a id="openScreenRemoteMobile" href="https://screen-remote.vercel.app/mobile.html" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-indigo-700 hover:underline">✏️ 需手繪標註？開啟手機遙控白板 →</a>
-          </div>
-        </div>
-
-        <p id="examReviewStatus" role="status" class="text-sm text-slate-600"></p>
-        <button id="examRetryReview" hidden type="button" class="rounded-lg border border-blue-300 px-3 py-2 text-sm font-bold text-blue-800">重試建立檢討連結</button>
-        <label for="examReportSort" class="text-sm font-semibold text-slate-700">排列方式</label>
-        <select id="examReportSort" class="rounded-lg border border-slate-300 px-2 py-1 text-sm">
-          <option value="number">依題號</option><option value="wrong">錯答最多優先</option>
-        </select>
-        <p class="text-xs text-slate-600">答錯含未作答。百分比以本次寫入的答卷為分母。</p>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead class="bg-slate-100"><tr><th class="p-2">題目</th><th class="p-2">正解</th><th class="p-2">A</th><th class="p-2">B</th><th class="p-2">C</th><th class="p-2">D</th><th class="p-2">E</th><th class="p-2">空白</th><th class="p-2">答錯</th></tr></thead>
-            <tbody id="examReportRows"></tbody>
-          </table>
-        </div>
-      </section>
-      <section id="scanReview" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3">
+      <!-- 多班切換（僅多班時顯示）與異常複核警告 -->
+      <div id="multiClassBarStats" class="hidden flex flex-wrap items-center gap-2 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs shadow-sm">
+        <span class="font-extrabold text-slate-700 shrink-0">🏫 分班切換送出：</span>
+        <select id="statsClassSwitchSelect" onchange="switchActiveClassTab(this.value)" class="flex-1 min-w-[160px] border border-slate-300 rounded px-2 py-1 font-bold text-slate-800 bg-white"></select>
+      </div>
+      <section id="scanReview" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3 shadow-sm">
         <h2 id="scanReviewTitle" class="text-sm font-extrabold text-amber-900"></h2>
         <div id="scanReviewList" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
       </section>
 
-      <!-- 檢討後快速修正正解／送分（改完立即重算全班分數並可一鍵重新送出） -->
-      <details id="quickAnswerAdjustPanel" class="rounded-xl border border-amber-300 bg-amber-50/70 p-3 shadow-sm">
-        <summary class="cursor-pointer select-none text-xs sm:text-sm font-extrabold text-amber-950">🔧 檢討後修正正解／送分（改完立即重算全班分數）</summary>
-        <p class="mt-1.5 text-[11px] sm:text-xs text-amber-900/90 leading-relaxed">
-          發現原正解有誤或需要全體送分時，可直接於下方點選新選項或「<strong>送分</strong>」。完成後按「套用並更新」即可覆蓋原成績與更新檢討頁。
-        </p>
-        <div id="quickAnswerAdjustGrid" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <button type="button" id="btnApplyAdjustedAnswers" onclick="applyAdjustedAnswersAndResubmit()" class="flex-1 min-w-[200px] py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs sm:text-sm shadow">
-            🔄 套用新答案並更新成績與檢討頁
-          </button>
-        </div>
-      </details>
-
-      <!-- KPI 統計摘要 -->
+      <!-- 1. KPI 統計摘要置頂 -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div class="bg-white rounded-xl p-3 border border-slate-200 shadow-sm text-center">
           <div class="text-xs font-bold text-slate-500">已掃描人數</div>
@@ -872,48 +721,14 @@
         尚未掃描任何答案卡。
       </div>
 
-      <!-- 分數級距分布圖 & 錯題排行榜 Top 5 -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
-          <h3 class="font-bold text-slate-800 text-sm mb-2.5">📊 分數級距分布圖</h3>
-          <div id="scoreDistBars" class="space-y-2 text-xs"></div>
-        </div>
-        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
-          <h3 class="font-bold text-slate-800 text-sm mb-2.5">🔥 錯題排行榜 (Top 5)</h3>
-          <div id="topWrongList" class="space-y-2 text-xs text-slate-600">尚無資料</div>
-        </div>
-      </div>
-
-      <!-- 獨立匯出區（所有人皆可使用：下載 Excel .xlsx / CSV） -->
-      <div class="bg-white rounded-xl p-3.5 border-2 border-emerald-200 shadow-sm space-y-2.5">
-        <div class="flex items-center justify-between flex-wrap gap-1">
-          <h3 class="font-bold text-slate-800 text-sm">📥 匯出成績檔案（獨立單機 / 備份專用）</h3>
-          <span class="text-[11px] text-slate-500">含「成績明細與逐題作答」及「統計與錯題排行」雙工作表</span>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" id="btnPublishCloudReview" class="flex-1 min-w-[175px] py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">
-            📺 產生免登入大屏檢討頁
-          </button>
-          <button type="button" onclick="exportToExcelXlsx()" class="flex-1 min-w-[155px] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow">
-            📊 下載 Excel 檔 (.xlsx)
-          </button>
-          <button type="button" onclick="exportToCsvFile()" class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-sm">
-            📄 下載 CSV
-          </button>
-          <button type="button" onclick="clearAllScannedRecords()" class="py-3 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm">
-            🗑️ 清空暫存
-          </button>
-        </div>
-      </div>
-
-      <!-- 成績系統 Google 試算表批次上傳區（連線 GAS API 時啟用） -->
-      <div id="gasUploadCard" class="bg-white rounded-xl p-3.5 border-2 border-blue-200 shadow-sm space-y-2.5">
-        <div id="multiClassBarStats" class="hidden flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 text-xs">
-          <span class="font-extrabold text-slate-700 shrink-0">🏫 分班切換送出：</span>
-          <select id="statsClassSwitchSelect" onchange="switchActiveClassTab(this.value)" class="flex-1 min-w-[160px] border border-slate-300 rounded px-2 py-1 font-bold text-slate-800 bg-white"></select>
+      <!-- 2. 統一「成績處理與大屏檢討中心」卡片 -->
+      <div id="gasUploadCard" class="bg-white rounded-xl p-4 border-2 border-blue-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <h3 class="font-extrabold text-slate-800 text-sm">🚀 成績處理與大屏檢討中心</h3>
+          <span class="text-[11px] text-slate-500">Excel 含明細與統計雙工作表</span>
         </div>
         <div class="text-xs sm:text-sm text-slate-700" id="uploadTargetSummary">
-          目前為獨立單機模式（若需寫回 Google 成績試算表，請於「測驗設定 → 設定連線」填入您的 GAS Web App 網址）。
+          目前為獨立單機模式（若需寫回 Google 成績試算表，請點右上「⚙️ 系統」設定連線）。
         </div>
         <div id="makeupModeBox" class="hidden rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 space-y-2 text-xs">
           <label class="inline-flex items-center gap-1.5 font-bold text-amber-900 cursor-pointer">
@@ -925,21 +740,147 @@
             <select id="makeupExamSelect" class="flex-1 min-w-[180px] border border-amber-300 rounded px-2 py-1 font-bold text-slate-800 bg-white"></select>
           </div>
         </div>
+        <!-- 主動作列 -->
         <div class="flex flex-wrap gap-2">
-          <button type="button" id="btnBatchUpload" onclick="uploadClassScoresToGas()" class="hidden flex-1 min-w-[200px] py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
-            🚀 一鍵上傳整班成績至 Google 試算表
+          <button type="button" id="btnBatchUpload" onclick="uploadClassScoresToGas()" class="hidden flex-1 min-w-[190px] py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">
+            🚀 上傳整班成績至試算表
           </button>
-          <button type="button" id="btnGenerateScoreShare" onclick="generateScoreShareLink()" class="flex-1 min-w-[190px] py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow">
-            🔗 產生分享成績連結（給自己／導師）
+          <button type="button" id="btnPublishCloudReview" class="flex-1 min-w-[185px] py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">
+            📺 產生免登入大屏檢討頁
+          </button>
+        </div>
+        <!-- 次要動作列 -->
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="exportToExcelXlsx()" class="flex-1 min-w-[130px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm">
+            📊 下載 Excel (.xlsx)
+          </button>
+          <button type="button" onclick="exportToCsvFile()" class="py-2 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs sm:text-sm">
+            📄 CSV
+          </button>
+          <button type="button" id="btnGenerateScoreShare" onclick="generateScoreShareLink()" class="flex-1 min-w-[150px] py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs sm:text-sm">
+            🔗 產生分享成績連結
           </button>
         </div>
       </div>
 
-      <!-- 已掃描學生明細表 -->
+      <!-- 3. 檢討與分享結果區 -->
+      <section id="scoreShareResultCard" hidden class="rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-3.5 space-y-2.5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-sm font-extrabold text-emerald-950">🔗 讀卡結果分享連結（可傳給自己或導師）</div>
+          <span id="scoreSharePermNote" class="text-[11px] font-bold text-emerald-700"></span>
+        </div>
+        <div id="scoreShareMeta" class="text-xs font-semibold text-slate-700 leading-relaxed"></div>
+        <div class="flex gap-1.5">
+          <input type="text" id="scoreShareUrlInput" readonly onclick="this.select()" class="flex-1 text-xs border border-emerald-300 rounded-lg px-2.5 py-2 bg-white text-slate-700 font-mono">
+          <button type="button" id="btnCopyScoreShareUrl" onclick="copyScoreShareUrl()" class="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg shrink-0">📋 複製連結</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a id="scoreShareOpenLink" target="_blank" rel="noopener noreferrer" class="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">👁️ 開啟唯讀成績表</a>
+          <button type="button" id="btnCopyScoreShareLine" onclick="copyScoreShareLineMsg()" class="rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 px-3 py-1.5 text-xs sm:text-sm font-bold text-emerald-800">💬 複製 LINE 文案</button>
+          <button type="button" id="btnNativeScoreShare" onclick="nativeShareScoreResult()" class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">📲 直接分享</button>
+        </div>
+      </section>
+
+      <section id="examReport" hidden class="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="examReportHeading" class="text-sm sm:text-base font-bold text-slate-900"></h2>
+          <div id="examReviewActions" hidden class="flex flex-wrap gap-1.5">
+            <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">👁️ 預覽檢討頁</a>
+            <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">📋 複製網址</button>
+          </div>
+        </div>
+
+        <div id="screenPushPanel" hidden class="rounded-xl border-2 border-indigo-200 bg-indigo-50/70 p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs sm:text-sm font-extrabold text-indigo-950">📺 一鍵推送檢討頁至教室大屏</div>
+            <div class="flex flex-wrap gap-1.5 text-xs">
+              <a href="https://screen-remote.vercel.app/screen.html" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-700 bg-white border border-indigo-200 px-2 py-1 rounded-lg hover:bg-indigo-100">🖥️ screen-remote</a>
+              <a href="https://screen-pusher.vercel.app/screen.html" target="_blank" rel="noopener noreferrer" class="font-bold text-slate-600 bg-white border border-slate-200 px-2 py-1 rounded-lg hover:bg-slate-100">🖥️ screen-pusher</a>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 items-center">
+            <input type="text" id="screenPushRoomPin" inputmode="numeric" maxlength="16" placeholder="大屏房間碼（例：839201）" class="flex-1 min-w-[150px] text-sm font-mono font-bold border border-indigo-300 rounded-lg px-3 py-2 bg-white">
+            <select id="screenPushTarget" class="text-xs font-bold border border-indigo-300 rounded-lg px-2.5 py-2 bg-white text-slate-700">
+              <option value="auto" selected>⚡ 自動相容兩版</option>
+              <option value="remote">🌐 僅 screen-remote</option>
+              <option value="pusher">🖥️ 僅 screen-pusher</option>
+            </select>
+            <button type="button" id="btnPushToBigScreen" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow">🚀 推送</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div id="screenPushStatus" role="status" class="text-xs text-slate-600">輸入房間碼後即可一鍵投屏。</div>
+            <a id="openScreenRemoteMobile" href="https://screen-remote.vercel.app/mobile.html" target="_blank" rel="noopener noreferrer" class="text-xs font-bold text-indigo-700 hover:underline">✏️ 手機遙控白板 →</a>
+          </div>
+        </div>
+
+        <p id="examReviewStatus" role="status" class="text-xs sm:text-sm text-slate-600"></p>
+        <button id="examRetryReview" hidden type="button" class="rounded-lg border border-blue-300 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">重試建立檢討連結</button>
+
+        <details class="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+          <summary class="cursor-pointer select-none text-xs sm:text-sm font-bold text-slate-700">📋 展開逐題作答明細表</summary>
+          <div class="mt-2.5 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="examReportSort" class="text-xs font-semibold text-slate-700">排列方式</label>
+              <select id="examReportSort" class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs">
+                <option value="number">依題號</option><option value="wrong">錯答最多優先</option>
+              </select>
+              <span class="text-[11px] text-slate-500">答錯含未作答，百分比以本次答卷為分母。</span>
+            </div>
+            <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
+              <table class="w-full text-left text-xs sm:text-sm">
+                <thead class="bg-slate-100"><tr><th class="p-2">題目</th><th class="p-2">正解</th><th class="p-2">A</th><th class="p-2">B</th><th class="p-2">C</th><th class="p-2">D</th><th class="p-2">E</th><th class="p-2">空白</th><th class="p-2">答錯</th></tr></thead>
+                <tbody id="examReportRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section id="reviewHistoryPanel" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs sm:text-sm font-extrabold text-indigo-950">🕒 最近產生的檢討頁（隔天檢討直接點）</div>
+          <button type="button" id="btnLoadGasReviews" onclick="loadGasReviewsIntoHistory()" class="hidden text-xs font-bold bg-white border border-indigo-300 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1 rounded-lg">
+            🔄 載入雲端檢討紀錄
+          </button>
+        </div>
+        <div id="reviewHistoryList" class="space-y-1.5"></div>
+      </section>
+
+      <details id="quickAnswerAdjustPanel" class="rounded-xl border border-amber-300 bg-amber-50/70 p-3 shadow-sm">
+        <summary class="cursor-pointer select-none text-xs sm:text-sm font-extrabold text-amber-950">🔧 檢討後修正正解／送分（改完立即重算全班分數）</summary>
+        <p class="mt-1.5 text-[11px] sm:text-xs text-amber-900/90 leading-relaxed">
+          發現原正解有誤或需要全體送分時，可直接於下方點選新選項或「<strong>送分</strong>」。完成後按「套用並更新」即可覆蓋原成績與更新檢討頁。
+        </p>
+        <div id="quickAnswerAdjustGrid" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button type="button" id="btnApplyAdjustedAnswers" onclick="applyAdjustedAnswersAndResubmit()" class="flex-1 min-w-[200px] py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs sm:text-sm shadow">
+            🔄 套用新答案並更新成績與檢討頁
+          </button>
+        </div>
+      </details>
+
+      <!-- 4. 分數級距分布圖 & 錯題排行榜 Top 5 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <h3 class="font-bold text-slate-800 text-sm mb-2.5">📊 分數級距分布圖</h3>
+          <div id="scoreDistBars" class="space-y-2 text-xs"></div>
+        </div>
+        <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <h3 class="font-bold text-slate-800 text-sm mb-2.5">🔥 錯題排行榜 (Top 5)</h3>
+          <div id="topWrongList" class="space-y-2 text-xs text-slate-600">尚無資料</div>
+        </div>
+      </div>
+
+      <!-- 5. 已掃描學生明細表（清空暫存移至右上角防止誤觸） -->
       <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
-        <div class="flex items-center justify-between mb-2">
-          <h3 class="font-bold text-slate-800 text-sm">📋 已掃描學生暫存清單</h3>
-          <span class="text-xs text-slate-500">點擊「微調」可修改座號或個別題目</span>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h3 class="font-bold text-slate-800 text-sm inline">📋 已掃描學生暫存清單</h3>
+            <span class="text-xs text-slate-500 ml-1.5">點擊「微調」修改座號或答案</span>
+          </div>
+          <button type="button" onclick="clearAllScannedRecords()" class="text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200">
+            🗑️ 清空暫存
+          </button>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs sm:text-sm text-left border-collapse">
@@ -958,9 +899,15 @@
       </div>
     </section>
 
-    <!-- 網站介紹與常見問題（可索引語意區塊） -->
-    <section id="omrSeoGuide" aria-labelledby="seoGuideHeading" class="pt-4 space-y-3 print:hidden">
-      <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm space-y-3">
+    <!-- 網站介紹與常見問題（預設收合，保持工作區俐落並維持 SEO 索引與 FAQPage 一致） -->
+    <section id="omrSeoGuide" aria-labelledby="seoGuideHeading" class="pt-3 print:hidden">
+      <details id="seoGuideDetails" class="rounded-xl border border-slate-200 bg-white shadow-sm">
+        <summary class="cursor-pointer select-none px-4 py-3 text-xs sm:text-sm font-bold text-slate-700 hover:text-blue-700 flex items-center justify-between">
+          <span>📖 系統使用說明與常見問題 (FAQ)</span>
+          <span class="text-[11px] text-slate-400">展開 / 收合 ▾</span>
+        </summary>
+        <div class="px-4 pb-4 pt-1 border-t border-slate-100 space-y-3">
+          <div class="space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 id="seoGuideHeading" class="font-extrabold text-slate-900 text-sm sm:text-base">OMR 極速答案卡讀卡系統介紹與使用流程</h2>
           <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="text-xs font-bold text-emerald-700 hover:text-emerald-800 underline underline-offset-4">
@@ -1019,8 +966,76 @@
           </details>
         </div>
       </div>
+        </div>
+      </details>
     </section>
   </main>
+
+  <!-- 系統設定與常用工具彈窗（收納低頻設定，維持主畫面清爽） -->
+  <dialog id="systemSettingsDialog" aria-labelledby="systemSettingsTitle" class="m-auto max-h-[90vh] w-[min(94vw,520px)] overflow-y-auto rounded-2xl bg-white p-4 sm:p-5 text-slate-900 shadow-2xl backdrop:bg-slate-900/60">
+    <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+      <h2 id="systemSettingsTitle" class="font-extrabold text-base text-slate-900">⚙️ 系統設定與常用工具</h2>
+      <button type="button" onclick="closeSystemSettingsDialog()" class="rounded-lg bg-slate-100 hover:bg-slate-200 px-3 py-1 text-sm font-bold text-slate-700">關閉</button>
+    </div>
+    <div class="pt-3.5 space-y-4 text-xs sm:text-sm">
+      <!-- 教師名稱 -->
+      <div class="space-y-1.5">
+        <label for="teacherNameInput" class="block font-bold text-slate-700">👨‍🏫 教師名稱（顯示於標題）</label>
+        <input id="teacherNameInput" type="text" maxlength="40" placeholder="例如：華爸 / 王小明老師" oninput="onTeacherNameInputChange(this.value)" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white">
+      </div>
+
+      <!-- 塗記辨識門檻 -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+        <div class="flex justify-between items-center text-xs font-bold text-slate-700">
+          <span>🎚️ 塗記辨識門檻</span>
+          <span id="fillThresholdVal" class="text-blue-700 bg-blue-100 px-2 py-0.5 rounded">0.35</span>
+        </div>
+        <input type="range" id="fillThresholdSlider" min="0.20" max="0.60" step="0.01" value="0.35" oninput="onThresholdChange(this.value)" class="w-full accent-blue-600">
+        <div class="flex justify-between text-[11px] text-slate-500">
+          <span>0.20（較敏感，淡鉛筆易感應）</span>
+          <span>0.60（較嚴格，避免污漬誤判）</span>
+        </div>
+      </div>
+
+      <!-- 成績系統連線設定 -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-slate-800 text-xs sm:text-sm">🔗 成績系統連線模式</span>
+          <span id="connStatusPill" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">獨立單機版（免登入，可匯出 Excel）</span>
+        </div>
+        <div id="connConfigPanel" class="space-y-2.5 text-xs">
+          <p class="text-slate-600 leading-relaxed">
+            單機使用無需填寫網址；若要寫回自己的 Google 成績試算表，請貼上 GAS Web App 網址（<code>.../exec</code>）與教師 PIN 碼。
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="sm:col-span-2">
+              <label for="gasApiUrlInput" class="block font-bold text-slate-600 mb-1">GAS Web App 網址</label>
+              <input type="url" id="gasApiUrlInput" placeholder="https://script.google.com/macros/s/.../exec" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+            </div>
+            <div>
+              <label for="gasTeacherPinInput" class="block font-bold text-slate-600 mb-1">教師 PIN 碼</label>
+              <input type="password" id="gasTeacherPinInput" value="1234" placeholder="預設 1234" class="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="connectToGasApi()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold">🔌 連線並載入班級</button>
+            <button type="button" onclick="disconnectGasApi()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 font-bold border border-slate-300">🔓 切回單機版</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 常用工具 -->
+      <div class="space-y-2">
+        <div class="font-bold text-slate-700 text-xs">🧰 常用工具</div>
+        <div class="flex flex-wrap gap-2">
+          <a href="./answer-card-v4.pdf" download="OMR答案卡_40題_A4雙併_v4.pdf" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">📄 下載 40 題答案卡 PDF</a>
+          <a href="./answer-card-v4.pdf" target="_blank" rel="noopener" class="px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs">🖨️ 開啟列印</a>
+          <button type="button" id="btnCopyScannerUrl" onclick="copyCurrentScannerUrl()" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs">🔗 複製目前網址</button>
+          <button type="button" onclick="copyStandaloneShareUrl()" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs">📤 複製純單機分享網址</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
 
   <footer class="max-w-3xl mx-auto px-3 pt-4 pb-6 text-center text-xs text-slate-500 print:hidden">
     <a href="https://huahua-tools-portal.vercel.app/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 hover:text-indigo-600 transition-colors">
@@ -1346,8 +1361,16 @@
       } catch (e) {}
     }
 
+    function openSystemSettingsDialog() {
+      const dlg = document.getElementById("systemSettingsDialog");
+      if (dlg && !dlg.open) dlg.showModal();
+    }
+    function closeSystemSettingsDialog() {
+      const dlg = document.getElementById("systemSettingsDialog");
+      if (dlg && dlg.open) dlg.close();
+    }
     function toggleConnPanel() {
-      document.getElementById("connConfigPanel").classList.toggle("hidden");
+      openSystemSettingsDialog();
     }
 
     function updateConnectionModeUI() {
@@ -2042,13 +2065,28 @@
       }
     }
 
+    let showAll40AnswerRows = false;
+    function toggleAll40AnswerRows() {
+      showAll40AnswerRows = !showAll40AnswerRows;
+      renderAnswerKeyGrid();
+    }
+
     function renderAnswerKeyGrid() {
       const grid = document.getElementById("answerKeyGrid");
       const { map } = getQuestionPointsMap();
       let setCount = 0;
+      for (let q = 1; q <= 40; q++) {
+        if (answerKey[String(q)]) setCount++;
+      }
+      const visibleQs = [];
+      for (let q = 1; q <= 40; q++) {
+        if (showAll40AnswerRows || map[q] !== undefined || answerKey[String(q)]) {
+          visibleQs.push(q);
+        }
+      }
+      const finalQs = visibleQs.length ? visibleQs : Array.from({ length: 20 }, (_, i) => i + 1);
       const renderItem = (q) => {
         const cur = answerKey[String(q)] || "";
-        if (cur) setCount++;
         const pts = map[q];
         const scored = pts !== undefined;
         return `
@@ -2064,12 +2102,22 @@
           </div>
         `;
       };
-      // 筆電雙欄時改為左欄直排 1~20、右欄直排 21~40，與實體答案卡一致
-      let leftHtml = "", rightHtml = "";
-      for (let q = 1; q <= 20; q++) leftHtml += renderItem(q);
-      for (let q = 21; q <= 40; q++) rightHtml += renderItem(q);
-      grid.innerHTML = `<div class="space-y-1.5">${leftHtml}</div><div class="space-y-1.5">${rightHtml}</div>`;
+      // 平衡雙欄排列（全部 40 題時維持左 1~20、右 21~40 與實體卡一致）
+      const splitAt = finalQs.length > 20 && showAll40AnswerRows ? 20 : Math.ceil(finalQs.length / 2);
+      const leftHtml = finalQs.slice(0, splitAt).map(renderItem).join("");
+      const rightHtml = finalQs.slice(splitAt).map(renderItem).join("");
+      grid.innerHTML = rightHtml
+        ? `<div class="space-y-1.5">${leftHtml}</div><div class="space-y-1.5">${rightHtml}</div>`
+        : `<div class="space-y-1.5 sm:col-span-2">${leftHtml}</div>`;
       document.getElementById("ansKeySetCount").innerText = setCount;
+      const toggleBtn = document.getElementById("btnToggleAll40Ans");
+      if (toggleBtn) {
+        const hiddenCount = 40 - visibleQs.length;
+        toggleBtn.innerText = showAll40AnswerRows
+          ? "僅顯示計分題"
+          : (hiddenCount > 0 ? `顯示全部 40 題（已隱藏 ${hiddenCount} 題不計分）` : "僅顯示計分題");
+        toggleBtn.classList.toggle("hidden", hiddenCount === 0 && !showAll40AnswerRows);
+      }
     }
 
     function renderQuickAnswerAdjustGrid() {
@@ -2161,7 +2209,11 @@
     /* =====================================================================
        6. 座標校準微調與提示音
     ===================================================================== */
-    function toggleCalibrationBox() { document.getElementById("calibrationBox").classList.toggle("hidden"); }
+    function toggleCalibrationBox() {
+      const more = document.getElementById("scanMoreToolsDetails");
+      if (more && !more.open) more.open = true;
+      document.getElementById("calibrationBox").classList.toggle("hidden");
+    }
     function applyCalibrationToUI() {
       document.getElementById("calOffsetX").value = calibration.offsetX;
       document.getElementById("calOffsetY").value = calibration.offsetY;
