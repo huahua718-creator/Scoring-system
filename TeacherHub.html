@@ -114,16 +114,14 @@
     function buildFinalMakerFlowLaunchUrl_(info) {
       const clientBase = resolveBaseWebAppUrl();
       const base = (info && info.makerflowBaseUrl) ? info.makerflowBaseUrl : "https://makerflow.huabamagic.com";
-      const mfGasUrl = (info && info.makerflowGasUrl) ? String(info.makerflowGasUrl).trim() : "";
       const apiUrl = (info && info.gasApiUrl) || clientBase;
       const sep = base.includes("?") ? "&" : "?";
-      const params = ["mode=teacher"];
-      if (mfGasUrl) params.push(`gas=${encodeURIComponent(mfGasUrl)}`);
-      if (apiUrl) params.push(`scoreApi=${encodeURIComponent(apiUrl)}`);
-      return `${base}${sep}${params.join("&")}`;
+      return apiUrl
+        ? `${base}${sep}mode=teacher&api=${encodeURIComponent(apiUrl)}`
+        : `${base}${sep}mode=teacher`;
     }
 
-    // 開啟 MakerFlow 自評互評整合平台（自動帶入 ?mode=teacher&scoreApi= 串接本試算表）
+    // 開啟 MakerFlow 自評互評整合平台（自動帶入 ?mode=teacher&api= 直連本試算表，免建第二份試算表）
     function openMakerFlowModule() {
       if (cachedScannerUrlInfo && (cachedScannerUrlInfo.makerflowUrl || cachedScannerUrlInfo.makerflowBaseUrl)) {
         const targetUrl = buildFinalMakerFlowLaunchUrl_(cachedScannerUrlInfo);

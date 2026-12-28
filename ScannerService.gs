@@ -57,13 +57,14 @@ function getScannerInitData() {
     if (totalCount > 0) {
       const rows = sh.getRange(4, seatColIdx, totalCount, 2).getDisplayValues();
       rows.forEach(r => {
-        const seat = parseInt(String(r[0] || "").trim(), 10);
+        const rawCode = String(r[0] || "").trim();
         const name = String(r[1] || "").trim();
-        if (!isNaN(seat) && seat > 0) {
-          students.push({ seat: seat, name: name || `座號${seat}` });
+        const seat = /^\d+$/.test(rawCode) ? parseInt(rawCode, 10) : (parseInt(rawCode.replace(/^\D+/, ""), 10) || 0);
+        if (rawCode || name) {
+          students.push({ seat: seat, code: rawCode || String(seat), name: name || `學生${rawCode}` });
         }
       });
-      students.sort((a, b) => a.seat - b.seat);
+      students.sort((a, b) => String(a.code || a.seat).localeCompare(String(b.code || b.seat), "zh-Hant", { numeric: true }));
     }
 
     let className = "";
@@ -1043,7 +1044,7 @@ function batchSaveProjectScores_(payload) {
   const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, nameColIdx);
   const existingStudentCount = Math.max(0, studentEndRow - 3);
   const seatVals = existingStudentCount > 0
-    ? targetSheet.getRange(4, seatColIdx, existingStudentCount, 1).getValues()
+    ? targetSheet.getRange(4, seatColIdx, existingStudentCount, 1).getDisplayValues()
     : [];
 
   const nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
@@ -1088,27 +1089,30 @@ function batchSaveProjectScores_(payload) {
     targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examName).setHorizontalAlignment("center");
     targetSheet.getRange(3, targetCol).setNumberFormat("@").setValue(examDate).setHorizontalAlignment("center");
 
-    // 建立座號 -> 分數映射（限制 0~100，四捨五入至小數 1 位）
-    const scoreMap = new Map();
+    // 建立學生代碼 / 座號 -> 分數映射（限制 0~100，四捨五入至小數 1 位）
+    const scoreByCode = new Map();
+    const scoreBySeat = new Map();
     const validScores = [];
     col.records.forEach(rec => {
       if (!rec) return;
+      const rawCode = String(rec.studentCode !== undefined && rec.studentCode !== null ? rec.studentCode : (rec.code || "")).trim().toUpperCase();
       const rawSeat = rec.seatNo !== undefined && rec.seatNo !== null && String(rec.seatNo).trim() !== ""
         ? rec.seatNo
         : rec.studentKey;
       const seatNum = parseInt(String(rawSeat || "").trim(), 10);
       const rawScore = rec.score !== undefined ? rec.score : rec.totalScore;
       const sc = Number(rawScore);
-      if (!isNaN(seatNum) && seatNum > 0 && Number.isFinite(sc)) {
+      if ((rawCode || (!isNaN(seatNum) && seatNum > 0)) && Number.isFinite(sc)) {
         const clamped = Math.max(0, Math.min(100, Math.round(sc * 10) / 10));
-        scoreMap.set(seatNum, clamped);
+        if (rawCode) scoreByCode.set(rawCode, clamped);
+        if (!isNaN(seatNum) && seatNum > 0) scoreBySeat.set(seatNum, clamped);
         validScores.push(clamped);
       }
     });
 
-    if (scoreMap.size === 0) return;
+    if (scoreByCode.size === 0 && scoreBySeat.size === 0) return;
 
-    const matchedSeats = new Set();
+    const matchedKeys = new Set();
     let writtenCount = 0;
 
     if (existingStudentCount > 0) {
@@ -1117,11 +1121,17 @@ function batchSaveProjectScores_(payload) {
         : null;
 
       const colMatrix = seatVals.map((row, idx) => {
-        const seatNum = parseInt(row[0], 10);
-        if (!isNaN(seatNum) && scoreMap.has(seatNum)) {
-          matchedSeats.add(seatNum);
+        const rowCode = String(row[0] || "").trim().toUpperCase();
+        const rowSeat = /^\d+$/.test(rowCode) ? parseInt(rowCode, 10) : NaN;
+        if (rowCode && scoreByCode.has(rowCode)) {
+          matchedKeys.add(rowCode);
           writtenCount++;
-          return [scoreMap.get(seatNum)];
+          return [scoreByCode.get(rowCode)];
+        }
+        if (!isNaN(rowSeat) && scoreBySeat.has(rowSeat)) {
+          matchedKeys.add(String(rowSeat));
+          writtenCount++;
+          return [scoreBySeat.get(rowSeat)];
         }
         return [existingColVals ? existingColVals[idx][0] : ""];
       });
@@ -1131,9 +1141,15 @@ function batchSaveProjectScores_(payload) {
         .setHorizontalAlignment("center");
     }
 
-    const skippedUnknownSeats = Array.from(scoreMap.keys())
-      .filter(s => !matchedSeats.has(s))
-      .sort((a, b) => a - b);
+    const skippedUnknownSeats = [];
+    scoreByCode.forEach((_, k) => {
+      if (!matchedKeys.has(k)) skippedUnknownSeats.push(k);
+    });
+    if (skippedUnknownSeats.length === 0) {
+      scoreBySeat.forEach((_, s) => {
+        if (!matchedKeys.has(String(s))) skippedUnknownSeats.push(s);
+      });
+    }
 
     const colStats = validScores.length > 0
       ? computeBriefScoreStats(validScores)

@@ -7862,10 +7862,9 @@ function getScannerWebAppUrl() {
   } catch (e) {}
 
   const sepM = makerflowBase.includes("?") ? "&" : "?";
-  const mfParams = ["mode=teacher"];
-  if (makerflowGasUrl) mfParams.push(`gas=${encodeURIComponent(makerflowGasUrl)}`);
-  if (rawBaseUrl) mfParams.push(`scoreApi=${encodeURIComponent(rawBaseUrl)}`);
-  const makerflowUrl = `${makerflowBase}${sepM}${mfParams.join("&")}`;
+  const makerflowUrl = rawBaseUrl
+    ? `${makerflowBase}${sepM}mode=teacher&api=${encodeURIComponent(rawBaseUrl)}`
+    : `${makerflowBase}${sepM}mode=teacher`;
 
   if (vercelBase) {
     const sepV = vercelBase.includes("?") ? "&" : "?";
@@ -8473,7 +8472,13 @@ function classifySpreadsheetSheetsForUpgrade_(ss) {
     "[讀卡檢討]",
     "[OMR_試卷庫]",
     "[自動匯入紀錄]",
-    "[專題評量寫入紀錄]"
+    "[專題評量寫入紀錄]",
+    "[MF_Config]",
+    "[MF_Students]",
+    "[MF_Teams]",
+    "[MF_PointLogs]",
+    "[MF_Reviews]",
+    "[MF_PeerContrib]"
   ]);
 
   const homeroomSheets = [];
@@ -9188,6 +9193,11 @@ function doPost(e) {
     }
 
     const data = JSON.parse(e.postData.contents);
+
+    // MakerFlow 自評互評整合模組（共用本試算表與 TEACHER_PIN，免建第二份 GSheet / GAS）
+    if (data && data.module === "makerflow") {
+      return handleMakerFlowApiPost_(data);
+    }
 
     // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) 與 MakerFlow API（全部須驗證 TEACHER_PIN）
     if (data && [
