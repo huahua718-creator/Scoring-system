@@ -998,3 +998,230 @@ function createScannerShareSheet_(payload) {
     lineMessage: lineMessage
   };
 }
+
+/**
+ * 接收來自 MakerFlow 自評互評整合平台的單欄或多欄專題評量成績並批次寫回班級分頁
+ * 支援兩種格式：
+ * 1. 多欄：{ targetTab, evalType, subject, examDate, columns: [{ examName, evalType?, records: [{ seatNo, name?, score }] }], createShareSheet? }
+ * 2. 單欄簡寫：{ targetTab, evalType, subject, examName, examDate, records: [{ seatNo, name?, score|totalScore }], createShareSheet? }
+ */
+function batchSaveProjectScores_(payload) {
+  if (!payload || !payload.targetTab) {
+    throw new Error("未指定寫入目標班級分頁 (targetTab)！");
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const targetTabName = String(payload.targetTab).trim();
+  const targetSheet = ss.getSheetByName(targetTabName);
+  if (!targetSheet) {
+    throw new Error(`找不到班級分頁 [${targetTabName}]！`);
+  }
+
+  const sheetName = targetSheet.getName();
+  const isMainSheet = isHomeroomSheetName(sheetName);
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const nameColIdx = isMainSheet ? 3 : 2;
+  const firstScoreCol = isMainSheet ? 4 : 3;
+
+  const defaultEvalType = String(payload.evalType || "專題實作").trim() || "專題實作";
+  const subjectVal = String(payload.subject || "").trim();
+  const examDate = String(payload.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
+
+  const rawColumns = Array.isArray(payload.columns) && payload.columns.length > 0
+    ? payload.columns
+    : [{
+        evalType: defaultEvalType,
+        examName: String(payload.examName || "專題評量").trim(),
+        records: Array.isArray(payload.records) ? payload.records : []
+      }];
+
+  const validColumns = rawColumns.filter(col => col && String(col.examName || "").trim() && Array.isArray(col.records) && col.records.length > 0);
+  if (validColumns.length === 0) {
+    throw new Error("沒有可寫入的專題評量欄位或分數紀錄！");
+  }
+
+  const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, nameColIdx);
+  const existingStudentCount = Math.max(0, studentEndRow - 3);
+  const seatVals = existingStudentCount > 0
+    ? targetSheet.getRange(4, seatColIdx, existingStudentCount, 1).getValues()
+    : [];
+
+  const nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
+  const columnsWritten = [];
+  const logRows = [];
+
+  validColumns.forEach(col => {
+    const examName = String(col.examName || "").trim();
+    const evalType = String(col.evalType || defaultEvalType).trim() || defaultEvalType;
+    const row1Val = isMainSheet ? (subjectVal || evalType || "專題實作") : evalType;
+
+    // 尋找同名欄位覆寫，否則接在最後一欄
+    const lastCol = targetSheet.getLastColumn();
+    let targetCol = -1;
+    let isOverwrite = false;
+
+    if (lastCol >= firstScoreCol) {
+      const numCols = lastCol - firstScoreCol + 1;
+      const headerRows = targetSheet.getRange(1, firstScoreCol, 2, numCols).getDisplayValues();
+      for (let c = 0; c < numCols; c++) {
+        const h1 = String(headerRows[0][c] || "").trim();
+        const h2 = String(headerRows[1][c] || "").trim();
+        if (h2 === examName && (!isMainSheet || !subjectVal || h1 === row1Val)) {
+          targetCol = firstScoreCol + c;
+          isOverwrite = true;
+          break;
+        }
+        if (!h2 && h1 === examName) {
+          targetCol = firstScoreCol + c;
+          isOverwrite = true;
+          break;
+        }
+      }
+    }
+
+    if (targetCol === -1) {
+      targetCol = lastCol < firstScoreCol ? firstScoreCol : lastCol + 1;
+    }
+
+    // 寫入 3 列純文字表頭
+    targetSheet.getRange(1, targetCol).setNumberFormat("@").setValue(row1Val).setFontWeight("bold").setHorizontalAlignment("center");
+    targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examName).setHorizontalAlignment("center");
+    targetSheet.getRange(3, targetCol).setNumberFormat("@").setValue(examDate).setHorizontalAlignment("center");
+
+    // 建立座號 -> 分數映射（限制 0~100，四捨五入至小數 1 位）
+    const scoreMap = new Map();
+    const validScores = [];
+    col.records.forEach(rec => {
+      if (!rec) return;
+      const rawSeat = rec.seatNo !== undefined && rec.seatNo !== null && String(rec.seatNo).trim() !== ""
+        ? rec.seatNo
+        : rec.studentKey;
+      const seatNum = parseInt(String(rawSeat || "").trim(), 10);
+      const rawScore = rec.score !== undefined ? rec.score : rec.totalScore;
+      const sc = Number(rawScore);
+      if (!isNaN(seatNum) && seatNum > 0 && Number.isFinite(sc)) {
+        const clamped = Math.max(0, Math.min(100, Math.round(sc * 10) / 10));
+        scoreMap.set(seatNum, clamped);
+        validScores.push(clamped);
+      }
+    });
+
+    if (scoreMap.size === 0) return;
+
+    const matchedSeats = new Set();
+    let writtenCount = 0;
+
+    if (existingStudentCount > 0) {
+      const existingColVals = isOverwrite
+        ? targetSheet.getRange(4, targetCol, existingStudentCount, 1).getValues()
+        : null;
+
+      const colMatrix = seatVals.map((row, idx) => {
+        const seatNum = parseInt(row[0], 10);
+        if (!isNaN(seatNum) && scoreMap.has(seatNum)) {
+          matchedSeats.add(seatNum);
+          writtenCount++;
+          return [scoreMap.get(seatNum)];
+        }
+        return [existingColVals ? existingColVals[idx][0] : ""];
+      });
+
+      targetSheet.getRange(4, targetCol, colMatrix.length, 1)
+        .setValues(colMatrix)
+        .setHorizontalAlignment("center");
+    }
+
+    const skippedUnknownSeats = Array.from(scoreMap.keys())
+      .filter(s => !matchedSeats.has(s))
+      .sort((a, b) => a - b);
+
+    const colStats = validScores.length > 0
+      ? computeBriefScoreStats(validScores)
+      : { count: 0, avg: 0, max: 0, min: 0, passRate: 0 };
+
+    columnsWritten.push({
+      examName: examName,
+      evalType: row1Val,
+      targetCol: targetCol,
+      colLetter: getColLetter(targetCol),
+      isOverwrite: isOverwrite,
+      writtenCount: writtenCount,
+      skippedUnknownSeats: skippedUnknownSeats,
+      stats: colStats
+    });
+
+    logRows.push([
+      nowStr,
+      examDate,
+      sheetName,
+      row1Val,
+      examName,
+      writtenCount,
+      colStats.avg,
+      colStats.max,
+      colStats.min,
+      `${colStats.passRate}%`
+    ]);
+  });
+
+  if (columnsWritten.length === 0) {
+    throw new Error("沒有任何有效的學生分數寫入，請確認座號與班級分頁是否吻合！");
+  }
+
+  // 全部欄位寫入完成後，統一靜默重算一次統計公式
+  try {
+    generateCurrentSubjectStats(true);
+  } catch (statErr) {
+    Logger.log("MakerFlow 寫入後更新底部統計異常: " + statErr.message);
+  }
+
+  // 寫入獨立的 [專題評量寫入紀錄]，不混入 [讀卡統計紀錄]
+  try {
+    const logSheetName = "[專題評量寫入紀錄]";
+    let logSheet = ss.getSheetByName(logSheetName);
+    if (!logSheet) {
+      logSheet = ss.insertSheet(logSheetName);
+      logSheet.getRange(1, 1, 1, 10)
+        .setValues([["寫入時間", "評量日期", "班級分頁", "評量類別/科目", "項目名稱", "寫入人數", "班級平均", "最高分", "最低分", "及格率(%)"]])
+        .setBackground("#0f766e")
+        .setFontColor("#ffffff")
+        .setFontWeight("bold")
+        .setHorizontalAlignment("center");
+      logSheet.setFrozenRows(1);
+    }
+    if (logRows.length > 0) {
+      logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 10).setValues(logRows);
+    }
+  } catch (logErr) {
+    Logger.log("寫入 [專題評量寫入紀錄] 失敗: " + logErr.message);
+  }
+
+  // 僅於明確勾選 createShareSheet === true 時產生導師唯讀分享連結
+  let shareResult = null;
+  if (payload.createShareSheet === true) {
+    try {
+      const shareCol = validColumns[validColumns.length - 1];
+      shareResult = createScannerShareSheet_({
+        targetTab: sheetName,
+        evalType: shareCol.evalType || defaultEvalType,
+        subject: subjectVal,
+        examName: shareCol.examName,
+        examDate: examDate,
+        records: (shareCol.records || []).map(r => ({
+          seatNo: r.seatNo,
+          name: r.name || "",
+          totalScore: r.score !== undefined ? r.score : r.totalScore
+        }))
+      });
+    } catch (shareErr) {
+      Logger.log("建立專題評量分享連結失敗: " + shareErr.message);
+    }
+  }
+
+  return {
+    success: true,
+    sheetName: sheetName,
+    columnsWritten: columnsWritten,
+    shareResult: shareResult
+  };
+}

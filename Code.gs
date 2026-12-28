@@ -32,7 +32,8 @@ function getSystemConfig(suppressError = false) {
     LOGO_KEYWORD: "logo",
     TEACHER_PIN: "1234",
     TEACHER_NAME: "",
-    VERCEL_SCANNER_URL: ""
+    VERCEL_SCANNER_URL: "",
+    MAKERFLOW_URL: ""
   };
 
   if (!sheet) {
@@ -3405,7 +3406,8 @@ function initSystemSettingsSheet() {
     ["EXAM_FOLDER_ID", ""],
     ["LOGO_KEYWORD", "logo"],
     ["TEACHER_NAME", ""],
-    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"]
+    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"],
+    ["MAKERFLOW_URL", "https://makerflow.huabamagic.com"]
   ];
 
   // 檢查標題列與既有鍵值，僅補充缺少的參數（不覆蓋已填寫數值）
@@ -3655,7 +3657,8 @@ function generateSystemManualSheet() {
     ["EXAM_FOLDER_ID", "1J2k3L... (選填，留空則存至備份區)", "OMR 考卷試卷庫與大屏檢討統計資料夾 ID", "", "", "", "", ""],
     ["LOGO_KEYWORD", "logo", "底圖檔名關鍵字", "", "", "", "", ""],
     ["TEACHER_NAME", "王小明老師", "教師名稱（選填，自動顯示於 TeacherHub 與 OMR 標題）", "", "", "", "", ""],
-    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app", "獨立 Vercel OMR 極速讀卡網頁網址（支援免 iframe 即時後置鏡頭）", "", "", "", "", ""]
+    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app", "獨立 Vercel OMR 極速讀卡網頁網址（支援免 iframe 即時後置鏡頭）", "", "", "", "", ""],
+    ["MAKERFLOW_URL", "https://makerflow.huabamagic.com", "MakerFlow 自評互評整合平台網址（由 TeacherHub 自動帶入 ?scoreApi= 串接）", "", "", "", "", ""]
   ];
 
   for (let r = 0; r < settingsTemplate.length; r++) {
@@ -7845,10 +7848,18 @@ function getScannerWebAppUrl() {
   }
 
   let vercelBase = "";
+  let makerflowBase = "https://makerflow.huabamagic.com";
   try {
     const cfg = getSystemConfig(true);
     vercelBase = String(cfg.VERCEL_SCANNER_URL || "").trim().replace(/\/+$/, "");
+    const configuredMf = String(cfg.MAKERFLOW_URL || "").trim().replace(/\/+$/, "");
+    if (configuredMf) makerflowBase = configuredMf;
   } catch (e) {}
+
+  const sepM = makerflowBase.includes("?") ? "&" : "?";
+  const makerflowUrl = rawBaseUrl
+    ? `${makerflowBase}${sepM}mode=teacher&scoreApi=${encodeURIComponent(rawBaseUrl)}`
+    : `${makerflowBase}${sepM}mode=teacher`;
 
   if (vercelBase) {
     const sepV = vercelBase.includes("?") ? "&" : "?";
@@ -7861,12 +7872,23 @@ function getScannerWebAppUrl() {
       scannerUrl: fullVercelUrl,
       vercelUrl: vercelBase,
       gasApiUrl: rawBaseUrl,
-      hubUrl: rawBaseUrl
+      hubUrl: rawBaseUrl,
+      makerflowBaseUrl: makerflowBase,
+      makerflowUrl: makerflowUrl
     };
   }
 
   if (!rawBaseUrl) {
-    return { success: false, mode: "none", scannerUrl: "", vercelUrl: "", gasApiUrl: "", hubUrl: "" };
+    return {
+      success: false,
+      mode: "none",
+      scannerUrl: "",
+      vercelUrl: "",
+      gasApiUrl: "",
+      hubUrl: "",
+      makerflowBaseUrl: makerflowBase,
+      makerflowUrl: makerflowUrl
+    };
   }
   const sep = rawBaseUrl.includes("?") ? "&" : "?";
   return {
@@ -7875,7 +7897,22 @@ function getScannerWebAppUrl() {
     scannerUrl: rawBaseUrl + sep + "page=scanner",
     vercelUrl: "",
     gasApiUrl: rawBaseUrl,
-    hubUrl: rawBaseUrl
+    hubUrl: rawBaseUrl,
+    makerflowBaseUrl: makerflowBase,
+    makerflowUrl: makerflowUrl
+  };
+}
+
+/**
+ * 取得 MakerFlow 自評互評整合平台啟動網址（自動帶入 ?mode=teacher&scoreApi= 串接本試算表）
+ */
+function getMakerFlowWebAppUrl() {
+  const info = getScannerWebAppUrl();
+  return {
+    success: true,
+    makerflowBaseUrl: info.makerflowBaseUrl || "https://makerflow.huabamagic.com",
+    makerflowUrl: info.makerflowUrl || "https://makerflow.huabamagic.com/?mode=teacher",
+    gasApiUrl: info.gasApiUrl || ""
   };
 }
 
@@ -8789,7 +8826,8 @@ function migrateSystemSettingsValues_(oldSS, newSS) {
   const requiredDefaults = [
     ["EXAM_FOLDER_ID", ""],
     ["TEACHER_NAME", ""],
-    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"]
+    ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"],
+    ["MAKERFLOW_URL", "https://makerflow.huabamagic.com"]
   ];
   requiredDefaults.forEach(([reqKey, defVal]) => {
     if (!newKeyRowMap.has(reqKey)) {
@@ -9139,9 +9177,10 @@ function doPost(e) {
 
     const data = JSON.parse(e.postData.contents);
 
-    // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) API（全部須驗證 TEACHER_PIN）
+    // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) 與 MakerFlow API（全部須驗證 TEACHER_PIN）
     if (data && [
       "batchSaveClassScores",
+      "batchSaveProjectScores",
       "scannerRecognizeExam",
       "scannerPublishReview",
       "scannerSaveExam",
@@ -9159,6 +9198,7 @@ function doPost(e) {
         })).setMimeType(ContentService.MimeType.JSON);
       }
       const payload = data.payload || data;
+      if (data.action === "batchSaveProjectScores") return scannerJson_(batchSaveProjectScores_(payload));
       if (data.action === "scannerRecognizeExam") return scannerJson_(recognizeScannerExam_(payload));
       if (data.action === "scannerSaveExam") return scannerJson_(saveScannerExamToDrive_(payload));
       if (data.action === "scannerListExams") return scannerJson_(listScannerExamsFromDrive_());
