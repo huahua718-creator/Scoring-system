@@ -1,7 +1,7 @@
 # 🏫 智慧學校成績管理與跨班分析系統 (GAS 雙軌整合旗艦版)
 
-> **專為國高中導師與科任教師打造的 Google Apps Script (GAS) ＋ Vercel 雙軌全方位成績管理與 OMR 讀卡系統。**  
-> 整合了 **OMR 極速答案卡讀卡與 Word/PDF 試卷重排（Vercel PWA 獨立網頁）**、**個人 Google Drive 雲端試卷庫 & 單機版 6 碼試卷接力**、**免登入逐題統計檢討頁（含圖表、手繪標註與 PDF 匯出）與教室大屏一鍵推播 (`screen-remote` / `screen-pusher`)**、**補考安全補登模式**、**Gemini AI 手寫照片自動辨識與線上校對**、**手機快速打字輸入**、**線上修改已存成績**、**導師／科任多維度視覺化儀表板**，以及**家長獨立安全查詢端與導師唯讀成績分享連結**。
+> **專為國高中導師與科任教師打造的 Google Apps Script (GAS) ＋ Vercel 雙軌全方位成績管理、OMR 讀卡與專題評分整合系統。**  
+> 整合了 **OMR 極速答案卡讀卡與 Word/PDF 試卷重排（Vercel PWA 獨立網頁）**、**MakerFlow 自評互評與分組評分雙向串接（`makerflow.huabamagic.com`）**、**個人 Google Drive 雲端試卷庫 & 單機版 6 碼試卷接力**、**免登入逐題統計檢討頁（含雙欄輪流、圖表、手繪標註與 PDF 匯出）與教室大屏一鍵推播 (`screen-remote` / `screen-pusher`)**、**補考安全補登模式**、**Gemini AI 手寫照片多欄大表辨識與線上校對**、**手機快速打字輸入**、**線上修改已存成績**、**導師／科任多維度視覺化儀表板**，以及**家長獨立安全查詢端與導師唯讀成績分享連結**。
 
 ---
 
@@ -9,6 +9,8 @@
 
 * **⚡ OMR 極速讀卡、試卷處理與大屏檢討網頁（Vercel 獨立版・免登入即可單機使用）**：👉 **[https://omr.huabamagic.com/](https://omr.huabamagic.com/)**
   * 支援免安裝開箱即用：下載並列印 v4 答案卡 PDF、匯入試卷重排選項、手機原生後置鏡頭極速讀卡、匯出雙工作表 Excel (`.xlsx`)、以及一鍵推播逐題檢討頁至大屏；若從 `TeacherHub` 開啟則自動帶入 `?api=` 直連您的 Google 試算表。
+* **🛠️ MakerFlow 自評互評與分組評分平台（BYOK 雙向串接）**：👉 **[https://makerflow.huabamagic.com/](https://makerflow.huabamagic.com/)**
+  * 由 `TeacherHub` 點擊「🛠️ MakerFlow 自評互評」自動帶入 `?mode=teacher&scoreApi=<成績系統GAS網址>`（若設定 `MAKERFLOW_GAS_URL` 亦會一併帶入 `?gas=` 免跨裝置重貼），可直接讀取班級名冊並在專題結束後透過 `batchSaveProjectScores` 批次寫回單欄整合總分或分項多欄成績（`[專題評量寫入紀錄]`）。
 * **📄 官方示範試算表範本**：👉 **[新成績系統範本（點擊建立副本）](https://docs.google.com/spreadsheets/d/16_KGgfodr-71fZh-7vTFMxSBjzzgZv7sn8-QJ2l1lwE/copy)**
   * 💡 點擊上方連結建立副本至您的雲端硬碟；點選選單 **「🌟 教師主控台」** $\rightarrow$ **「🛠️ 一鍵初始化系統與雲端資料夾 (System_Settings)」** 即可自動在您的 Google 雲端硬碟建立 4 個標準資料夾並自動填入所有資料夾 ID，再視需要執行 **「🧹 清理範本示範資料」** 即可開學正式使用！
 * **📝 近期版本更新紀錄**：👉 **[CHANGELOG.md](CHANGELOG.md)**
@@ -50,6 +52,7 @@
      * **個人微觀深度診斷 (2x2 四大圖表)**：個人趨勢線、0~6 階五標階梯圖、跨學科雷達圖、學習穩定度分佈。
   5. 🔬 **科任跨班分析主控版**：深度整合 `SubjectDashboard`，提供同年段跨班多維比較分析。
   6. ⚡ **一鍵啟動 OMR 讀卡**：頂部導覽列直接跳轉 Vercel 獨立讀卡與試卷網頁並自動綁定本試算表。
+  7. 🛠️ **一鍵啟動 MakerFlow 自評互評**：頂部導覽列跳轉 [MakerFlow](https://makerflow.huabamagic.com/) 並自動帶入 `scoreApi`（與選填之 `MAKERFLOW_GAS_URL`），支援讀取班級名冊與期末單欄／分項多欄寫回試算表（`batchSaveProjectScores`，需驗證 `TEACHER_PIN`）。
 
 ### 3. 🔬 科任班級三維度深度跨班分析
 * **五碼智慧解析**：支援 `國二愛理化`、`高一忠物理`、`101理化` 自動解析年級、班級與科目。
@@ -87,7 +90,7 @@
 ```
 成績系統/
 ├── Code.gs                        # GAS 後端核心 (REST/JSON API、Gemini 視覺辨識、統計常模、導師分享、路由控制)
-├── ScannerService.gs              # GAS OMR 讀卡後端 (班級名冊、整班/補考寫入、個人 Drive 試卷庫與檢討頁、Gemini 試卷辨識)
+├── ScannerService.gs              # GAS OMR 讀卡與 MakerFlow 後端 (班級名冊、整班/補考/專題評分 batchSaveProjectScores 寫入、個人 Drive 試卷庫與檢討頁、Gemini 試卷辨識)
 ├── TeacherHub.html                # 教師全功能主控台 (AI辨識 / 手機打字 / 修改成績 / 導師主控 / 科任跨班儀表板)
 ├── Scanner.html                   # GAS 內嵌式 OMR 讀卡備援頁 (?page=scanner)
 ├── SubjectDashboard.html          # 科任教師三維度跨班分析獨立儀表板 (Macro/Micro/Alert)
@@ -140,6 +143,8 @@
   | `LOGO_KEYWORD` | `logo` | 校徽圖片檔名關鍵字 (例如 `school_logo.png`) |
   | `TEACHER_NAME` | *(選填)* | 教師名稱（顯示於 TeacherHub 與 OMR 網頁標題，例如 `華爸`） |
   | `VERCEL_SCANNER_URL` | `https://omr.huabamagic.com` | Vercel 獨立 OMR 讀卡與試卷網頁網址 (TeacherHub 自動帶 `?api=` 跳轉) |
+  | `MAKERFLOW_URL` | `https://makerflow.huabamagic.com` | MakerFlow 自評互評整合平台網址 (TeacherHub 自動帶 `?mode=teacher&scoreApi=` 跳轉) |
+  | `MAKERFLOW_GAS_URL` | *(選填)* | MakerFlow 專題資料庫 GAS 網址；有填時由 TeacherHub 一併帶入 `?gas=`，跨裝置免重貼 |
 
 ---
 

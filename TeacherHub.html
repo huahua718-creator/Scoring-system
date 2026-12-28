@@ -114,11 +114,13 @@
     function buildFinalMakerFlowLaunchUrl_(info) {
       const clientBase = resolveBaseWebAppUrl();
       const base = (info && info.makerflowBaseUrl) ? info.makerflowBaseUrl : "https://makerflow.huabamagic.com";
+      const mfGasUrl = (info && info.makerflowGasUrl) ? String(info.makerflowGasUrl).trim() : "";
       const apiUrl = (info && info.gasApiUrl) || clientBase;
       const sep = base.includes("?") ? "&" : "?";
-      return apiUrl
-        ? `${base}${sep}mode=teacher&scoreApi=${encodeURIComponent(apiUrl)}`
-        : `${base}${sep}mode=teacher`;
+      const params = ["mode=teacher"];
+      if (mfGasUrl) params.push(`gas=${encodeURIComponent(mfGasUrl)}`);
+      if (apiUrl) params.push(`scoreApi=${encodeURIComponent(apiUrl)}`);
+      return `${base}${sep}${params.join("&")}`;
     }
 
     // 開啟 MakerFlow 自評互評整合平台（自動帶入 ?mode=teacher&scoreApi= 串接本試算表）

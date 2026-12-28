@@ -1,5 +1,20 @@
 # 成績系統更新紀錄
 
+## 2026-12-28｜MakerFlow 自評互評雙向串接補齊
+
+- **TeacherHub × MakerFlow 無縫串接（`https://makerflow.huabamagic.com/`）**：`TeacherHub` 頂部新增「🛠️ MakerFlow 自評互評」按鈕，`System_Settings` 新增 `MAKERFLOW_URL` 與選填 **`MAKERFLOW_GAS_URL`**；點擊自動帶入 `?mode=teacher&gas=<MakerFlowGAS>&scoreApi=<成績系統GAS>`，換裝置免重貼專題資料庫網址。
+- **專題評分批次寫回與搬家整合**：`ScannerService.gs` 新增 `batchSaveProjectScores_()`（受 `TEACHER_PIN` 保護），支援單欄整合總分與分項多欄寫回並自動記錄於隱藏工作表 `[專題評量寫入紀錄]`；同步將 `[專題評量寫入紀錄]` 納入一鍵更新／搬家 `classifySpreadsheetSheetsForUpgrade_()` 隱藏系統分頁清單。
+- **OMR 試卷與檢討體驗持續優化**：完成 OMR SEO（`omr.huabamagic.com`）、Word Equation 3.0 / MathType / EQ 分數公式解析、檢討頁浮動停靠列與單／雙欄切換、以及隨卷精簡答案卡列印對比度與解析度提升。
+
+## 2026-12-22｜一鍵拉取更新、自動匯入防重複強化與多欄大表 OCR
+
+- **系統一鍵更新（雙模式整併）**：`UpgradeTemplateDialog.html` 整併為「**📥 一鍵拉取舊表資料（複製新版後用）**」與「**🚀 從目前舊表建立新版（原反向搬家）**」雙模式；支援預覽防誤貼、完整搬遷所有班級表、`System_Settings`（保留新版預設值不被舊空白覆蓋並自動補齊缺漏鍵位）、`Teacher_List`、系統隱藏紀錄分頁與自訂分頁。
+- **第三方審查 P1/P2 強化**：新增隱藏工作表 `[自動匯入紀錄]` 支援 Excel 分頁級部分成功不移檔與移檔失敗重試冪等；`writeScoresColumnToSheet_` 改為先預檢座號命中（0 命中絕不建空欄）；新增統一成績驗證器 `parseAndValidateScoreEntries_()`（`0..200`、空白不轉 `0`、缺考留白、重複座號衝突防護）；多班系統自動照片匯入未辨識出班級時拒寫防誤登；OMR 確認待審卡改為保留本機照片至成功上傳或清空時才整批清除。
+
+## 2026-12-21｜檢討後調整答案／送分、待確認卡移出與雙欄檢討頁
+
+- 支援檢討後於手機端直接修改正解或設定 **`送分 (*)`** 並一鍵重新送出同步更新試算表與檢討頁；待確認答案卡新增確認移出按鈕；已連線 GAS 時自動隱藏手機 6 碼接力避免混淆；檢討頁升級雙欄左右輪流顯示並修復雙畫布觸控批註。
+
 ## 2026-12-19｜個人 Google Drive 雲端試卷庫、一鍵初始化資料夾與讀卡結果分享連結
 
 ### 個人雲端試卷庫與雙軌檢討頁
