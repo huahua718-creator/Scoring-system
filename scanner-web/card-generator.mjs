@@ -90,14 +90,14 @@ export function pickCardProfileId(questionCount) {
 
 function drawOvalBubble(ctx, cx, cy, rx, ry, label) {
   ctx.save();
-  ctx.strokeStyle = "#94a3b8";
-  ctx.lineWidth = Math.max(1.2, rx * 0.09);
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = Math.max(1.8, rx * 0.115);
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = `500 ${Math.round(ry * 1.18)}px "Microsoft JhengHei", Arial, sans-serif`;
+  ctx.fillStyle = "#475569";
+  ctx.font = `600 ${Math.round(ry * 1.18)}px "Microsoft JhengHei", Arial, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(label, cx, cy + 0.5);
@@ -114,7 +114,7 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
 
   // 雙欄考卷專用：直式窄卡（78mm × 111mm，採用 standard40 座標系，OpenCV 自動辨識且只畫實際題數）
   if (orientation === "vertical") {
-    const warpW = 600, warpH = 850, scale = 2.2;
+    const warpW = 600, warpH = 850, scale = 3.0;
     const pad = Math.round(28 * scale);
     const markerHalf = Math.round(13 * scale);
     const canvas = document.createElement("canvas");
@@ -141,8 +141,8 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
         { val: "7", x: 0.352, y: 0.088 }, { val: "8", x: 0.402, y: 0.088 }, { val: "9", x: 0.452, y: 0.088 }
       ],
       classNo: [
-        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 1).padStart(2, "0"), x: 0.178 + i * 0.050, y: 0.123 })),
-        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 9).padStart(2, "0"), x: 0.178 + i * 0.050, y: 0.151 }))
+        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 1), x: 0.178 + i * 0.050, y: 0.123 })),
+        ...Array.from({ length: 8 }, (_, i) => ({ val: String(i + 9), x: 0.178 + i * 0.050, y: 0.151 }))
       ],
       seatTens: Array.from({ length: 6 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.186 })),
       seatOnes: Array.from({ length: 10 }, (_, i) => ({ val: String(i), x: 0.178 + i * 0.050, y: 0.221 })),
@@ -171,6 +171,22 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
     std.classNo.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
     std.seatTens.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
     std.seatOnes.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
+
+    // 基本資料區與作答區分隔線（避開所有圓圈 ROI）
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.4 * scale;
+    ctx.beginPath();
+    ctx.moveTo(px(0.030), py(0.258));
+    ctx.lineTo(px(0.975), py(0.258));
+    ctx.stroke();
+    if (count > 20) {
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1.2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(px(0.500), py(0.270));
+      ctx.lineTo(px(0.500), py(0.960));
+      ctx.stroke();
+    }
 
     for (let q = 1; q <= count; q++) {
       const isLeft = q <= 20;
@@ -202,7 +218,7 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
 
   const warpW = profile.warpW;
   const warpH = profile.warpH;
-  const scale = 2.1; // 高清列印（約 280–300 DPI）
+  const scale = 3.0; // 高清列印（約 415–470 DPI）
   const pad = Math.round(28 * scale);
   const markerHalf = Math.round(13 * scale);
 
@@ -233,9 +249,9 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
 
   if (profileId === "compact40") {
     // 頂部標題＋座號區外框
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.3 * scale;
-    ctx.strokeRect(px(0.032), py(0.045), px(0.968) - px(0.032), py(0.160) - py(0.045));
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.6 * scale;
+    ctx.strokeRect(px(0.030), py(0.045), px(0.974) - px(0.030), py(0.160) - py(0.045));
 
     ctx.fillStyle = "#0f172a";
     ctx.font = `700 ${Math.round(11 * scale)}px "Microsoft JhengHei", sans-serif`;
@@ -245,20 +261,22 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
     ctx.fillText("個位", px(0.372), py(0.105));
 
     ctx.textAlign = "left";
-    ctx.fillStyle = "#334155";
+    ctx.fillStyle = "#0f172a";
     ctx.font = `700 ${Math.round(11 * scale)}px "Microsoft JhengHei", sans-serif`;
     ctx.fillText("姓名：____________", px(0.728), py(0.088));
     ctx.font = `600 ${Math.round(9.5 * scale)}px "Microsoft JhengHei", sans-serif`;
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#334155";
     ctx.fillText(`${String(examTitle || "答案卡").slice(0, 14)}（${count} 題）`, px(0.728), py(0.132));
 
     profile.seatTens.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
     profile.seatOnes.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
 
     // 下方 4 欄作答區外框與分隔線
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.3 * scale;
-    ctx.strokeRect(px(0.032), py(0.180), px(0.968) - px(0.032), py(0.955) - py(0.180));
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.6 * scale;
+    ctx.strokeRect(px(0.030), py(0.180), px(0.974) - px(0.030), py(0.955) - py(0.180));
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 1.2 * scale;
     [0.268, 0.508, 0.748].forEach((divX, idx) => {
       if (count > (idx + 1) * 10) {
         ctx.beginPath();
@@ -292,8 +310,8 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
     const shortTitle = String(examTitle || "答案卡").slice(0, 18);
     ctx.fillText(`⚡ ${shortTitle}（${count} 題卡）`, px(0.055), py(0.095));
 
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.4 * scale;
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.6 * scale;
     ctx.strokeRect(px(0.042), py(0.18), px(0.325) - px(0.042), py(0.92) - py(0.18));
 
     ctx.fillStyle = "#1e293b";
@@ -301,17 +319,19 @@ export function renderDynamicAnswerCard(questionCount, examTitle = "", orientati
     ctx.textAlign = "left";
     ctx.fillText("座號十位 (0~5)", px(0.06), py(0.24));
     ctx.fillText("座號個位 (0~9)", px(0.06), py(0.47));
-    ctx.fillStyle = "#475569";
+    ctx.fillStyle = "#0f172a";
     ctx.font = `600 ${Math.round(10 * scale)}px "Microsoft JhengHei", sans-serif`;
     ctx.fillText("姓名：____________", px(0.06), py(0.875));
 
     profile.seatTens.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
     profile.seatOnes.forEach(item => drawOvalBubble(ctx, px(item.x), py(item.y), rx, ry, item.val));
 
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1.4 * scale;
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.6 * scale;
     ctx.strokeRect(px(0.355), py(0.055), px(0.975) - px(0.355), py(0.945) - py(0.055));
     if (count > profile.perCol) {
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1.2 * scale;
       ctx.beginPath();
       ctx.moveTo(px(0.668), py(0.08));
       ctx.lineTo(px(0.668), py(0.92));

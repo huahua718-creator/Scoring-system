@@ -1748,7 +1748,7 @@ async function downloadWordExam(includeAnswers = false) {
     const fixedHpx = Math.round(card.heightMm * 3.7795);
     attachedCardSectionHtml = `
       <div style="page-break-inside:avoid;break-inside:avoid;margin-top:10pt;">
-        <div style="border-top:1.5pt dashed #64748b;margin:8pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9pt;color:#475569;">
+        <div style="border-top:1.5pt dashed #334155;margin:8pt 0 6pt 0;padding-top:4pt;text-align:center;font-size:9pt;color:#1e293b;">
           ✂️ 沿此虛線撕下交回（或直接對準黑框掃描｜${card.widthMm}×${card.heightMm}mm）
         </div>
         <div style="text-align:center;">

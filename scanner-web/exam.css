@@ -18,7 +18,7 @@
 .exam-columns-2 { column-count: 2; column-gap: 8mm; column-rule: 0.5pt solid #cbd5e1; }
 .exam-columns-2 .exam-paper-question { break-inside: avoid; margin-block: 0 .85rem; }
 .exam-attached-card-section { margin-top: 12pt; break-inside: avoid; page-break-inside: avoid; text-align: center; }
-.exam-cut-line { border-top: 1.5pt dashed #64748b; padding: 5pt 0 7pt; font-size: 9.5pt; color: #475569; letter-spacing: .04em; }
+.exam-cut-line { border-top: 1.5pt dashed #334155; padding: 5pt 0 7pt; font-size: 9.5pt; color: #1e293b; letter-spacing: .04em; }
 .exam-attached-card-img { display: block; margin: 0 auto; max-width: none; }
 #examReport { scroll-margin-top: 8rem; }
 
@@ -30,6 +30,8 @@
     display: block;
     font: 11.5pt/1.55 "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
     color: black;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   #examPrintSheet h1 { font-size: 19pt; margin: 0 0 15pt; text-align: center; overflow-wrap: anywhere; }
   #examPrintSheet h2 { font-size: inherit; break-after: avoid; }
