@@ -34,7 +34,8 @@ function getSystemConfig(suppressError = false) {
     TEACHER_NAME: "",
     VERCEL_SCANNER_URL: "",
     MAKERFLOW_URL: "",
-    MAKERFLOW_GAS_URL: ""
+    MAKERFLOW_GAS_URL: "",
+    AI_GRADING_DOC_URL: ""
   };
 
   if (!sheet) {
@@ -3409,7 +3410,8 @@ function initSystemSettingsSheet() {
     ["TEACHER_NAME", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"],
     ["MAKERFLOW_URL", "https://makerflow.huabamagic.com"],
-    ["MAKERFLOW_GAS_URL", ""]
+    ["MAKERFLOW_GAS_URL", ""],
+    ["AI_GRADING_DOC_URL", ""]
   ];
 
   // 檢查標題列與既有鍵值，僅補充缺少的參數（不覆蓋已填寫數值）
@@ -3661,7 +3663,8 @@ function generateSystemManualSheet() {
     ["TEACHER_NAME", "王小明老師", "教師名稱（選填，自動顯示於 TeacherHub 與 OMR 標題）", "", "", "", "", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app", "獨立 Vercel OMR 極速讀卡網頁網址（支援免 iframe 即時後置鏡頭）", "", "", "", "", ""],
     ["MAKERFLOW_URL", "https://makerflow.huabamagic.com", "MakerFlow 自評互評整合平台網址（由 TeacherHub 自動帶入 ?scoreApi= 串接）", "", "", "", "", ""],
-    ["MAKERFLOW_GAS_URL", "https://script.google.com/macros/s/.../exec（選填）", "MakerFlow 專題資料庫 GAS 網址（選填，有填時由 TeacherHub 自動帶入 ?gas= 免跨裝置重貼）", "", "", "", "", ""]
+    ["MAKERFLOW_GAS_URL", "https://script.google.com/macros/s/.../exec（選填）", "MakerFlow 專題資料庫 GAS 網址（選填，有填時由 TeacherHub 自動帶入 ?gas= 免跨裝置重貼）", "", "", "", "", ""],
+    ["AI_GRADING_DOC_URL", "https://docs.google.com/document/d/.../edit（選填）", "AI 智慧批改主控台 Google 文件網址（選填，由 TeacherHub 頂部按鈕一鍵開啟）", "", "", "", "", ""]
   ];
 
   for (let r = 0; r < settingsTemplate.length; r++) {
@@ -7853,12 +7856,14 @@ function getScannerWebAppUrl() {
   let vercelBase = "";
   let makerflowBase = "https://makerflow.huabamagic.com";
   let makerflowGasUrl = "";
+  let aiGradingDocUrl = "";
   try {
     const cfg = getSystemConfig(true);
     vercelBase = String(cfg.VERCEL_SCANNER_URL || "").trim().replace(/\/+$/, "");
     const configuredMf = String(cfg.MAKERFLOW_URL || "").trim().replace(/\/+$/, "");
     if (configuredMf) makerflowBase = configuredMf;
     makerflowGasUrl = String(cfg.MAKERFLOW_GAS_URL || "").trim();
+    aiGradingDocUrl = String(cfg.AI_GRADING_DOC_URL || "").trim();
   } catch (e) {}
 
   const sepM = makerflowBase.includes("?") ? "&" : "?";
@@ -7880,7 +7885,8 @@ function getScannerWebAppUrl() {
       hubUrl: rawBaseUrl,
       makerflowBaseUrl: makerflowBase,
       makerflowGasUrl: makerflowGasUrl,
-      makerflowUrl: makerflowUrl
+      makerflowUrl: makerflowUrl,
+      aiGradingDocUrl: aiGradingDocUrl
     };
   }
 
@@ -7894,7 +7900,8 @@ function getScannerWebAppUrl() {
       hubUrl: "",
       makerflowBaseUrl: makerflowBase,
       makerflowGasUrl: makerflowGasUrl,
-      makerflowUrl: makerflowUrl
+      makerflowUrl: makerflowUrl,
+      aiGradingDocUrl: aiGradingDocUrl
     };
   }
   const sep = rawBaseUrl.includes("?") ? "&" : "?";
@@ -7907,7 +7914,8 @@ function getScannerWebAppUrl() {
     hubUrl: rawBaseUrl,
     makerflowBaseUrl: makerflowBase,
     makerflowGasUrl: makerflowGasUrl,
-    makerflowUrl: makerflowUrl
+    makerflowUrl: makerflowUrl,
+    aiGradingDocUrl: aiGradingDocUrl
   };
 }
 
@@ -8473,6 +8481,7 @@ function classifySpreadsheetSheetsForUpgrade_(ss) {
     "[OMR_試卷庫]",
     "[自動匯入紀錄]",
     "[專題評量寫入紀錄]",
+    "[AI作業批改紀錄]",
     "[MF_Config]",
     "[MF_Students]",
     "[MF_Teams]",
@@ -8844,7 +8853,8 @@ function migrateSystemSettingsValues_(oldSS, newSS) {
     ["TEACHER_NAME", ""],
     ["VERCEL_SCANNER_URL", "https://scoringsystem-psi.vercel.app"],
     ["MAKERFLOW_URL", "https://makerflow.huabamagic.com"],
-    ["MAKERFLOW_GAS_URL", ""]
+    ["MAKERFLOW_GAS_URL", ""],
+    ["AI_GRADING_DOC_URL", ""]
   ];
   requiredDefaults.forEach(([reqKey, defVal]) => {
     if (!newKeyRowMap.has(reqKey)) {
@@ -9203,6 +9213,7 @@ function doPost(e) {
     if (data && [
       "batchSaveClassScores",
       "batchSaveProjectScores",
+      "batchSaveAssignmentScores",
       "scannerRecognizeExam",
       "scannerPublishReview",
       "scannerSaveExam",
@@ -9221,6 +9232,7 @@ function doPost(e) {
       }
       const payload = data.payload || data;
       if (data.action === "batchSaveProjectScores") return scannerJson_(batchSaveProjectScores_(payload));
+      if (data.action === "batchSaveAssignmentScores") return scannerJson_(batchSaveAssignmentScores_(payload));
       if (data.action === "scannerRecognizeExam") return scannerJson_(recognizeScannerExam_(payload));
       if (data.action === "scannerSaveExam") return scannerJson_(saveScannerExamToDrive_(payload));
       if (data.action === "scannerListExams") return scannerJson_(listScannerExamsFromDrive_());

@@ -4,6 +4,7 @@
 
 - **TeacherHub × MakerFlow 無縫串接（`https://makerflow.huabamagic.com/`）**：`TeacherHub` 頂部新增「🛠️ MakerFlow 自評互評」按鈕，`System_Settings` 新增 `MAKERFLOW_URL` 與選填 **`MAKERFLOW_GAS_URL`**；點擊自動帶入 `?mode=teacher&gas=<MakerFlowGAS>&scoreApi=<成績系統GAS>`，換裝置免重貼專題資料庫網址。
 - **專題評分批次寫回與搬家整合**：`ScannerService.gs` 新增 `batchSaveProjectScores_()`（受 `TEACHER_PIN` 保護），支援單欄整合總分與分項多欄寫回並自動記錄於隱藏工作表 `[專題評量寫入紀錄]`；同步將 `[專題評量寫入紀錄]` 納入一鍵更新／搬家 `classifySpreadsheetSheetsForUpgrade_()` 隱藏系統分頁清單。
+- **AI 作業批改整合（方案 B，同 OMR / MakerFlow 架構）**：`ScannerService.gs` 新增 `batchSaveAssignmentScores_()`（受 `TEACHER_PIN` 保護），支援學號／座號／唯一姓名三層比對、單欄總分或 Rubric 分項多欄寫入，並將 AI 總評與 3-Gram 相似度分析記錄至隱藏工作表 `[AI作業批改紀錄]`（已納入一鍵搬家清單）；`System_Settings` 新增選填 `AI_GRADING_DOC_URL`，`TeacherHub` 頂部新增「📝 AI 作業批改」快捷按鈕。
 - **OMR 試卷與檢討體驗持續優化**：完成 OMR SEO（`omr.huabamagic.com`）、Word Equation 3.0 / MathType / EQ 分數公式解析、檢討頁浮動停靠列與單／雙欄切換、以及隨卷精簡答案卡列印對比度與解析度提升。
 
 ## 2026-12-22｜一鍵拉取更新、自動匯入防重複強化與多欄大表 OCR

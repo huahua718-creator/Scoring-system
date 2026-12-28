@@ -152,6 +152,45 @@
       }
     }
 
+    function handleAiGradingOpen_(info) {
+      const docUrl = (info && info.aiGradingDocUrl) ? String(info.aiGradingDocUrl).trim() : "";
+      if (docUrl) {
+        const win = window.open(docUrl, "_blank");
+        if (!win) {
+          prompt("請複製以下 AI 智慧批改主控台 Google 文件網址於瀏覽器開啟：", docUrl);
+        }
+        return;
+      }
+      const apiUrl = (info && info.gasApiUrl) || resolveBaseWebAppUrl();
+      prompt(
+        "尚未在 System_Settings 設定 AI_GRADING_DOC_URL（AI 智慧批改主控台 Google 文件網址）。\n\n以下為本成績系統 GAS 網址，可直接複製貼到 AI 批改側邊欄設定中進行匯入：",
+        apiUrl
+      );
+    }
+
+    function openAiGradingModule() {
+      if (cachedScannerUrlInfo && cachedScannerUrlInfo.aiGradingDocUrl) {
+        handleAiGradingOpen_(cachedScannerUrlInfo);
+        return;
+      }
+      if (typeof google !== "undefined" && google.script && google.script.run) {
+        if (typeof showLoading === "function") showLoading("📝 正在取得 AI 作業批改串接設定...");
+        google.script.run
+          .withSuccessHandler(res => {
+            if (typeof hideLoading === "function") hideLoading();
+            if (res && res.success) cachedScannerUrlInfo = res;
+            handleAiGradingOpen_(res);
+          })
+          .withFailureHandler(() => {
+            if (typeof hideLoading === "function") hideLoading();
+            handleAiGradingOpen_(cachedScannerUrlInfo);
+          })
+          .getScannerWebAppUrl();
+      } else {
+        handleAiGradingOpen_(cachedScannerUrlInfo);
+      }
+    }
+
     // 開啟獨立 OMR 極速讀卡模組（已設定 VERCEL_SCANNER_URL 時自動帶 ?api= 跳轉 Vercel 無 iframe 版）
     function openOmrScannerModule() {
       if (cachedScannerUrlInfo) {
@@ -2160,6 +2199,9 @@
       </button>
       <button class="btn-action" id="btnOpenMakerFlow" style="background:#0d9488; border-color:#0f766e; font-weight:bold;" onclick="openMakerFlowModule()" title="開啟 MakerFlow 自評互評與分組評分系統（自動串接本試算表）">
         <span>🛠️</span> <span class="btn-text-full">MakerFlow 自評互評</span><span class="btn-text-short">自評互評</span>
+      </button>
+      <button class="btn-action" id="btnOpenAiGrading" style="background:#7c3aed; border-color:#6d28d9; font-weight:bold;" onclick="openAiGradingModule()" title="開啟 AI 智慧批改助手（Google Docs 側邊欄）">
+        <span>📝</span> <span class="btn-text-full">AI 作業批改</span><span class="btn-text-short">批改</span>
       </button>
       <button class="btn-action" id="btnInstallTeacherHubPwa" style="background:#0284c7; border-color:#0369a1; font-weight:bold;" onclick="openTeacherHubPwa()" title="將 TeacherHub 安裝為手機／桌面 App (PWA)">
         <span>📲</span> <span class="btn-text-full">安裝 App</span><span class="btn-text-short">App</span>

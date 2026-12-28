@@ -1241,3 +1241,292 @@ function batchSaveProjectScores_(payload) {
     shareResult: shareResult
   };
 }
+
+/**
+ * 批次寫入 AI 智慧批改作業成績（支援學號/座號/唯一姓名三層比對、單欄總分或 Rubric 分項多欄），
+ * 並將 AI 總評與 3-Gram 相似度分析記錄至隱藏工作表 [AI作業批改紀錄]
+ */
+function batchSaveAssignmentScores_(payload) {
+  if (!payload || !payload.targetTab) {
+    throw new Error("未指定寫入目標班級分頁 (targetTab)！");
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const targetTabName = String(payload.targetTab).trim();
+  const targetSheet = ss.getSheetByName(targetTabName);
+  if (!targetSheet) {
+    throw new Error(`找不到班級分頁 [${targetTabName}]！`);
+  }
+
+  const sheetName = targetSheet.getName();
+  const isMainSheet = isHomeroomSheetName(sheetName);
+  const seatColIdx = isMainSheet ? 2 : 1;
+  const nameColIdx = isMainSheet ? 3 : 2;
+  const firstScoreCol = isMainSheet ? 4 : 3;
+
+  const defaultEvalType = String(payload.evalType || "作業").trim() || "作業";
+  const subjectVal = String(payload.subject || "").trim();
+  const examDate = String(payload.examDate || Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd")).trim();
+
+  const rawColumns = Array.isArray(payload.columns) && payload.columns.length > 0
+    ? payload.columns
+    : [{
+        evalType: defaultEvalType,
+        examName: String(payload.examName || "AI作業批改").trim(),
+        records: Array.isArray(payload.records) ? payload.records : []
+      }];
+
+  const validColumns = rawColumns.filter(col => col && String(col.examName || "").trim() && Array.isArray(col.records) && col.records.length > 0);
+  if (validColumns.length === 0) {
+    throw new Error("沒有可寫入的作業評量欄位或分數紀錄！");
+  }
+
+  const normalizeName_ = (v) => String(v || "").replace(/\s+/g, "").trim();
+
+  const studentEndRow = getStudentEndRow(targetSheet, seatColIdx, nameColIdx);
+  const existingStudentCount = Math.max(0, studentEndRow - 3);
+  const seatVals = existingStudentCount > 0
+    ? targetSheet.getRange(4, seatColIdx, existingStudentCount, 1).getDisplayValues()
+    : [];
+  const nameVals = existingStudentCount > 0
+    ? targetSheet.getRange(4, nameColIdx, existingStudentCount, 1).getDisplayValues()
+    : [];
+
+  // 統計班級內姓名出現次數，僅允許「唯一姓名」作為第三層備援比對
+  const nameCounts = new Map();
+  nameVals.forEach(row => {
+    const n = normalizeName_(row[0]);
+    if (n) nameCounts.set(n, (nameCounts.get(n) || 0) + 1);
+  });
+
+  const nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
+  const columnsWritten = [];
+  const detailLogRows = [];
+
+  validColumns.forEach((col, colIdx) => {
+    const examName = String(col.examName || "").trim();
+    const evalType = String(col.evalType || defaultEvalType).trim() || defaultEvalType;
+    const row1Val = isMainSheet ? (subjectVal || evalType || "作業") : evalType;
+
+    const lastCol = targetSheet.getLastColumn();
+    let targetCol = -1;
+    let isOverwrite = false;
+
+    if (lastCol >= firstScoreCol) {
+      const numCols = lastCol - firstScoreCol + 1;
+      const headerRows = targetSheet.getRange(1, firstScoreCol, 2, numCols).getDisplayValues();
+      for (let c = 0; c < numCols; c++) {
+        const h1 = String(headerRows[0][c] || "").trim();
+        const h2 = String(headerRows[1][c] || "").trim();
+        if (h2 === examName && (!isMainSheet || !subjectVal || h1 === row1Val)) {
+          targetCol = firstScoreCol + c;
+          isOverwrite = true;
+          break;
+        }
+        if (!h2 && h1 === examName) {
+          targetCol = firstScoreCol + c;
+          isOverwrite = true;
+          break;
+        }
+      }
+    }
+
+    if (targetCol === -1) {
+      targetCol = lastCol < firstScoreCol ? firstScoreCol : lastCol + 1;
+    }
+
+    // 建立三層比對表：學號(code) -> 座號(seat) -> 姓名(name)
+    const entryByCode = new Map();
+    const entryBySeat = new Map();
+    const entryByName = new Map();
+    const normalizedEntries = [];
+    const validScores = [];
+
+    col.records.forEach((rec, recIdx) => {
+      if (!rec) return;
+      const rawCode = String(
+        rec.studentCode !== undefined && rec.studentCode !== null
+          ? rec.studentCode
+          : (rec.code !== undefined && rec.code !== null ? rec.code : (rec.studentId || ""))
+      ).trim().toUpperCase();
+      const rawSeat = rec.seatNo !== undefined && rec.seatNo !== null && String(rec.seatNo).trim() !== ""
+        ? rec.seatNo
+        : (rec.studentKey !== undefined && rec.studentKey !== null && String(rec.studentKey).trim() !== ""
+            ? rec.studentKey
+            : (/^\d+$/.test(rawCode) ? rawCode : ""));
+      const seatNum = parseInt(String(rawSeat || "").trim(), 10);
+      const rawName = String(rec.studentName || rec.name || "").trim();
+      const normName = normalizeName_(rawName);
+      const rawScore = rec.score !== undefined ? rec.score : rec.totalScore;
+      const sc = Number(rawScore);
+
+      if ((rawCode || (!isNaN(seatNum) && seatNum > 0) || normName) && Number.isFinite(sc)) {
+        const clamped = Math.max(0, Math.min(100, Math.round(sc * 10) / 10));
+        const entry = {
+          idx: recIdx,
+          code: rawCode,
+          seat: (!isNaN(seatNum) && seatNum > 0) ? seatNum : null,
+          name: rawName,
+          normName: normName,
+          score: clamped,
+          comment: String(rec.comment || ""),
+          similarityStatus: String(rec.similarityStatus || ""),
+          similarityDetails: rec.similarityDetails || null
+        };
+        normalizedEntries.push(entry);
+        if (rawCode && !entryByCode.has(rawCode)) entryByCode.set(rawCode, entry);
+        if (entry.seat !== null && !entryBySeat.has(entry.seat)) entryBySeat.set(entry.seat, entry);
+        if (normName && !entryByName.has(normName)) entryByName.set(normName, entry);
+        validScores.push(clamped);
+      }
+    });
+
+    if (normalizedEntries.length === 0) return;
+
+    // 寫入 3 列純文字表頭
+    targetSheet.getRange(1, targetCol).setNumberFormat("@").setValue(row1Val).setFontWeight("bold").setHorizontalAlignment("center");
+    targetSheet.getRange(2, targetCol).setNumberFormat("@").setValue(examName).setHorizontalAlignment("center");
+    targetSheet.getRange(3, targetCol).setNumberFormat("@").setValue(examDate).setHorizontalAlignment("center");
+
+    const matchedIndices = new Set();
+    let writtenCount = 0;
+
+    if (existingStudentCount > 0) {
+      const existingColVals = isOverwrite
+        ? targetSheet.getRange(4, targetCol, existingStudentCount, 1).getValues()
+        : null;
+
+      const colMatrix = seatVals.map((row, idx) => {
+        const rowCode = String(row[0] || "").trim().toUpperCase();
+        const rowSeat = /^\d+$/.test(rowCode) ? parseInt(rowCode, 10) : NaN;
+        const rowName = normalizeName_(nameVals[idx] ? nameVals[idx][0] : "");
+
+        let matched = null;
+        if (rowCode && entryByCode.has(rowCode)) {
+          matched = entryByCode.get(rowCode);
+        } else if (!isNaN(rowSeat) && entryBySeat.has(rowSeat)) {
+          matched = entryBySeat.get(rowSeat);
+        } else if (rowName && nameCounts.get(rowName) === 1 && entryByName.has(rowName)) {
+          matched = entryByName.get(rowName);
+        }
+
+        if (matched) {
+          matchedIndices.add(matched.idx);
+          writtenCount++;
+          return [matched.score];
+        }
+        return [existingColVals ? existingColVals[idx][0] : ""];
+      });
+
+      targetSheet.getRange(4, targetCol, colMatrix.length, 1)
+        .setValues(colMatrix)
+        .setHorizontalAlignment("center");
+    }
+
+    const skippedStudents = [];
+    normalizedEntries.forEach(entry => {
+      if (!matchedIndices.has(entry.idx)) {
+        const label = entry.name
+          ? (entry.code ? `${entry.name} (${entry.code})` : entry.name)
+          : (entry.code || String(entry.seat || "未知學生"));
+        skippedStudents.push(label);
+      }
+    });
+
+    // 僅針對主欄位（第 0 欄）將 AI 總評與相似度詳細資訊寫入 [AI作業批改紀錄]
+    if (colIdx === 0) {
+      normalizedEntries.forEach(entry => {
+        const simDetails = entry.similarityDetails || {};
+        detailLogRows.push([
+          nowStr,
+          examDate,
+          sheetName,
+          row1Val,
+          examName,
+          entry.code || (entry.seat !== null ? String(entry.seat) : ""),
+          entry.name,
+          entry.score,
+          entry.comment,
+          entry.similarityStatus || (simDetails.statusLabel || "【獨立完成】"),
+          simDetails.highestMatch || "",
+          (simDetails.maxSimilarity !== undefined && simDetails.maxSimilarity !== null) ? simDetails.maxSimilarity : ""
+        ]);
+      });
+    }
+
+    const colStats = validScores.length > 0
+      ? computeBriefScoreStats(validScores)
+      : { count: 0, avg: 0, max: 0, min: 0, passRate: 0 };
+
+    columnsWritten.push({
+      examName: examName,
+      evalType: row1Val,
+      targetCol: targetCol,
+      colLetter: getColLetter(targetCol),
+      isOverwrite: isOverwrite,
+      writtenCount: writtenCount,
+      skippedStudents: skippedStudents,
+      stats: colStats
+    });
+  });
+
+  if (columnsWritten.length === 0) {
+    throw new Error("沒有任何有效的學生分數寫入，請確認名單與班級分頁是否吻合！");
+  }
+
+  try {
+    generateCurrentSubjectStats(true);
+  } catch (statErr) {
+    Logger.log("AI 作業批改寫入後更新底部統計異常: " + statErr.message);
+  }
+
+  // 寫入獨立隱藏紀錄表 [AI作業批改紀錄]
+  try {
+    const logSheetName = "[AI作業批改紀錄]";
+    let logSheet = ss.getSheetByName(logSheetName);
+    if (!logSheet) {
+      logSheet = ss.insertSheet(logSheetName);
+      logSheet.getRange(1, 1, 1, 12)
+        .setValues([["寫入時間", "評量日期", "班級分頁", "評量類別/科目", "作業名稱", "學號/座號", "學生姓名", "批改總分", "AI 總評", "相似度狀態", "最高重疊對象", "相似度(%)"]])
+        .setBackground("#4f46e5")
+        .setFontColor("#ffffff")
+        .setFontWeight("bold")
+        .setHorizontalAlignment("center");
+      logSheet.setFrozenRows(1);
+      logSheet.hideSheet();
+    }
+    if (detailLogRows.length > 0) {
+      logSheet.getRange(logSheet.getLastRow() + 1, 1, detailLogRows.length, 12).setValues(detailLogRows);
+    }
+  } catch (logErr) {
+    Logger.log("寫入 [AI作業批改紀錄] 失敗: " + logErr.message);
+  }
+
+  let shareResult = null;
+  if (payload.createShareSheet === true) {
+    try {
+      const shareCol = validColumns[0];
+      shareResult = createScannerShareSheet_({
+        targetTab: sheetName,
+        evalType: shareCol.evalType || defaultEvalType,
+        subject: subjectVal,
+        examName: shareCol.examName,
+        examDate: examDate,
+        records: (shareCol.records || []).map(r => ({
+          seatNo: r.seatNo !== undefined ? r.seatNo : r.studentCode,
+          name: r.studentName || r.name || "",
+          totalScore: r.score !== undefined ? r.score : r.totalScore
+        }))
+      });
+    } catch (shareErr) {
+      Logger.log("建立 AI 作業批改分享連結失敗: " + shareErr.message);
+    }
+  }
+
+  return {
+    success: true,
+    sheetName: sheetName,
+    columnsWritten: columnsWritten,
+    shareResult: shareResult
+  };
+}
