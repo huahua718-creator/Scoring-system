@@ -929,6 +929,10 @@
                 <div class="table-wrap" id="tableBoxLeft" hidden></div>
                 <div class="options" id="optionsLeft"></div>
                 <p class="answer-meta" id="answerMetaLeft" role="status"></p>
+                <details id="expBoxLeft" hidden style="margin-top:.38rem;border:1px solid #bfdbfe;background:#eff6ff;border-radius:.45rem;padding:.34rem .55rem;font-size:calc(.84rem * var(--font-scale));">
+                  <summary style="cursor:pointer;font-weight:800;color:#1d4ed8;">💡 顯示詳解</summary>
+                  <div id="expBodyLeft" style="margin-top:.25rem;white-space:pre-wrap;line-height:1.45;color:#1e293b;"></div>
+                </details>
               </article>
               <div class="writing-board" id="writingBoardLeft" aria-label="教師手寫板書區">
                 <span class="writing-watermark">教師手寫板書區</span>
@@ -966,6 +970,10 @@
                 <div class="table-wrap" id="tableBoxRight" hidden></div>
                 <div class="options" id="optionsRight"></div>
                 <p class="answer-meta" id="answerMetaRight" role="status"></p>
+                <details id="expBoxRight" hidden style="margin-top:.38rem;border:1px solid #bfdbfe;background:#eff6ff;border-radius:.45rem;padding:.34rem .55rem;font-size:calc(.84rem * var(--font-scale));">
+                  <summary style="cursor:pointer;font-weight:800;color:#1d4ed8;">💡 顯示詳解</summary>
+                  <div id="expBodyRight" style="margin-top:.25rem;white-space:pre-wrap;line-height:1.45;color:#1e293b;"></div>
+                </details>
               </article>
               <div class="writing-board" id="writingBoardRight" hidden aria-label="教師手寫板書區">
                 <span class="writing-watermark">教師手寫板書區</span>
@@ -986,6 +994,7 @@
               <span id="scoreDistNote" class="score-dist-note"></span>
             </div>
             <div id="scoreDistChartWrap"></div>
+            <div id="fiveStdBar" hidden style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.4rem;margin-top:.7rem;padding-top:.65rem;border-top:1px dashed #cbd5e1;text-align:center;"></div>
           </section>
 
           <div class="stats-table-box">

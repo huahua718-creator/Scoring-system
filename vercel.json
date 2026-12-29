@@ -29,6 +29,13 @@
       ]
     },
     {
+      "source": "/student-review\\.html",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
       "source": "/hub\\.html",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, follow" }

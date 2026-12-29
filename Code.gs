@@ -180,7 +180,7 @@ const SUBJECT_TYPE_WEIGHTS = {
 function doGet(e) {
   if (e && e.parameter && e.parameter.action === "scannerReview") {
     try {
-      return scannerJson_(readScannerReview_(e.parameter.token));
+      return scannerJson_(readScannerReview_(e.parameter.token, e.parameter.audience));
     } catch (err) {
       Logger.log("無法讀取讀卡檢討: " + err.message);
       return scannerJson_({ success: false, message: "暫時無法讀取檢討資料，請稍後再試。" });
@@ -4797,9 +4797,89 @@ function callGeminiVisionJson_(prompt, imgItem, candidateModels, logLabel) {
 }
 
 /**
+ * 共用輔助：呼叫 Gemini 多模態 JSON API（支援純文字／多圖 parts 陣列、候選模型自動降級並回傳 modelUsed）
+ */
+function callGeminiPartsJson_(parts, candidateModels, logLabel) {
+  const apiKey = getActiveGeminiApiKey();
+  if (!apiKey) {
+    return { parsedData: null, modelUsed: "", error: "請先在成績系統設定 Gemini API 金鑰。" };
+  }
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return { parsedData: null, modelUsed: "", error: "呼叫內容為空。" };
+  }
+
+  let recognizedText = "";
+  let modelUsed = "";
+  let lastError = null;
+
+  for (const activeModel of candidateModels) {
+    Logger.log(`🤖 [${logLabel || "AI"}] 嘗試呼叫模型 [${activeModel}]...`);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent?key=${apiKey}`;
+    const payload = {
+      "contents": [{ "parts": parts }],
+      "generationConfig": {
+        "responseMimeType": "application/json",
+        "maxOutputTokens": 16384
+      }
+    };
+
+    try {
+      const response = UrlFetchApp.fetch(url, {
+        "method": "post",
+        "contentType": "application/json",
+        "payload": JSON.stringify(payload),
+        "muteHttpExceptions": true
+      });
+      const result = JSON.parse(response.getContentText());
+
+      if (result.error) {
+        const errCode = Number(result.error.code || response.getResponseCode() || 0);
+        const errMsg = String(result.error.message || "");
+        const retryable = errCode === 404 || errCode === 429 || errCode === 500 || errCode === 503 || errCode === 403 ||
+          /(quota|not found|deprecated|overloaded|unavailable|limit|not supported|permission)/i.test(errMsg);
+        if (retryable) {
+          lastError = new Error(`[${activeModel}] 額度不足、繁忙或已改版 (${errCode}): ${errMsg}`);
+          continue;
+        }
+        throw new Error(`Gemini API 錯誤: ${errMsg}`);
+      }
+
+      if (result.candidates && result.candidates.length > 0 && result.candidates[0].content &&
+          result.candidates[0].content.parts && result.candidates[0].content.parts[0]) {
+        recognizedText = String(result.candidates[0].content.parts[0].text || "");
+        modelUsed = activeModel;
+        lastError = null;
+        break;
+      }
+    } catch (err) {
+      lastError = err;
+      Logger.log(`⚠️ 模型 [${activeModel}] 呼叫失敗: ${err.message}`);
+    }
+  }
+
+  if (!recognizedText) {
+    try { CacheService.getScriptCache().remove("GEMINI_LIGHTWEIGHT_MODELS_V2"); } catch (e) {}
+    return { parsedData: null, modelUsed: "", error: lastError ? lastError.message : "無法取得 AI 回應內容" };
+  }
+
+  try {
+    let cleanText = recognizedText.replace(/```json/gi, "").replace(/```/g, "").trim();
+    const jsonMatch = cleanText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) cleanText = jsonMatch[0];
+    return { parsedData: JSON.parse(cleanText), modelUsed: modelUsed, error: null };
+  } catch (parseErr) {
+    return {
+      parsedData: null,
+      modelUsed: modelUsed,
+      error: `解析 AI 結果失敗: ${parseErr.message} (原始回應: ${recognizedText.substring(0, 100)})`
+    };
+  }
+}
+
+/**
  * 取得 Gemini Vision 輕量低成本優先＋防改版候選模型清單
  * 注意：動態清單不等同免費保證；若要嚴格鎖定單一已知免費模型，請於 System_Settings 設定 GEMINI_MODEL 與 GEMINI_MODEL_STRICT=TRUE
- * @param {string} mode "ocr"（手寫成績單：優先 Lite）| "exam"（試卷題目＋答案＋裁圖：優先高速款，失敗降級 Lite）
+ * @param {string} mode "ocr"（手寫成績單：優先 Lite）| "exam"（試卷辨識：優先高速 Flash）| "explain"（詳解推論生成與辨識：優先高速 Flash，降級 Lite）
  */
 function getOcrCandidateModels_(mode) {
   const override = getConfiguredGeminiModelOverride_();
@@ -4810,7 +4890,7 @@ function getOcrCandidateModels_(mode) {
   const liteDiscovered = discovered.filter(m => /flash-lite/i.test(m));
   const fastDiscovered = discovered.filter(m => !/flash-lite/i.test(m));
 
-  const ordered = mode === "exam"
+  const ordered = (mode === "exam" || mode === "explain")
     ? [
         override,
         ...fastDiscovered.slice(0, 3),     // 最新高速模型（如 gemini-4-hydrogen / gemini-3.8-flash / gemini-3.6-flash）
@@ -8479,6 +8559,7 @@ function classifySpreadsheetSheetsForUpgrade_(ss) {
     "[讀卡統計紀錄]",
     "[讀卡檢討]",
     "[OMR_試卷庫]",
+    "[學生查詢密碼]",
     "[自動匯入紀錄]",
     "[專題評量寫入紀錄]",
     "[AI作業批改紀錄]",
@@ -9209,19 +9290,31 @@ function doPost(e) {
       return handleMakerFlowApiPost_(data);
     }
 
+    // 學生回家自主查分與個人錯題查詢（不需 TEACHER_PIN，由後端驗證座號＋查詢密碼且僅回傳該生本人資料）
+    if (data && data.action === "scannerStudentQuery") {
+      return scannerJson_(queryScannerStudentReview_(data.payload || data));
+    }
+
     // 外部獨立 OMR 讀卡頁 (Vercel / GitHub Pages) 與 MakerFlow API（全部須驗證 TEACHER_PIN）
     if (data && [
       "batchSaveClassScores",
       "batchSaveProjectScores",
       "batchSaveAssignmentScores",
       "scannerRecognizeExam",
+      "scannerRecognizeExplanations",
+      "scannerGenerateExplanations",
       "scannerPublishReview",
+      "scannerToggleReviewAccess",
       "scannerSaveExam",
       "scannerListExams",
       "scannerLoadExam",
       "scannerDeleteExam",
       "scannerListReviews",
-      "scannerShareScores"
+      "scannerShareScores",
+      "scannerGetPasswordSummary",
+      "scannerGetClassPasswords",
+      "scannerGenerateClassPasswords",
+      "scannerUpdateStudentPassword"
     ].includes(data.action)) {
       const pinCheck = verifyTeacherPin(data.pin !== undefined ? data.pin : "");
       if (!pinCheck || !pinCheck.success) {
@@ -9234,24 +9327,42 @@ function doPost(e) {
       if (data.action === "batchSaveProjectScores") return scannerJson_(batchSaveProjectScores_(payload));
       if (data.action === "batchSaveAssignmentScores") return scannerJson_(batchSaveAssignmentScores_(payload));
       if (data.action === "scannerRecognizeExam") return scannerJson_(recognizeScannerExam_(payload));
+      if (data.action === "scannerRecognizeExplanations") return scannerJson_(recognizeScannerExplanations_(payload));
+      if (data.action === "scannerGenerateExplanations") return scannerJson_(generateScannerExplanations_(payload));
+      if (data.action === "scannerToggleReviewAccess") return scannerJson_(toggleScannerReviewAccess_(payload));
       if (data.action === "scannerSaveExam") return scannerJson_(saveScannerExamToDrive_(payload));
       if (data.action === "scannerListExams") return scannerJson_(listScannerExamsFromDrive_());
       if (data.action === "scannerLoadExam") return scannerJson_(loadScannerExamFromDrive_(payload));
       if (data.action === "scannerDeleteExam") return scannerJson_(deleteScannerExamFromDrive_(payload));
       if (data.action === "scannerListReviews") return scannerJson_(listScannerReviewsFromSheet_());
       if (data.action === "scannerShareScores") return scannerJson_(createScannerShareSheet_(payload));
+      if (data.action === "scannerGetPasswordSummary") return scannerJson_(getStudentPasswordSummary());
+      if (data.action === "scannerGetClassPasswords") return scannerJson_(getClassStudentPasswords(payload.sheetName));
+      if (data.action === "scannerGenerateClassPasswords") return scannerJson_(generateClassStudentPasswords(payload.sheetName, Boolean(payload.overwrite)));
+      if (data.action === "scannerUpdateStudentPassword") return scannerJson_(updateSingleStudentPassword(payload.sheetName, payload.seat, payload.password));
       if (data.action === "scannerPublishReview") {
         const review = buildScannerReview_(payload);
-        return scannerJson_({ success: true, review, reviewToken: storeScannerReview_(review) });
+        const privateData = buildScannerPrivateReview_(payload);
+        const reviewToken = storeScannerReview_(review, privateData, payload.targetTab, payload.studentOpen !== false, payload.existingReviewToken);
+        return scannerJson_({ success: true, review, reviewToken, studentOpen: payload.studentOpen !== false });
       }
       const review = payload.publishReview ? buildScannerReview_(payload) : null;
+      const privateData = payload.publishReview ? buildScannerPrivateReview_(payload) : null;
       const saveResult = batchSaveClassScores(payload);
       if (review && saveResult.success) {
         saveResult.review = review;
         try {
-          saveResult.reviewToken = storeScannerReview_(review);
+          saveResult.reviewToken = storeScannerReview_(review, privateData, payload.targetTab, payload.studentOpen !== false, payload.existingReviewToken);
+          saveResult.studentOpen = payload.studentOpen !== false;
         } catch (error) {
           Logger.log("無法建立讀卡檢討連結: " + error.message);
+        }
+      }
+      if (saveResult.success && payload.isMakeup) {
+        try {
+          saveResult.makeupReviewMerged = mergeMakeupIntoLatestReview_(payload);
+        } catch (mergeErr) {
+          Logger.log("補考同步合併檢討檔略過: " + mergeErr.message);
         }
       }
       if (saveResult.success && !payload.isMakeup) {

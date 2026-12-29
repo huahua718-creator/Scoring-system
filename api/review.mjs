@@ -8,12 +8,19 @@ const SAFE_IMG_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$
 
 function sanitizeReviewQuestion(q) {
   const sanitizeImg = (val) => (typeof val === "string" && SAFE_IMG_RE.test(val.trim()) ? val.trim() : "");
+  const rawRange = Array.isArray(q.groupRange) && q.groupRange.length === 2
+    ? [parseInt(q.groupRange[0], 10), parseInt(q.groupRange[1], 10)]
+    : null;
+  const groupRange = rawRange && Number.isInteger(rawRange[0]) && Number.isInteger(rawRange[1]) &&
+    rawRange[0] >= 1 && rawRange[1] >= rawRange[0] && rawRange[1] <= 40 ? rawRange : null;
   return {
     number: parseInt(q.number, 10) || 0,
     stem: String(q.stem || "").slice(0, 12000),
     options: Array.isArray(q.options) ? q.options.slice(0, 5).map(o => String(o || "").slice(0, 6000)) : ["", "", "", "", ""],
     optionFigures: Array.isArray(q.optionFigures) ? q.optionFigures.slice(0, 5).map(sanitizeImg) : [],
     correct: /^([A-E]|\*)$/.test(String(q.correct || "")) ? String(q.correct) : "",
+    explanation: String(q.explanation || "").trim().slice(0, 6000),
+    locked: q.locked === true,
     figure: sanitizeImg(q.figure),
     // 一律轉成嚴格白名單結構化表格，同時相容舊版 tableHtml 並移除原始未清理 HTML
     tableData: normalizeTableSource(q.tableData || q.tableHtml),
@@ -21,10 +28,22 @@ function sanitizeReviewQuestion(q) {
     groupStem: String(q.groupStem || "").slice(0, 12000),
     groupFigure: sanitizeImg(q.groupFigure),
     groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml),
+    groupRange,
     counts: Array.isArray(q.counts) ? q.counts.slice(0, 5).map(n => Math.max(0, parseInt(n, 10) || 0)) : [0, 0, 0, 0, 0],
     blank: Math.max(0, parseInt(q.blank, 10) || 0),
     wrong: q.wrong === null || q.wrong === undefined ? null : Math.max(0, parseInt(q.wrong, 10) || 0)
   };
+}
+
+function sanitizeFiveStandards(raw, clampNum) {
+  if (!raw || typeof raw !== "object") return null;
+  const keys = ["top", "front", "average", "back", "bottom"];
+  const out = {};
+  for (const k of keys) {
+    if (raw[k] === undefined || raw[k] === null || !Number.isFinite(Number(raw[k]))) return null;
+    out[k] = clampNum(raw[k], 0, 200, 1);
+  }
+  return out;
 }
 
 function sanitizeClassStats(raw) {
@@ -53,6 +72,7 @@ function sanitizeClassStats(raw) {
     passScore: clampNum(raw.passScore ?? 60, 0, 200, 1),
     passCount: Math.max(0, Math.min(count, parseInt(raw.passCount, 10) || 0)),
     passRate: clampNum(raw.passRate, 0, 100, 1),
+    fiveStandards: sanitizeFiveStandards(raw.fiveStandards, clampNum),
     buckets
   };
 }

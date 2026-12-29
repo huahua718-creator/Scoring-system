@@ -1,4 +1,4 @@
-import { arrangeExam, LETTERS, ORDER_DEPENDENT, parseTextExam, scannerReviewApi } from "./exam-core.mjs";
+import { arrangeExam, LETTERS, ORDER_DEPENDENT, parseExplanationText, parseTextExam, scannerReviewApi } from "./exam-core.mjs";
 import { renderDynamicAnswerCard } from "./card-generator.mjs";
 import { normalizeTableSource, renderSafeTableElement, serializeTableDataForWord } from "./table-safe.mjs";
 import { decodeOleEquation, decodeWmfEquation } from "./ole-equation.mjs";
@@ -1337,10 +1337,203 @@ function renderEditor() {
     }
     const remove = element("button", "text-xs text-rose-700 underline", "移除本題");
     remove.type = "button";
-    remove.onclick = () => { draft.splice(index, 1); invalidatePreview(); renderEditor(); };
+    remove.onclick = () => { draft.splice(index, 1); invalidatePreview(); renderEditor(); updateExplanationCountBadge(); };
+    card.append(editField("💡 詳解（選填，將顯示於學生自主檢討頁；選項洗牌時會自動更新代號）", question.explanation || "", value => {
+      question.explanation = value;
+      updateExplanationCountBadge();
+    }, 2));
     card.append(remove);
     list.append(card);
   });
+  updateExplanationCountBadge();
+}
+
+function expStatus(message, tone = "info") {
+  const el = id("examExplanationStatus");
+  if (!el) return;
+  el.textContent = message;
+  const cls = {
+    ok: "text-xs font-bold text-emerald-700",
+    warn: "text-xs font-bold text-amber-700",
+    err: "text-xs font-bold text-rose-700",
+    info: "text-xs font-semibold text-slate-700"
+  };
+  el.className = cls[tone] || cls.info;
+}
+
+function updateExplanationCountBadge() {
+  const badge = id("examExplanationCountBadge");
+  if (!badge) return;
+  const total = draft.length;
+  const filled = draft.filter(q => String(q.explanation || "").trim().length > 0).length;
+  badge.textContent = `${filled} / ${total} 題已有詳解`;
+}
+
+function applyExplanationsMapToDraft(expMap, sourceLabel, modelUsed = "") {
+  let matched = 0;
+  for (const q of draft) {
+    const keyNum = Number(q.originalNumber || q.number);
+    const val = expMap.get(keyNum) ?? expMap.get(Number(q.number));
+    if (val && String(val).trim()) {
+      q.explanation = String(val).trim().slice(0, 6000);
+      matched++;
+    }
+  }
+  renderEditor();
+  invalidatePreview();
+  const title = id("examPaperTitle")?.value.trim() || id("examNameInput")?.value.trim() || "";
+  if (matched > 0 && title && draft.every(q => Boolean(q.correct))) {
+    syncDraftToScannerSetup(title, draft, true);
+  }
+  const modelNote = modelUsed ? `（使用模型：${modelUsed}）` : "";
+  expStatus(
+    matched > 0
+      ? `✅ 已從「${sourceLabel}」套用 ${matched} 題詳解${modelNote}！已自動更新至編輯區與讀卡版本。`
+      : `⚠️ 未能對應到任何題號的詳解，請確認詳解檔題號格式為「1. … / 第1題 …」。`,
+    matched > 0 ? "ok" : "warn"
+  );
+}
+
+async function importExplanationFile(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  event.target.value = "";
+  if (!draft.length) {
+    expStatus("⚠️ 請先匯入原卷題目，再上傳詳解頁。", "warn");
+    return;
+  }
+  const fileType = examFileType(file);
+  if (!fileType || file.size > maxFileSize) {
+    expStatus("請選擇 12 MB 以內的 Word (.docx)、PDF、JPEG、PNG 或 WebP 詳解檔。", "err");
+    return;
+  }
+
+  try {
+    expStatus(`正在解析詳解檔「${file.name}」…`, "info");
+    if (fileType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+      const mod = await import(jszipUrl);
+      const JSZip = mod.default || mod;
+      const zip = await JSZip.loadAsync(await file.arrayBuffer());
+      const docFile = zip.file("word/document.xml");
+      if (!docFile) throw new Error("無法讀取 .docx 內容。");
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(await docFile.async("text"), "application/xml");
+      const paras = Array.from(xml.getElementsByTagNameNS("*", "p")).map(p => {
+        let t = "";
+        const walk = n => {
+          if (!n || n.nodeType !== 1) return;
+          if (n.localName === "t") { t += n.textContent || ""; return; }
+          if (n.localName === "tab") { t += " "; return; }
+          if (n.localName === "br") { t += "\n"; return; }
+          for (const c of n.childNodes) walk(c);
+        };
+        walk(p);
+        return t.trim();
+      }).filter(Boolean).join("\n");
+      const map = parseExplanationText(paras);
+      applyExplanationsMapToDraft(map, file.name);
+      return;
+    }
+
+    if (fileType === "application/pdf") {
+      let pdfMap = new Map();
+      try {
+        const pdfRes = await extractPdf(file);
+        const joined = (pdfRes.pageTexts || []).join("\n");
+        pdfMap = parseExplanationText(joined);
+      } catch (e) { console.warn("PDF 詳解文字擷取略過:", e); }
+      if (pdfMap.size >= Math.max(1, Math.floor(draft.length * 0.4))) {
+        applyExplanationsMapToDraft(pdfMap, file.name);
+        return;
+      }
+    }
+
+    // 掃描型 PDF 或圖片詳解：呼叫 GAS Gemini 辨識
+    if (!window.scannerExamBridge?.post) {
+      throw new Error("圖片／掃描 PDF 詳解辨識需先連線至您的 Google 成績系統（GAS）。");
+    }
+    expStatus(`🤖 正在呼叫 Gemini 辨識詳解檔「${file.name}」…`, "info");
+    const res = await window.scannerExamBridge.post("scannerRecognizeExplanations", {
+      mimeType: fileType,
+      base64: await fileData(file)
+    });
+    const map = new Map();
+    (res.explanations || []).forEach(it => {
+      if (it && it.number >= 1 && it.explanation) map.set(Number(it.number), String(it.explanation));
+    });
+    applyExplanationsMapToDraft(map, file.name, res.modelUsed || "");
+  } catch (err) {
+    expStatus("❌ 匯入詳解失敗：" + (err.message || err), "err");
+  }
+}
+
+async function generateExplanationsWithAi(overwriteAll = false) {
+  if (!draft.length) {
+    expStatus("⚠️ 請先匯入原卷題目。", "warn");
+    return;
+  }
+  if (!window.scannerExamBridge?.post) {
+    expStatus("⚠️ AI 批次產生詳解需先連線至您的 Google 成績系統（使用您的 Gemini API Key，學生查看 0 費用）。", "warn");
+    return;
+  }
+  const targets = draft.filter(q => q.correct && (overwriteAll || !String(q.explanation || "").trim()));
+  if (!targets.length) {
+    expStatus("✅ 目前所有已設正解的題目都已有詳解（如需重生請按「全部重生成」）。", "ok");
+    return;
+  }
+  if (overwriteAll && !confirm(`確定要重新以 AI 產生全部 ${targets.length} 題的詳解並覆蓋現有內容嗎？`)) return;
+
+  const btn1 = id("examGenerateExplanationsBtn");
+  const btn2 = id("examRegenAllExplanationsBtn");
+  if (btn1) btn1.disabled = true;
+  if (btn2) btn2.disabled = true;
+
+  const examTitle = id("examPaperTitle")?.value.trim() || id("examNameInput")?.value.trim() || "測驗";
+  const batchSize = 6;
+  let updatedTotal = 0;
+  const modelsUsed = new Set();
+
+  try {
+    for (let i = 0; i < targets.length; i += batchSize) {
+      const batch = targets.slice(i, i + batchSize);
+      expStatus(`🤖 AI 正在產生詳解第 ${i + 1}–${Math.min(i + batchSize, targets.length)} / ${targets.length} 題…`, "info");
+      const payload = {
+        examTitle,
+        questions: batch.map(q => ({
+          number: q.number,
+          stem: q.stem,
+          options: q.options,
+          correct: q.correct,
+          groupStem: q.groupStem || "",
+          figure: q.figure || "",
+          tableText: q.tableData ? JSON.stringify(q.tableData).slice(0, 600) : ""
+        }))
+      };
+      const res = await window.scannerExamBridge.post("scannerGenerateExplanations", payload);
+      if (res.modelUsed) modelsUsed.add(res.modelUsed);
+      const map = new Map();
+      (res.explanations || []).forEach(it => map.set(Number(it.number), String(it.explanation || "")));
+      for (const q of batch) {
+        const txt = map.get(Number(q.number));
+        if (txt) {
+          q.explanation = txt.slice(0, 6000);
+          updatedTotal++;
+        }
+      }
+    }
+    renderEditor();
+    invalidatePreview();
+    if (draft.every(q => Boolean(q.correct))) {
+      syncDraftToScannerSetup(examTitle, draft, true);
+    }
+    const modelStr = modelsUsed.size ? `（使用模型：${[...modelsUsed].join(" / ")}）` : "";
+    expStatus(`✅ 已完成 AI 批次詳解生成，共更新 ${updatedTotal} / ${targets.length} 題${modelStr}！請檢視後安心發布。`, "ok");
+  } catch (err) {
+    expStatus("❌ AI 產生詳解中斷：" + (err.message || err), "err");
+  } finally {
+    if (btn1) btn1.disabled = false;
+    if (btn2) btn2.disabled = false;
+  }
 }
 
 /* =========================================================================
@@ -1829,8 +2022,24 @@ function reviewUrl(api, token) {
   return url.href;
 }
 
-function renderSubmittedReview(report, token, api, retry) {
-  latestReport = { report, token, api, retry };
+function studentReviewUrl(api, token) {
+  const url = new URL("./student-review.html", location.href);
+  url.hash = new URLSearchParams({ api: scannerReviewApi(api).href, token }).toString();
+  return url.href;
+}
+
+function syncStudentToggleBtn(isOpen) {
+  const btn = id("btnToggleStudentAccess");
+  if (!btn) return;
+  btn.textContent = isOpen ? "🔓 學生端開放中" : "🔒 學生端已關閉";
+  btn.className = isOpen
+    ? "rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white"
+    : "rounded-lg bg-slate-500 hover:bg-slate-600 px-2.5 py-1 text-xs font-bold text-white";
+}
+
+function renderSubmittedReview(report, token, api, retry, opts = {}) {
+  const studentOpen = opts.studentOpen !== undefined ? Boolean(opts.studentOpen) : true;
+  latestReport = { report, token, api, retry, studentOpen };
   id("examReport").hidden = false;
   id("examReportHeading").textContent = `${report.title}｜逐題統計（${report.count} 份）`;
   const rows = [...report.questions].sort((a, b) => id("examReportSort").value === "wrong"
@@ -1847,21 +2056,35 @@ function renderSubmittedReview(report, token, api, retry) {
     body.append(tr);
   }
   id("examReviewActions").hidden = !token;
+  const stuPanel = id("studentReviewActionsPanel");
+  if (stuPanel) stuPanel.hidden = !token;
   const pushPanel = id("screenPushPanel");
   if (pushPanel) pushPanel.hidden = !token;
   id("examRetryReview").hidden = Boolean(token) || !retry;
-  id("examReviewStatus").textContent = token ? "已產生檢討網址！可直接輸入大屏房間碼推送，或複製連結貼到 Screen Remote / Screen Pusher。"
+  id("examReviewStatus").textContent = token ? "已同時產生「教室大屏頁」與「學生自主檢討頁」兩組獨立網址！"
     : "成績已寫入，檢討連結尚未建立。可單獨重試建立連結。";
   if (token) {
-    id("examOpenReview").href = api === "__cloud__" && window.scannerCloudRelay
+    const isCloud = api === "__cloud__";
+    id("examOpenReview").href = isCloud && window.scannerCloudRelay
       ? window.scannerCloudRelay.buildCloudReviewUrl(token)
       : reviewUrl(api, token);
+    const stuOpenEl = id("examOpenStudentReview");
+    if (stuOpenEl) {
+      stuOpenEl.href = isCloud && window.scannerCloudRelay?.buildCloudStudentReviewUrl
+        ? window.scannerCloudRelay.buildCloudStudentReviewUrl(token)
+        : studentReviewUrl(api, token);
+    }
+    const toggleBtn = id("btnToggleStudentAccess");
+    if (toggleBtn) {
+      toggleBtn.hidden = isCloud;
+      if (!isCloud) syncStudentToggleBtn(studentOpen);
+    }
   }
 }
 
 function renderCloudReview(report, cloudToken) {
-  renderSubmittedReview(report, cloudToken, "__cloud__", null);
-  id("examReviewStatus").textContent = "✅ 已建立免登入雲端檢討頁（30 天有效）！直接輸入大屏房間碼即可推送至 screen-remote / screen-pusher。";
+  renderSubmittedReview(report, cloudToken, "__cloud__", null, { studentOpen: true });
+  id("examReviewStatus").textContent = "✅ 已建立免登入雲端檢討頁與學生自主練習頁（30 天有效，不含個資）！";
 }
 
 export function setupExamWorkflow() {
@@ -1898,13 +2121,53 @@ export function setupExamWorkflow() {
     if (latestReport) renderSubmittedReview(latestReport.report, latestReport.token, latestReport.api, latestReport.retry);
   };
   id("examCopyReview").onclick = () => window.scannerExamBridge.copy(id("examOpenReview").href, "examCopyReview");
+  const copyStuBtn = id("examCopyStudentReview");
+  if (copyStuBtn) copyStuBtn.onclick = () => window.scannerExamBridge.copy(id("examOpenStudentReview").href, "examCopyStudentReview");
+  const copyStuLineBtn = id("examCopyStudentLineMsg");
+  if (copyStuLineBtn) {
+    copyStuLineBtn.onclick = () => {
+      const stuUrl = id("examOpenStudentReview")?.href || "";
+      const title = latestReport?.report?.title || "本次測驗";
+      const lineText = `📘【課後自主檢討與練習】${title}\n點開即可查看班級成績概況、五標、逐題詳解，並重新洗牌練習：\n${stuUrl}`;
+      window.scannerExamBridge.copy(lineText, "examCopyStudentLineMsg");
+    };
+  }
+  const toggleStuBtn = id("btnToggleStudentAccess");
+  if (toggleStuBtn) {
+    toggleStuBtn.onclick = async () => {
+      if (!latestReport || !latestReport.token || latestReport.api === "__cloud__") return;
+      const nextOpen = !latestReport.studentOpen;
+      toggleStuBtn.disabled = true;
+      try {
+        await window.scannerExamBridge.post("scannerToggleReviewAccess", { token: latestReport.token, studentOpen: nextOpen }, latestReport.api);
+        latestReport.studentOpen = nextOpen;
+        syncStudentToggleBtn(nextOpen);
+        window.scannerCloudRelay?.saveReviewHistoryEntry?.(
+          latestReport.report?.title || "逐題檢討",
+          latestReport.report?.date || "",
+          id("examOpenReview")?.href || "",
+          { studentUrl: id("examOpenStudentReview")?.href || "", token: latestReport.token, isGas: true, studentOpen: nextOpen }
+        );
+      } catch (err) {
+        alert("❌ 無法切換學生端開放狀態：" + (err.message || err));
+      } finally {
+        toggleStuBtn.disabled = false;
+      }
+    };
+  }
+  const expFileInput = id("examExplanationFile");
+  if (expFileInput) expFileInput.onchange = importExplanationFile;
+  const genExpBtn = id("examGenerateExplanationsBtn");
+  if (genExpBtn) genExpBtn.onclick = () => generateExplanationsWithAi(false);
+  const regenExpBtn = id("examRegenAllExplanationsBtn");
+  if (regenExpBtn) regenExpBtn.onclick = () => generateExplanationsWithAi(true);
   id("examRetryReview").onclick = async event => {
     const button = event.currentTarget;
     const current = latestReport;
     button.disabled = true;
     try {
       const response = await current.retry();
-      renderSubmittedReview(current.report, response.reviewToken, current.api, current.retry);
+      renderSubmittedReview(current.report, response.reviewToken, current.api, current.retry, { studentOpen: response.studentOpen !== false });
     } catch (error) { id("examReviewStatus").textContent = error.message; }
     finally { button.disabled = false; }
   };
@@ -1951,6 +2214,9 @@ export function setupExamWorkflow() {
       version = newVersion;
       try { localStorage.setItem(versionKey, JSON.stringify(version)); } catch {}
       renderVersion();
+    },
+    getLatestReviewToken() {
+      return (latestReport && latestReport.api !== "__cloud__" && latestReport.token) ? latestReport.token : "";
     },
     showReport: renderSubmittedReview,
     showCloudReport: renderCloudReview,

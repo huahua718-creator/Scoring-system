@@ -1,5 +1,14 @@
 # 成績系統更新紀錄
 
+## 2026-12-29｜學生自主檢討與洗牌重練專頁、五標統計、詳解匯入／AI 批次生成與密碼管理
+
+- **獨立學生自主檢討與練習頁（`scanner-web/student-review.html`／`student-review.mjs`）**：與教室大屏版（`review.html`）拆開，手機優先四大分頁：「🏆 成績概況」「📖 詳解檢討」「🎯 線上練習」「🖨️ 列印練習」；支援連線版個人查分與單機公開版（不含個資）。
+- **嚴守隱私的個人查分與開放控制（公私檔分離）**：公開檔 `omr_review_<token>.json` 維持 100% 去識別化；連線版另存伺服器私密檔 `omr_review_private_<token>.json`，學生於 `student-review.html` 透過 `doPost`（`scannerStudentQuery`）輸入座號＋查詢密碼驗證（含 5 次錯誤鎖定 10 分鐘），僅回傳本人分數、PR 區間、五標落點、直方圖「⭐ 我在這」高光、粗心高答對率錯題提醒與個人作答（**不顯示確切班級名次**）。教師可於 `[讀卡檢討]` 一鍵開關「學生端開放／關閉」防跨班提前洩題，且補考寫入時自動同步合併更新私密與公開統計檔。
+- **科任班 `[學生查詢密碼]` 管理（`TeacherHub.html`）**：導師總表沿用 A 欄查詢密碼；科任班級新增隱藏工作表 `[學生查詢密碼]`（已納入一鍵搬家清單），`TeacherHub` 頂部新增「🔑 學生密碼」彈窗，支援一鍵補齊 4 碼隨機密碼、全部重產、個別修改與列印全班剪裁密碼條。
+- **班級五標對照與詳解四來源**：`classStats` 新增**五標（頂／前／均／後／底標）**（同步顯示於 `review.html` 與 `student-review.html`）；題目支援四種詳解來源：① Word／PDF 原卷自動擷取、② 教師端「📄 上傳詳解頁（.docx／PDF／照片）」、③ 教師端「🤖 AI 批次產生詳解」（靜態存檔，學生在家查詢 **0 Gemini API 費用**）、④ 題目編輯器手動編修。
+- **Gemini 模型推論路由升級（`mode: "explain"`）**：依官方 Gemini Docs 確認，詳解推論與辨識優先採用標準高速 Flash 模型（如 `gemini-3.8-flash` / `gemini-3.6-flash` / `gemini-4-hydrogen` → `gemini-flash-latest`），僅在額度上限或繁忙時無縫降級至最新 Flash-Lite（`gemini-flash-lite-latest` → `gemini-3.5-flash-lite`），並於 UI 回報實際使用模型名稱。
+- **題組原子化洗牌重練（線上＋A4 列印）**：`exam-core.mjs` 新增 `parseExplanationText()`、`remapExplanationLetters()`、`computeFiveStandards()`、`shuffleQuestionsForPractice()`；支援「我的錯題／高錯誤率題／全卷」範圍、題組不拆散洗牌、選項洗牌時自動同步重映詳解內 `(A)`–`(E)` 代號，線上即時批改紀錄僅存學生本機 `localStorage`（不回寫 GAS），並可輸出乾淨 A4 練習卷（含可選解答與詳解附頁）。
+
 ## 2026-12-28｜MakerFlow 自評互評雙向串接補齊
 
 - **TeacherHub × MakerFlow 無縫串接（`https://makerflow.huabamagic.com/`）**：`TeacherHub` 頂部新增「🛠️ MakerFlow 自評互評」按鈕，`System_Settings` 新增 `MAKERFLOW_URL` 與選填 **`MAKERFLOW_GAS_URL`**；點擊自動帶入 `?mode=teacher&gas=<MakerFlowGAS>&scoreApi=<成績系統GAS>`，換裝置免重貼專題資料庫網址。

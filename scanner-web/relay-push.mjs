@@ -1,4 +1,4 @@
-import { LETTERS } from "./exam-core.mjs";
+import { computeFiveStandards, LETTERS } from "./exam-core.mjs";
 import { normalizeTableSource } from "./table-safe.mjs";
 
 const id = name => document.getElementById(name);
@@ -24,11 +24,31 @@ const LS_ROOM_KEY = "omr_screen_push_room_v1";
 const LS_CLIENT_ID_KEY = "omr_screen_push_client_id_v1";
 const LS_REVIEW_HISTORY_KEY = "omr_cloud_review_history_v1";
 
-function saveReviewHistoryEntry(title, date, reviewUrl) {
+function toStudentReviewUrl(reviewUrl) {
+  try {
+    const u = new URL(reviewUrl, location.href);
+    u.pathname = u.pathname.replace(/\/review\.html$/i, "/student-review.html");
+    return u.href;
+  } catch {
+    return String(reviewUrl || "").replace(/review\.html/i, "student-review.html");
+  }
+}
+
+function saveReviewHistoryEntry(title, date, reviewUrl, meta = {}) {
   try {
     const list = JSON.parse(localStorage.getItem(LS_REVIEW_HISTORY_KEY) || "[]");
+    const entry = {
+      title: String(title || "逐題檢討"),
+      date: String(date || ""),
+      url: reviewUrl,
+      studentUrl: meta.studentUrl || toStudentReviewUrl(reviewUrl),
+      token: meta.token || "",
+      isGas: Boolean(meta.isGas),
+      studentOpen: meta.studentOpen !== false,
+      savedAt: new Date().toISOString()
+    };
     const next = [
-      { title: String(title || "逐題檢討"), date: String(date || ""), url: reviewUrl, savedAt: new Date().toISOString() },
+      entry,
       ...(Array.isArray(list) ? list.filter(item => item && item.url !== reviewUrl) : [])
     ].slice(0, 20);
     localStorage.setItem(LS_REVIEW_HISTORY_KEY, JSON.stringify(next));
@@ -64,22 +84,58 @@ function renderReviewHistoryPanel() {
     info.className = "min-w-0 flex-1 truncate font-semibold text-slate-700";
     info.textContent = `${item.date ? item.date + "｜" : ""}${item.title}`;
     const actions = document.createElement("div");
-    actions.className = "flex items-center gap-1.5 shrink-0";
+    actions.className = "flex flex-wrap items-center gap-1 shrink-0";
+
     const openLink = document.createElement("a");
     openLink.href = item.url;
     openLink.target = "_blank";
     openLink.rel = "noopener noreferrer";
     openLink.className = "px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold";
-    openLink.textContent = "開啟";
+    openLink.textContent = "📺 大屏";
+
+    const studentUrl = item.studentUrl || toStudentReviewUrl(item.url);
+    const stuLink = document.createElement("a");
+    stuLink.href = studentUrl;
+    stuLink.target = "_blank";
+    stuLink.rel = "noopener noreferrer";
+    stuLink.className = "px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold";
+    stuLink.textContent = "🎓 學生";
+
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold";
-    copyBtn.textContent = "複製";
-    copyBtn.onclick = () => navigator.clipboard?.writeText(item.url).then(() => {
+    copyBtn.textContent = "複製學生";
+    copyBtn.onclick = () => navigator.clipboard?.writeText(studentUrl).then(() => {
       copyBtn.textContent = "已複製";
-      setTimeout(() => { copyBtn.textContent = "複製"; }, 1500);
+      setTimeout(() => { copyBtn.textContent = "複製學生"; }, 1500);
     });
-    actions.append(openLink, copyBtn);
+
+    actions.append(openLink, stuLink, copyBtn);
+
+    if (item.isGas && /^[a-f0-9]{32}$/.test(item.token || "") && window.scannerExamBridge?.post) {
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      const isOpen = item.studentOpen !== false;
+      toggleBtn.className = isOpen
+        ? "px-2 py-1 rounded bg-emerald-600 text-white font-bold"
+        : "px-2 py-1 rounded bg-slate-400 text-white font-bold";
+      toggleBtn.textContent = isOpen ? "🔓 開放中" : "🔒 已關閉";
+      toggleBtn.onclick = async () => {
+        const nextOpen = !(item.studentOpen !== false);
+        toggleBtn.disabled = true;
+        try {
+          await window.scannerExamBridge.post("scannerToggleReviewAccess", { token: item.token, studentOpen: nextOpen });
+          item.studentOpen = nextOpen;
+          saveReviewHistoryEntry(item.title, item.date, item.url, { ...item, studentOpen: nextOpen });
+        } catch (err) {
+          alert("❌ 切換學生端開放狀態失敗：" + (err.message || err));
+        } finally {
+          toggleBtn.disabled = false;
+        }
+      };
+      actions.append(toggleBtn);
+    }
+
     row.append(info, actions);
     return row;
   }));
@@ -121,6 +177,12 @@ export function buildCloudReviewUrl(cloudToken) {
   return url.href;
 }
 
+export function buildCloudStudentReviewUrl(cloudToken) {
+  const url = new URL("./student-review.html", location.href);
+  url.hash = new URLSearchParams({ cloud: cloudToken }).toString();
+  return url.href;
+}
+
 export async function publishCloudReview(report) {
   const resp = await fetch("/api/review", {
     method: "POST",
@@ -132,8 +194,9 @@ export async function publishCloudReview(report) {
     throw new Error(data.message || `建立雲端檢討頁失敗（HTTP ${resp.status}）`);
   }
   const reviewUrl = buildCloudReviewUrl(data.token);
-  saveReviewHistoryEntry(report.title, report.date, reviewUrl);
-  return { cloudToken: data.token, reviewUrl };
+  const studentUrl = buildCloudStudentReviewUrl(data.token);
+  saveReviewHistoryEntry(report.title, report.date, reviewUrl, { studentUrl, token: data.token, isGas: false, studentOpen: true });
+  return { cloudToken: data.token, reviewUrl, studentUrl };
 }
 
 const SCORE_BUCKET_DEFS = [
@@ -175,7 +238,8 @@ export function computeClassScoreStats(records, passScore = 60) {
     count: scores.filter(def.test).length
   }));
 
-  return { count, average, median, max, min, passScore: safePass, passCount, passRate, buckets };
+  const fiveStandards = computeFiveStandards(scores);
+  return { count, average, median, max, min, passScore: safePass, passCount, passRate, fiveStandards, buckets };
 }
 
 export function buildLocalReviewReport(setupData, records, examQuestions) {
@@ -189,7 +253,8 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
         groupLabel: String(q.groupLabel || ""),
         groupStem: String(q.groupStem || ""),
         groupFigure: String(q.groupFigure || ""),
-        groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml)
+        groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml),
+        groupRange: q.groupRange
       };
       for (let n = q.groupRange[0]; n <= q.groupRange[1]; n++) groupShared.set(n, payload);
     }
@@ -205,12 +270,15 @@ export function buildLocalReviewReport(setupData, records, examQuestions) {
       options: Array.isArray(q.options) ? q.options.slice(0, 5) : ["", "", "", "", ""],
       optionFigures: Array.isArray(q.optionFigures) ? q.optionFigures.slice(0, 5).map(f => String(f || "")) : [],
       correct: String((setupData.answerKey || {})[num] || q.correct || ""),
+      explanation: String(q.explanation || "").trim().slice(0, 6000),
+      locked: q.locked === true,
       figure: String(q.figure || ""),
       tableData: normalizeTableSource(q.tableData || q.tableHtml),
       groupLabel: String(q.groupLabel || shared.groupLabel || ""),
       groupStem: String(q.groupStem || shared.groupStem || ""),
       groupFigure: String(q.groupFigure || shared.groupFigure || ""),
-      groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml || shared.groupTableData)
+      groupTableData: normalizeTableSource(q.groupTableData || q.groupTableHtml || shared.groupTableData),
+      groupRange: Array.isArray(q.groupRange) && q.groupRange.length === 2 ? q.groupRange : (shared.groupRange || null)
     });
   });
 
@@ -375,10 +443,12 @@ async function generateStandaloneCloudReview() {
       const publishedReport = res.review || report;
       if (window.scannerExam) {
         window.scannerExam.showReport(publishedReport, res.reviewToken, setupData.gasApiUrl,
-          () => window.scannerExamBridge.post("scannerPublishReview", payload, setupData.gasApiUrl));
+          () => window.scannerExamBridge.post("scannerPublishReview", { ...payload, existingReviewToken: res.reviewToken }, setupData.gasApiUrl),
+          { studentOpen: res.studentOpen !== false });
       }
       const reviewLink = id("examOpenReview")?.href || "";
-      if (reviewLink) saveReviewHistoryEntry(publishedReport.title, publishedReport.date, reviewLink);
+      const studentLink = id("examOpenStudentReview")?.href || "";
+      if (reviewLink) saveReviewHistoryEntry(publishedReport.title, publishedReport.date, reviewLink, { studentUrl: studentLink, token: res.reviewToken, isGas: true, studentOpen: res.studentOpen !== false });
     } else {
       const { cloudToken } = await publishCloudReview(report);
       if (window.scannerExam) {
@@ -514,6 +584,7 @@ function setupRelayAndScreenPush() {
   window.scannerCloudRelay = {
     publishCloudReview,
     buildCloudReviewUrl,
+    buildCloudStudentReviewUrl,
     buildLocalReviewReport,
     saveReviewHistoryEntry,
     renderReviewHistoryPanel

@@ -478,6 +478,15 @@ function renderPane(side) {
       ? "　·　🎁 本題送分（全體給分）"
       : (state.reveal && question.wrong !== null ? `　·　答錯（含未作答）${question.wrong} 人（${percent(question.wrong)}%）` : ""));
 
+  const expBox = id(`expBox${suffix}`);
+  const expBody = id(`expBody${suffix}`);
+  if (expBox && expBody) {
+    const expText = String(question.explanation || "").trim();
+    expBox.hidden = !expText;
+    expBox.open = false;
+    expBody.textContent = expText;
+  }
+
   requestAnimationFrame(() => syncPaneCanvasSize(side));
 }
 
@@ -650,6 +659,36 @@ function renderScoreDistribution(cs) {
   });
 
   wrapEl.replaceChildren(chart, labels);
+
+  const fsBar = id("fiveStdBar");
+  if (fsBar) {
+    const fs = cs.fiveStandards;
+    if (fs) {
+      fsBar.hidden = false;
+      const defs = [
+        ["頂標", fs.top, "前 12%"],
+        ["前標", fs.front, "前 25%"],
+        ["均標", fs.average, "前 50%"],
+        ["後標", fs.back, "前 75%"],
+        ["底標", fs.bottom, "前 88%"]
+      ];
+      fsBar.replaceChildren(...defs.map(([lbl, val, pct]) => {
+        const box = node("div", "");
+        box.style.cssText = "background:#f8fafc;border:1px solid #cbd5e1;border-radius:.55rem;padding:.35rem .25rem;";
+        box.append(
+          node("div", "", lbl),
+          node("div", "", `${val}`),
+          node("div", "", pct)
+        );
+        box.children[0].style.cssText = "font-size:.74rem;font-weight:800;color:#475569;";
+        box.children[1].style.cssText = "font-size:1.05rem;font-weight:900;color:#0f172a;";
+        box.children[2].style.cssText = "font-size:.66rem;color:#64748b;";
+        return box;
+      }));
+    } else {
+      fsBar.hidden = true;
+    }
+  }
 }
 
 function renderStatsOverview() {

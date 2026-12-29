@@ -317,6 +317,23 @@
           <div id="examSourceCanvas" class="mt-2"></div>
         </details>
         <div id="examQuestionEditor" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        <!-- 詳解匯入與 AI 生成工具列 -->
+        <div class="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs sm:text-sm font-extrabold text-sky-950">💡 詳解來源（匯入／AI 批次生成／下方各題手動編修）</div>
+            <span id="examExplanationCountBadge" class="text-[11px] font-bold bg-white border border-sky-200 text-sky-800 px-2 py-0.5 rounded-full">0 / 0 題已有詳解</span>
+          </div>
+          <p class="text-[11px] text-slate-600">詳解會隨試卷與檢討頁靜態存檔，學生在家查詢<strong>完全不耗費 Gemini API 額度</strong>。AI 生成優先採用標準高速 Flash 模型（數理推論更準），額度滿時自動降級至 Flash-Lite。</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white hover:bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 cursor-pointer shadow-sm">
+              <span>📄 上傳詳解頁 (.docx / PDF / 照片)</span>
+              <input id="examExplanationFile" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" class="hidden">
+            </label>
+            <button id="examGenerateExplanationsBtn" type="button" class="rounded-lg bg-sky-700 hover:bg-sky-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 shadow-sm">🤖 AI 批次產生空白詳解</button>
+            <button id="examRegenAllExplanationsBtn" type="button" class="rounded-lg border border-sky-300 bg-white hover:bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 disabled:opacity-50">♻️ 全部重生成</button>
+          </div>
+          <div id="examExplanationStatus" role="status" class="text-xs font-semibold text-slate-700"></div>
+        </div>
         <div id="examDraftAnswerSummary" hidden class="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5"></div>
         <div class="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
           <button id="examKeepOrder" type="button" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-2 text-sm font-bold text-white">✅ 不調換直接使用</button>
@@ -785,8 +802,21 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 id="examReportHeading" class="text-sm sm:text-base font-bold text-slate-900"></h2>
           <div id="examReviewActions" hidden class="flex flex-wrap gap-1.5">
-            <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">👁️ 預覽檢討頁</a>
-            <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">📋 複製網址</button>
+            <a id="examOpenReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-700 hover:bg-blue-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">📺 預覽大屏頁</a>
+            <button id="examCopyReview" type="button" class="rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800">📋 複製大屏網址</button>
+          </div>
+        </div>
+
+        <div id="studentReviewActionsPanel" hidden class="rounded-xl border-2 border-emerald-200 bg-emerald-50/70 p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs sm:text-sm font-extrabold text-emerald-950">🎓 學生自主檢討與洗牌重練頁（獨立連結）</div>
+            <button id="btnToggleStudentAccess" type="button" hidden class="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white">🔓 學生端開放中</button>
+          </div>
+          <p class="text-[11px] text-emerald-900/85">包含班級成績概況、五標、逐題詳解與重新洗牌練習（線上／A4 列印）；連線版且班級已設定密碼時，學生可查自己分數與錯題（不公開確切名次）。</p>
+          <div class="flex flex-wrap gap-1.5">
+            <a id="examOpenStudentReview" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs sm:text-sm font-bold text-white">👁️ 預覽學生頁</a>
+            <button id="examCopyStudentReview" type="button" class="rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-emerald-800">📋 複製學生網址</button>
+            <button id="examCopyStudentLineMsg" type="button" class="rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-emerald-800">💬 複製班群通知文案</button>
           </div>
         </div>
 
@@ -2156,7 +2186,7 @@
       recalcAllRecordsScores();
       renderStatsDashboard();
       if (gasApiUrl) {
-        uploadClassScoresToGas();
+        uploadClassScoresToGas(true);
       } else {
         const pubBtn = document.getElementById("btnPublishCloudReview");
         if (pubBtn) pubBtn.click();
@@ -3798,7 +3828,7 @@
       }
     };
 
-    async function uploadClassScoresToGas() {
+    async function uploadClassScoresToGas(reuseExistingToken = false) {
       if (!gasApiUrl) { alert("⚠️ 尚未連線至 Google 成績系統，請先至「測驗設定 → 設定連線」貼上 GAS 網址！"); return; }
       const targetTab = document.getElementById("targetTabSelect").value;
       const evalType = document.getElementById("evalTypeInput").value.trim() || "小考";
@@ -3838,6 +3868,9 @@
         return;
       }
 
+      const existingReviewToken = (reuseExistingToken && window.scannerExam?.getLatestReviewToken)
+        ? (window.scannerExam.getLatestReviewToken() || "")
+        : "";
       const summary = computeClassSummary();
       const sh = getSelectedSheetObj();
       const payload = {
@@ -3855,6 +3888,7 @@
         records: scannedRecords.map(({ photoId, ...record }) => record),
         examQuestions,
         publishReview: !isMakeup,
+        existingReviewToken,
         summary: {
           count: summary.count, average: summary.average, max: summary.max,
           min: summary.min, passRate: summary.passRate, topWrong: summary.topWrong
@@ -3888,10 +3922,19 @@
           alert(`✅ 補考成績補登成功！已將 ${res.writtenCount || 0} 位既有學生成績寫入「${targetTab}」之「${makeupExamLabel}」（原班分數、公式與原日期皆完整保留）。${skippedNote}`);
         } else if (res.review && window.scannerExam) {
           window.scannerExam.showReport(res.review, res.reviewToken, api,
-            () => postScannerExam("scannerPublishReview", payload, api));
+            () => postScannerExam("scannerPublishReview", { ...payload, existingReviewToken: res.reviewToken }, api),
+            { studentOpen: res.studentOpen !== false });
           if (res.reviewToken && window.scannerCloudRelay?.saveReviewHistoryEntry) {
             const reviewLink = document.getElementById("examOpenReview")?.href || "";
-            if (reviewLink) window.scannerCloudRelay.saveReviewHistoryEntry(res.review.title, res.review.date, reviewLink);
+            const studentLink = document.getElementById("examOpenStudentReview")?.href || "";
+            if (reviewLink) {
+              window.scannerCloudRelay.saveReviewHistoryEntry(res.review.title, res.review.date, reviewLink, {
+                studentUrl: studentLink,
+                token: res.reviewToken,
+                isGas: true,
+                studentOpen: res.studentOpen !== false
+              });
+            }
           }
           const scrollTarget = (res.shareResult && res.shareResult.url)
             ? document.getElementById("scoreShareResultCard")
@@ -4198,7 +4241,14 @@
         [...reviews].reverse().forEach(item => {
           const url = new URL("./review.html", location.href);
           url.hash = new URLSearchParams({ api: gasApiUrl, token: item.token }).toString();
-          window.scannerCloudRelay?.saveReviewHistoryEntry(item.title, item.date, url.href);
+          const stuUrl = new URL("./student-review.html", location.href);
+          stuUrl.hash = new URLSearchParams({ api: gasApiUrl, token: item.token }).toString();
+          window.scannerCloudRelay?.saveReviewHistoryEntry(item.title, item.date, url.href, {
+            studentUrl: stuUrl.href,
+            token: item.token,
+            isGas: true,
+            studentOpen: item.studentOpen !== false
+          });
         });
         alert(`✅ 已從您的 Google 雲端載入 ${reviews.length} 筆檢討頁紀錄！`);
       } catch (err) {

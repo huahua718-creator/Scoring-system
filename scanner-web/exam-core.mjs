@@ -179,8 +179,19 @@ export function parseTextExam(text) {
       return { startIdx: s.index + leadLen, endIdx: s.index + mStr.length };
     });
 
+    // 檢查選項尾端是否附有題內詳解（例如「解析：...」、「【詳解】...」）
+    let explanation = "";
+    const lastOptIdx = optPos.length - 1;
+    const lastOptRaw = block.slice(optPos[lastOptIdx].endIdx);
+    const expMatch = lastOptRaw.match(/(?:\n|\s)+(?:【?(?:詳解|解析|解題說明|說明)】?)\s*[:：]?\s*([\s\S]+)$/);
+    let trimmedLastOpt = lastOptRaw.trim();
+    if (expMatch && expMatch[1] && expMatch[1].trim()) {
+      explanation = expMatch[1].trim().slice(0, 6000);
+      trimmedLastOpt = lastOptRaw.slice(0, expMatch.index).trim();
+    }
+
     const stem = block.slice(0, optPos[0].startIdx).trim();
-    const options = optPos.map((pos, i) => block.slice(pos.endIdx, optPos[i + 1]?.startIdx).trim());
+    const options = optPos.map((pos, i) => i === lastOptIdx ? trimmedLastOpt : block.slice(pos.endIdx, optPos[i + 1]?.startIdx).trim());
     if (!stem || options.some(value => !value)) return null;
 
     const validInline = inlineAns && LETTERS.slice(0, options.length).includes(inlineAns) ? inlineAns : "";
@@ -190,6 +201,7 @@ export function parseTextExam(text) {
       options,
       optionFigures: options.map(() => ""),
       correct: validInline,
+      explanation,
       locked: ORDER_DEPENDENT.test(options.join(" ")),
       figureRequired: /如[下右左上]?圖|參考[下列右左]?圖|如下表|如附表|如表所示|依據下表|依圖/.test(stem)
     };
@@ -251,6 +263,18 @@ export function parseTextExam(text) {
     }
   }
 
+  // 若卷尾解答區同時附有逐題詳解，於無重複題號歧義時依原始題號補入
+  if (!hasDuplicates && key) {
+    const keyExps = parseExplanationText(key);
+    if (keyExps.size > 0) {
+      for (const question of validQuestions) {
+        if (!question.explanation && keyExps.has(question.number)) {
+          question.explanation = keyExps.get(question.number);
+        }
+      }
+    }
+  }
+
   const integrity = {
     ok: missingOrigNums.length === 0 && !hasDuplicates,
     missingOriginalNumbers: missingOrigNums,
@@ -277,6 +301,178 @@ function shuffled(items, random) {
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+
+export function parseExplanationText(rawText) {
+  const normalized = stripNoiseLines(normalizeText(rawText));
+  const result = new Map();
+  if (!normalized.trim()) return result;
+
+  // 若包含「詳解／解析」總標題，從標題後開始掃描，避免誤把前面純答案表當成詳解
+  const sectionIdx = normalized.search(/(?:^|\n)[ \t]*(?:【?(?:詳細解答|試題解析|各題解析|逐題詳解|詳解|解析)】?)[ \t]*(?:[:：\n]|$)/);
+  const scanText = sectionIdx >= 0 ? normalized.slice(sectionIdx) : normalized;
+
+  const markerRe = /(?:^|\n)[ \t]*(?:【[ \t]*(\d{1,2})[ \t]*】|(?:第[ \t]*)?(\d{1,2})(?!\d)[ \t]*(?:[.、)）]|[:：](?![ \t]*\d)|題))[ \t]*/g;
+  const markers = [...scanText.matchAll(markerRe)].filter(m => {
+    const n = Number(m[1] || m[2]);
+    return n >= 1 && n <= 40;
+  });
+
+  if (!markers.length) return result;
+
+  for (let i = 0; i < markers.length; i++) {
+    const num = Number(markers[i][1] || markers[i][2]);
+    const rawBody = scanText.slice(markers[i].index + markers[i][0].length, markers[i + 1]?.index);
+    let cleaned = rawBody.trim();
+    // 剝除開頭的「(B)」、「答案：B」、「【詳解】」、「解析：」等前綴
+    cleaned = cleaned.replace(/^(?:[（(\[【][ \t]*[A-E][ \t]*[）)\]】][ \t]*|(?:參考答案|標準答案|正解|答案|解答|Ans)\s*[:：]?\s*[（(\[【]?\s*[A-E]\s*[）)\]】]?[ \t]*)+/i, "").trim();
+    cleaned = cleaned.replace(/^(?:【?(?:詳解|解析|解題說明|說明)】?\s*[:：]?\s*)/, "").trim();
+    // 忽略純單一答案字母或空白（例如純答案表的「1. A 2. B」）
+    if (!cleaned || /^[A-E](?:\s+\d{1,2}\s*[.、:：)）]?\s*[A-E])*$/i.test(cleaned) || cleaned.length < 2) {
+      continue;
+    }
+    // 忽略單純只有「10.0分」等標題雜訊
+    if (/^(?:每題|共)?\s*\d+(?:\.\d+)?\s*分/.test(cleaned)) continue;
+    if (result.has(num)) continue;
+    result.set(num, cleaned.slice(0, 6000));
+  }
+  return result;
+}
+
+export function remapExplanationLetters(text, oldToNewMap) {
+  const src = String(text || "");
+  if (!src || !oldToNewMap || typeof oldToNewMap !== "object") return src;
+  const entries = Object.entries(oldToNewMap).filter(([k, v]) => /^[A-E]$/.test(k) && /^[A-E]$/.test(v));
+  if (!entries.length || entries.every(([k, v]) => k === v)) return src;
+
+  const placeholderPrefix = "\uE000OMR_OPT_";
+  const tokenOf = letter => `${placeholderPrefix}${letter}\uE001`;
+  const replaceLetter = letter => {
+    const mapped = oldToNewMap[letter];
+    return mapped ? tokenOf(mapped) : letter;
+  };
+
+  // 只替換明確指涉選項代號的樣式，避免誤傷英文單字、化學元素或物理符號（如加速度 a、電流 A、面積 B）
+  let out = src
+    // (A) / （B） / [C] / 【D】
+    .replace(/([（(\[【][ \t]*)([A-E])([ \t]*[）)\]】])/g, (_, pre, ch, post) => `${pre}${replaceLetter(ch)}${post}`)
+    // 「選項 A」「選項(A)」「選 B」「答案為 C」「故選 D」「應選 E」「正解為 A」「改選 B」
+    .replace(/((?:選項|選擇|故選|應選|改選|誤選|只有|答案[為是]?|正解[為是]?|正確[為是]?)\s*[（(\[【]?)([A-E])(?=[）)\]】、，。；：！!\s]|$)/g, (_, pre, ch) => `${pre}${replaceLetter(ch)}`)
+    // 連續選項枚舉如「A、B」或「A與B」或「A和C」或「(A)與(B)」
+    .replace(/(^|[\s，。；：、（(\[【])([A-E])([ \t]*(?:、|與|和|及)[ \t]*)([A-E])(?=[ \t]*(?:選項|皆|均|都|為|是|正確|錯誤|不符合|符合|[，。；：、）)\]】]|$))/g,
+      (_, pre, ch1, sep, ch2) => `${pre}${replaceLetter(ch1)}${sep}${replaceLetter(ch2)}`);
+
+  // 第二階段還原佔位符
+  out = out.replace(/\uE000OMR_OPT_([A-E])\uE001/g, "$1");
+  return out;
+}
+
+export function computeFiveStandards(scores) {
+  const valid = (Array.isArray(scores) ? scores : [])
+    .map(Number)
+    .filter(n => Number.isFinite(n))
+    .sort((a, b) => a - b);
+  if (!valid.length) return null;
+
+  const percentile = (p) => {
+    if (valid.length === 1) return Math.round(valid[0] * 10) / 10;
+    const pos = (valid.length - 1) * p;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    const weight = pos - lo;
+    const val = valid[lo] * (1 - weight) + valid[hi] * weight;
+    return Math.round(val * 10) / 10;
+  };
+
+  return {
+    top: percentile(0.88),     // 頂標（第 88 百分位）
+    front: percentile(0.75),   // 前標（第 75 百分位）
+    average: percentile(0.50), // 均標（第 50 百分位）
+    back: percentile(0.25),    // 後標（第 25 百分位）
+    bottom: percentile(0.12)   // 底標（第 12 百分位）
+  };
+}
+
+export function shuffleQuestionsForPractice(questions, options = {}, random = Math.random) {
+  const list = Array.isArray(questions) ? questions.filter(Boolean) : [];
+  if (!list.length) return [];
+  const doShuffleQ = options.shuffleQuestions !== false;
+  const doShuffleOpt = options.shuffleOptions !== false;
+
+  // 題組原子化：同 groupRange 或同非空 (groupLabel + groupStem) 的連續題目綁定在一起不拆散
+  const groupKeyOf = q => {
+    if (Array.isArray(q.groupRange) && q.groupRange.length === 2 && q.groupRange[0] && q.groupRange[1]) {
+      return `range:${q.groupRange[0]}-${q.groupRange[1]}`;
+    }
+    const label = String(q.groupLabel || "").trim();
+    const stem = String(q.groupStem || "").trim();
+    if (label || stem) return `text:${label}\n${stem.slice(0, 80)}`;
+    return "";
+  };
+
+  const blocks = [];
+  for (const q of list) {
+    const key = groupKeyOf(q);
+    if (key && blocks.length && blocks[blocks.length - 1].key === key) {
+      blocks[blocks.length - 1].items.push(q);
+    } else {
+      blocks.push({ key, items: [q] });
+    }
+  }
+
+  const orderedBlocks = doShuffleQ ? shuffled(blocks, random) : blocks;
+  const flattened = orderedBlocks.flatMap(b => b.items);
+
+  return flattened.map((question, idx) => {
+    const origNum = Number(question.originalNumber || question.number || idx + 1);
+    const rawOpts = Array.isArray(question.options) ? [...question.options] : [];
+    const rawFigs = Array.isArray(question.optionFigures)
+      ? rawOpts.map((_, i) => question.optionFigures[i] || "")
+      : rawOpts.map(() => "");
+    // 剔除尾端完全空白且無圖的佔位選項（例如 4 選題留下的第 5 個空槽）
+    let activeLen = rawOpts.length;
+    while (activeLen > 0 && !String(rawOpts[activeLen - 1] || "").trim() && !rawFigs[activeLen - 1]) {
+      activeLen--;
+    }
+    const opts = rawOpts.slice(0, activeLen);
+    const figs = rawFigs.slice(0, activeLen);
+    const correct = String(question.correct || "").trim();
+    const locked = Boolean(question.locked) || ORDER_DEPENDENT.test(opts.join(" "));
+
+    if (!doShuffleOpt || locked || opts.length < 2 || !/^[A-E]$/.test(correct) || !LETTERS.slice(0, opts.length).includes(correct)) {
+      return {
+        ...question,
+        originalNumber: origNum,
+        practiceNumber: idx + 1,
+        options: opts,
+        optionFigures: figs,
+        correct,
+        locked
+      };
+    }
+
+    const indices = shuffled(opts.map((_, i) => i), random);
+    const oldToNew = {};
+    indices.forEach((oldIdx, newIdx) => {
+      oldToNew[LETTERS[oldIdx]] = LETTERS[newIdx];
+    });
+    const newCorrect = oldToNew[correct] || correct;
+    const remappedExp = question.explanation
+      ? remapExplanationLetters(question.explanation, oldToNew)
+      : "";
+
+    return {
+      ...question,
+      originalNumber: origNum,
+      practiceNumber: idx + 1,
+      options: indices.map(oldIdx => opts[oldIdx]),
+      optionFigures: indices.map(oldIdx => figs[oldIdx]),
+      correct: newCorrect,
+      explanation: remappedExp,
+      optionOrderMap: oldToNew,
+      locked: false
+    };
+  });
 }
 
 export function arrangeExam(input, target, random = Math.random) {
@@ -336,17 +532,23 @@ export function arrangeExam(input, target, random = Math.random) {
     const correct = positions.get(question.number);
     const from = LETTERS.indexOf(question.correct);
     const pairs = question.options.map((text, idx) => ({
+      oldIndex: idx,
       text,
       figure: optFigs[idx] || "",
       size: optFigSizes ? optFigSizes[idx] : null
     }));
     const distractors = shuffled(pairs.filter((_, index) => index !== from), random);
     distractors.splice(LETTERS.indexOf(correct), 0, pairs[from]);
+    const oldToNew = {};
+    distractors.forEach((item, newIdx) => {
+      oldToNew[LETTERS[item.oldIndex]] = LETTERS[newIdx];
+    });
     const out = {
       ...question,
       options: distractors.map(item => item.text),
       optionFigures: distractors.map(item => item.figure),
-      correct
+      correct,
+      explanation: question.explanation ? remapExplanationLetters(question.explanation, oldToNew) : (question.explanation || "")
     };
     if (optFigSizes) out.optionFigureSizes = distractors.map(item => item.size);
     return out;
