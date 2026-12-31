@@ -2470,7 +2470,7 @@ function openBatchReportWindow(startDateStr, endDateStr) {
 
     const template = HtmlService.createTemplateFromFile('BatchReport');
     // 將 JSON 字串傳給樣板變數
-    template.reportData = JSON.stringify(reportData);
+    template.reportData = JSON.stringify(reportData).replace(/</g, "\\u003c");
     
     const htmlOutput = template.evaluate()
       .setWidth(1050)
