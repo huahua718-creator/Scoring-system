@@ -2420,10 +2420,13 @@
     }
 
     function scaleCardCorners(corners, scaleX, scaleY) {
-      return Object.fromEntries(Object.entries(corners).map(([key, point]) => [key, {
-        x: point.x * scaleX,
-        y: point.y * scaleY
-      }]));
+      return {
+        tl: { x: corners.tl.x * scaleX, y: corners.tl.y * scaleY },
+        tr: { x: corners.tr.x * scaleX, y: corners.tr.y * scaleY },
+        bl: { x: corners.bl.x * scaleX, y: corners.bl.y * scaleY },
+        br: { x: corners.br.x * scaleX, y: corners.br.y * scaleY },
+        cardType: corners.cardType
+      };
     }
 
     function processCameraFrame() {
@@ -2474,7 +2477,7 @@
                   lockAnchorPts = null;
                   updateFsmBadge("SEARCHING");
                 }
-              } else if (fsmState === "SEARCHING" || maxCornerDrift(lockAnchorPts, corners) > LOCK_MAX_DRIFT_PX) {
+              } else if (fsmState === "SEARCHING" || !lockAnchorPts || lockAnchorPts.cardType !== corners.cardType || maxCornerDrift(lockAnchorPts, corners) > LOCK_MAX_DRIFT_PX) {
                 fsmState = "LOCKING";
                 lockStartTime = now;
                 lockAnchorPts = corners;
@@ -2499,6 +2502,13 @@
       scanLoopRaf = requestAnimationFrame(processCameraFrame);
     }
 
+    const CARD_TYPE_LABELS = {
+      standard40: "📄 40題直卡",
+      compact40: "⚡ 40題橫卡",
+      compact20: "⚡ 20題橫卡",
+      compact10: "⚡ 10題橫卡"
+    };
+
     function drawOverlayQuad(ctx, pts, color) {
       ctx.save();
       ctx.strokeStyle = color;
@@ -2516,6 +2526,26 @@
         ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
         ctx.fill();
       });
+      const label = pts.cardType && CARD_TYPE_LABELS[pts.cardType];
+      if (label) {
+        ctx.font = 'bold 14px "Microsoft JhengHei", Arial, sans-serif';
+        const textW = ctx.measureText(label).width;
+        const padX = 10, pillH = 24;
+        const pillW = textW + padX * 2;
+        const topMidX = (pts.tl.x + pts.tr.x) / 2;
+        const topMidY = Math.min(pts.tl.y, pts.tr.y);
+        const pillX = Math.max(4, Math.min(ctx.canvas.width - pillW - 4, topMidX - pillW / 2));
+        const pillY = Math.max(4, Math.min(ctx.canvas.height - pillH - 4, topMidY - pillH - 8));
+        ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(pillX, pillY, pillW, pillH, 12);
+        else ctx.rect(pillX, pillY, pillW, pillH);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+      }
       ctx.restore();
     }
 
@@ -2665,7 +2695,7 @@
         cv.findContours(opened, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
 
         const W = srcMat.cols, H = srcMat.rows, imgArea = W * H;
-        const minArea = imgArea * 0.00025, maxArea = imgArea * 0.025;
+        const minArea = Math.max(20, imgArea * 0.00009), maxArea = imgArea * 0.025;
         const candidates = [];
         for (let i = 0; i < contours.size(); i++) {
           const cnt = contours.get(i);
@@ -2681,6 +2711,38 @@
         }
         if (candidates.length < 4) return null;
 
+        const classifyQuad = (tl, tr, bl, br) => {
+          const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+          const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+          const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+          const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+          const avgW = (topW + botW) / 2, avgH = (leftH + rightH) / 2;
+          if (avgW < 1 || avgH < 1) return null;
+          if (Math.abs(topW - botW) / avgW > 0.25 || Math.abs(leftH - rightH) / avgH > 0.25) return null;
+          const diag1 = Math.hypot(br.x - tl.x, br.y - tl.y);
+          const diag2 = Math.hypot(bl.x - tr.x, bl.y - tr.y);
+          const avgDiag = (diag1 + diag2) / 2;
+          if (avgDiag < 1 || Math.abs(diag1 - diag2) / avgDiag > 0.22) return null;
+          const cardRatio = avgW / avgH;
+          let cardType = "";
+          if (cardRatio >= 0.45 && cardRatio <= 0.95 && avgW >= W * 0.25 && avgH >= H * 0.30) {
+            cardType = "standard40";
+          } else if (cardRatio >= 1.35 && cardRatio < 1.85 && avgW >= W * 0.32 && avgH >= H * 0.16) {
+            cardType = "compact40";
+          } else if (cardRatio >= 1.85 && cardRatio < 2.38 && avgW >= W * 0.32 && avgH >= H * 0.13) {
+            cardType = "compact20";
+          } else if (cardRatio >= 2.38 && cardRatio <= 3.35 && avgW >= W * 0.32 && avgH >= H * 0.10) {
+            cardType = "compact10";
+          } else {
+            return null;
+          }
+          return {
+            tl, tr, bl, br, cardType,
+            score: avgW * avgH * (tl.extent + tr.extent + bl.extent + br.extent)
+          };
+        };
+
+        // Pass 1：象限法（卡片跨過畫面中心時最穩定）
         const midX = W / 2, midY = H / 2;
         const quads = { tl: [], tr: [], bl: [], br: [] };
         candidates.forEach(c => {
@@ -2689,37 +2751,52 @@
           else if (c.x < midX && c.y >= midY) quads.bl.push(c);
           else quads.br.push(c);
         });
-        if (!quads.tl.length || !quads.tr.length || !quads.bl.length || !quads.br.length) return null;
-
-        const pickCorner = (arr, refX, refY) => arr.slice().sort((a, b) =>
-          (Math.hypot(a.x - refX, a.y - refY) / (a.extent + 0.1)) - (Math.hypot(b.x - refX, b.y - refY) / (b.extent + 0.1))
-        )[0];
-
-        const tl = pickCorner(quads.tl, 0, 0);
-        const tr = pickCorner(quads.tr, W, 0);
-        const bl = pickCorner(quads.bl, 0, H);
-        const br = pickCorner(quads.br, W, H);
-
-        const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
-        const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
-        const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
-        const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
-        const avgW = (topW + botW) / 2, avgH = (leftH + rightH) / 2;
-        if (Math.abs(topW - botW) / avgW > 0.25 || Math.abs(leftH - rightH) / avgH > 0.25) return null;
-        const cardRatio = avgW / avgH;
-        let cardType = "";
-        if (cardRatio >= 0.45 && cardRatio <= 0.95 && avgW >= W * 0.25 && avgH >= H * 0.30) {
-          cardType = "standard40";
-        } else if (cardRatio >= 1.35 && cardRatio < 1.85 && avgW >= W * 0.32 && avgH >= H * 0.18) {
-          cardType = "compact40";
-        } else if (cardRatio >= 1.85 && cardRatio < 2.38 && avgW >= W * 0.32 && avgH >= H * 0.14) {
-          cardType = "compact20";
-        } else if (cardRatio >= 2.38 && cardRatio <= 3.35 && avgW >= W * 0.32 && avgH >= H * 0.11) {
-          cardType = "compact10";
-        } else {
-          return null;
+        if (quads.tl.length && quads.tr.length && quads.bl.length && quads.br.length) {
+          const pickCorner = (arr, refX, refY) => arr.slice().sort((a, b) =>
+            (Math.hypot(a.x - refX, a.y - refY) / (a.extent + 0.1)) - (Math.hypot(b.x - refX, b.y - refY) / (b.extent + 0.1))
+          )[0];
+          const hit = classifyQuad(
+            pickCorner(quads.tl, 0, 0),
+            pickCorner(quads.tr, W, 0),
+            pickCorner(quads.bl, 0, H),
+            pickCorner(quads.br, W, H)
+          );
+          if (hit) return { tl: hit.tl, tr: hit.tr, bl: hit.bl, br: hit.br, cardType: hit.cardType };
         }
-        return { tl, tr, bl, br, cardType };
+
+        // Pass 2：離中備援（直拿手機拍攝附掛在考卷下半部的橫式精簡卡）
+        const topCands = candidates.slice()
+          .sort((a, b) => (b.extent * Math.sqrt(b.area)) - (a.extent * Math.sqrt(a.area)))
+          .slice(0, 28);
+        const hPairs = [];
+        for (let i = 0; i < topCands.length; i++) {
+          for (let j = i + 1; j < topCands.length; j++) {
+            const a = topCands[i].x <= topCands[j].x ? topCands[i] : topCands[j];
+            const b = topCands[i].x <= topCands[j].x ? topCands[j] : topCands[i];
+            const dx = b.x - a.x;
+            if (dx < W * 0.25) continue;
+            if (Math.abs(b.y - a.y) > dx * 0.22) continue;
+            const areaRatio = Math.max(a.area, b.area) / Math.max(1, Math.min(a.area, b.area));
+            if (areaRatio > 2.2) continue;
+            hPairs.push([a, b, dx]);
+          }
+        }
+        let best = null;
+        for (let i = 0; i < hPairs.length; i++) {
+          const [tl, tr, topW] = hPairs[i];
+          for (let j = 0; j < hPairs.length; j++) {
+            if (i === j) continue;
+            const [bl, br] = hPairs[j];
+            if (bl.y <= tl.y || br.y <= tr.y) continue;
+            if (Math.abs(bl.x - tl.x) > topW * 0.25 || Math.abs(br.x - tr.x) > topW * 0.25) continue;
+            const minA = Math.min(tl.area, tr.area, bl.area, br.area);
+            const maxA = Math.max(tl.area, tr.area, bl.area, br.area);
+            if (maxA / Math.max(1, minA) > 2.4) continue;
+            const hit = classifyQuad(tl, tr, bl, br);
+            if (hit && (!best || hit.score > best.score)) best = hit;
+          }
+        }
+        return best ? { tl: best.tl, tr: best.tr, bl: best.bl, br: best.br, cardType: best.cardType } : null;
       } finally {
         gray.delete(); blurred.delete(); bin.delete(); opened.delete();
         kernel.delete(); contours.delete(); hierarchy.delete();
@@ -2820,37 +2897,22 @@
       ]);
       const dstTri = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, wW, 0, wW, wH, 0, wH]);
       const M = cv.getPerspectiveTransform(srcTri, dstTri);
-      const warped = new cv.Mat(), gray = new cv.Mat(), bin = new cv.Mat();
+      const warped = new cv.Mat(), gray = new cv.Mat();
 
       try {
         cv.warpPerspective(srcMat, warped, M, new cv.Size(wW, wH));
         cv.cvtColor(warped, gray, cv.COLOR_RGBA2GRAY);
-        cv.adaptiveThreshold(gray, bin, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 25, 11);
 
         const threshold = Number(document.getElementById("fillThresholdSlider")?.value || 0.35);
         const ox = calibration.offsetX || 0, oy = calibration.offsetY || 0;
 
-        const measureBubble = (nx, ny) => {
-          const { cx, cy, rx, ry } = getBubbleBounds(nx, ny, ox, oy, profile);
-          const x0 = Math.max(0, Math.min(wW - 2, cx - rx));
-          const y0 = Math.max(0, Math.min(wH - 2, cy - ry));
-          const rw = Math.min(wW - x0, rx * 2);
-          const rh = Math.min(wH - y0, ry * 2);
-          const roi = bin.roi(new cv.Rect(x0, y0, rw, rh));
-          const dark = cv.countNonZero(roi);
-          roi.delete();
-          return { ratio: dark / (rw * rh), cx, cy, rx, ry };
-        };
-
         const pickSingleFromGroup = (items, groupThreshold) => {
           if (!items || !items.length) return { val: "", status: "BLANK", scored: [] };
-          const scored = items.map(it => Object.assign({}, it, measureBubble(it.x, it.y)));
-          const marked = scored.filter(s => s.ratio >= groupThreshold).sort((a, b) => b.ratio - a.ratio);
-          if (marked.length === 0) return { val: "", status: "BLANK", scored };
-          if (marked.length > 1 && marked[1].ratio >= groupThreshold && (marked[0].ratio - marked[1].ratio) < 0.14) {
-            return { val: marked[0].val, status: "MULTI", scored, marked };
-          }
-          return { val: marked[0].val, status: "OK", scored, marked };
+          const scored = items.map(it => {
+            const bounds = getBubbleBounds(it.x, it.y, ox, oy, profile);
+            return { val: it.val, ...bounds, ...measureAnswerInk(gray, bounds) };
+          });
+          return classifyAnswerMarks(scored, groupThreshold);
         };
 
         const gradeRes = pickSingleFromGroup(layout.grade, threshold);
@@ -2945,7 +3007,7 @@
           commitScannedRecord(record, dupIdx, photo);
         }
       } finally {
-        srcTri.delete(); dstTri.delete(); M.delete(); warped.delete(); gray.delete(); bin.delete();
+        srcTri.delete(); dstTri.delete(); M.delete(); warped.delete(); gray.delete();
       }
     }
 
@@ -3122,6 +3184,18 @@
         headerGroups.forEach(g => (g.scored || []).forEach(b => ctx.strokeRect((b.cx - b.rx) * sx, (b.cy - b.ry) * sy, b.rx * 2 * sx, b.ry * 2 * sy)));
         ctx.restore();
       }
+      ctx.save();
+      headerGroups.forEach(g => {
+        if (!g?.marked?.length) return;
+        ctx.strokeStyle = g.status === "MULTI" ? "#f59e0b" : "#0ea5e9";
+        ctx.lineWidth = 2;
+        g.marked.forEach(b => {
+          ctx.beginPath();
+          ctx.ellipse(b.cx * sx, b.cy * sy, Math.max(4, b.rx * sx), Math.max(3, b.ry * sy), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+      });
+      ctx.restore();
 
       for (let q = 1; q <= profile.maxQ; q++) {
         const res = questionRoiResults[q];
